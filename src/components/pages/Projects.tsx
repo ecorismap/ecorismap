@@ -48,6 +48,8 @@ export default function Projects() {
     dekMigratableCount,
     migrationProgress,
     pressMigrateProjects,
+    dekProjectCount,
+    pressConvertOldData,
     reshareProgress,
     isReshareRunning,
     isReshareModalOpen,
@@ -309,6 +311,18 @@ export default function Projects() {
                 <MaterialCommunityIcons name="shield-refresh-outline" size={20} color={COLOR.BLUE} />
                 <Text style={{ fontSize: 12, color: COLOR.BLUE, marginLeft: 2 }}>
                   {t('Projects.label.migrateDek', { num: dekMigratableCount })}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {dekProjectCount > 0 && (
+              <TouchableOpacity
+                style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 5, marginRight: 15 }}
+                onPress={pressConvertOldData}
+                testID="convert-old-data"
+              >
+                <MaterialCommunityIcons name="database-refresh-outline" size={20} color={COLOR.BLUE} />
+                <Text style={{ fontSize: 12, color: COLOR.BLUE, marginLeft: 2 }}>
+                  {t('Projects.label.convertOldData')}
                 </Text>
               </TouchableOpacity>
             )}

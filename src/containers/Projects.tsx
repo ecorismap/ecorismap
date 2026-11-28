@@ -44,6 +44,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
     unarchiveProject,
     dekMigratableProjects,
     migrateProjectsToDEK,
+    dekProjectCount,
+    convertRemainingDataToDEK,
   } = useProjects();
   const { restoreEncryptKey, cleanupEncryptKey } = useAccount();
   const pressAddProject = useCallback(() => {
@@ -219,6 +221,34 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
     }
   }, [dekMigratableProjects, migrateProjectsToDEK]);
 
+  const pressConvertOldData = useCallback(async () => {
+    if (dekProjectCount === 0) return;
+    const ret = await ConfirmAsync(t('Projects.confirm.convertOldData', { num: dekProjectCount }));
+    if (!ret) return;
+    try {
+      setMigrationProgress(t('Projects.label.convertingOldData', { done: 0, total: dekProjectCount }));
+      const { isOK, message, convertedCount, shared, failedNames, skippedName } = await convertRemainingDataToDEK(
+        (done, total) => setMigrationProgress(t('Projects.label.convertingOldData', { done, total }))
+      );
+      setMigrationProgress('');
+      if (!isOK && message !== '') {
+        await AlertAsync(message);
+        return;
+      }
+      const lines = [
+        failedNames.length === 0
+          ? t('Projects.alert.convertOldDataDone', { num: convertedCount })
+          : t('Projects.alert.convertOldDataFailed', { num: convertedCount, failed: failedNames.join(', ') }),
+      ];
+      lines.push(t('Projects.alert.convertOldDataShared', shared));
+      if (skippedName !== undefined) lines.push(t('Projects.alert.convertOldDataSkipped', { name: skippedName }));
+      await AlertAsync(lines.join('\n\n'));
+    } catch (e: any) {
+      setMigrationProgress('');
+      Alert.alert('error', e.message);
+    }
+  }, [convertRemainingDataToDEK, dekProjectCount]);
+
   // 一括再共有の候補はメンバー単位にまとめる（1人の鍵リセットが参加中の全プロジェクトに及ぶため）。
   // メールアドレスは暗号化されたプロジェクト本体にしかないので、読み込み済みの一覧から引く。
   const reshareCandidates = useMemo<ReshareCandidate[]>(() => {
@@ -346,6 +376,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
         dekMigratableCount: dekMigratableProjects.length,
         migrationProgress,
         pressMigrateProjects,
+        dekProjectCount,
+        pressConvertOldData,
         reshareProgress,
         isReshareRunning,
         isReshareModalOpen,

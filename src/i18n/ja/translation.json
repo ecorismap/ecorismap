@@ -614,6 +614,8 @@
       "restore": "復元",
       "migrateDek": "暗号方式の移行({{num}}件)",
       "migrating": "プロジェクトを移行中... ({{done}}/{{total}})",
+      "convertOldData": "旧データの変換",
+      "convertingOldData": "旧データを変換中... ({{done}}/{{total}})",
       "reshareKeysCheck": "暗号化キーの再共有",
       "reshareKeysChecking": "再共有が必要なメンバーを確認中... ({{done}}/{{total}})",
       "reshareKeysRunning": "暗号化キーを再共有中... ({{done}}/{{total}})",
@@ -625,11 +627,16 @@
     "confirm": {
       "archive": "このプロジェクトをアーカイブしますか？アーカイブすると通常の一覧に表示されなくなります。",
       "restore": "このプロジェクトを復元しますか？",
-      "migrateDek": "自分がオーナーの未移行プロジェクト{{num}}件を、新しい暗号方式(管理者によるメンバー追加が可能)へ移行します。移行後は旧バージョンのアプリではこれらのプロジェクトを開けなくなります。実行しますか？"
+      "migrateDek": "自分がオーナーの未移行プロジェクト{{num}}件を、新しい暗号方式(管理者によるメンバー追加が可能)へ移行します。移行後は旧バージョンのアプリではこれらのプロジェクトを開けなくなります。実行しますか？",
+      "convertOldData": "新しい暗号方式のプロジェクト{{num}}件を順に調べ、以前の暗号方式のまま残っている自分のデータを新しい方式へ変換します（オーナー・管理者のプロジェクトは共有データも対象）。件数が多いと数分かかります。実行しますか？"
     },
     "alert": {
       "migrateDekDone": "{{num}}件のプロジェクトを移行しました。",
       "migrateDekFailed": "{{num}}件を移行しましたが、次のプロジェクトは移行に失敗しました: {{failed}}",
+      "convertOldDataDone": "{{num}}件のデータを変換しました。",
+      "convertOldDataFailed": "{{num}}件のデータを変換しましたが、次のプロジェクトは一部を変換できませんでした: {{failed}}",
+      "convertOldDataSkipped": "開いているプロジェクト「{{name}}」は対象外です。閉じてからもう一度実行するか、開き直すと変換されます。",
+      "convertOldDataShared": "共有データ(設定・共通・テンプレート): 変換{{converted}}件 / すでに新しい方式{{alreadyDek}}件 / 復号できず{{undecryptable}}件",
       "reshareKeysNone": "再共有が必要なメンバーはいません。",
       "reshareKeysDone": "{{num}}件の暗号化キーを再共有しました。メンバーにはプロジェクトを開き直すよう伝えてください。",
       "reshareKeysCancelled": "中止したため、{{num}}件は再共有していません。",

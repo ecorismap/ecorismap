@@ -104,12 +104,24 @@ export type UseProjectsReturnType = {
   migrateProjectsToDEK: (
     onProgress?: (done: number, total: number, name: string) => void
   ) => Promise<{ isOK: boolean; message: string; migratedCount: number; failedNames: string[] }>;
+  dekProjectCount: number;
+  convertRemainingDataToDEK: (
+    onProgress?: (done: number, total: number, name: string) => void
+  ) => Promise<{
+    isOK: boolean;
+    message: string;
+    convertedCount: number;
+    shared: projectRepository.SharedMigrationStats;
+    failedNames: string[];
+    skippedName?: string;
+  }>;
 };
 
 export const useProjects = (): UseProjectsReturnType => {
   const dispatch = useDispatch();
   const user = useSelector((state: RootState) => state.user);
   const projects = useSelector((state: RootState) => state.projects);
+  const openProjectId = useSelector((state: RootState) => state.settings.projectId);
   const favoriteProjectIds = useSelector((state: RootState) => state.favoriteProjects?.projectIds || []);
   const showOnlyFavorites = useSelector((state: RootState) => state.favoriteProjects?.showOnlyFavorites || false);
   const [isLoading, setIsLoading] = useState(false);
@@ -299,6 +311,56 @@ export const useProjects = (): UseProjectsReturnType => {
     [dekMigratableProjects, dispatch, user]
   );
 
+  // 旧データの一括変換の対象: 新方式(DEK)のプロジェクトすべて。旧方式のデータが残っているかは
+  // クラウドを読むまで分からないので、件数はプロジェクト数であって変換が要る件数ではない
+  const dekProjects = useMemo(() => {
+    if (!FUNC_ENCRYPTION || !isLoggedIn(user)) return [];
+    return projects.filter((p) => p.cryptoScheme === 'dek');
+  }, [projects, user]);
+
+  /**
+   * 新方式のプロジェクトに旧方式のまま残る自分のデータ（オーナー・管理者なら共有データも）を、開かずにまとめて変換する。
+   * 開いているプロジェクトは飛ばす。クラウドの自分のデータの版が進むと、手元の同期の基準とずれるため
+   * （開き直せば、開くときの自己移行で変換される）。
+   */
+  const convertRemainingDataToDEK = useCallback(
+    async (onProgress?: (done: number, total: number, name: string) => void) => {
+      const shared = { converted: 0, alreadyDek: 0, undecryptable: 0 };
+      const empty = { convertedCount: 0, shared, failedNames: [] as string[] };
+      if (!isLoggedIn(user)) return { isOK: false, message: t('hooks.message.pleaseLogin'), ...empty };
+      // 旧方式のデータの復号にVirgilのグループ鍵を使う
+      if (!e3kit.isInitialized()) {
+        const { isOK: initOK, message: initMessage } = await e3kit.initializeUser(user.uid);
+        if (!initOK) {
+          return { isOK: false, message: initMessage || t('hooks.message.failedInitializeEncrypt'), ...empty };
+        }
+      }
+      const skipped = dekProjects.find((p) => p.id === openProjectId);
+      const targets = dekProjects.filter((p) => p.id !== openProjectId);
+      let convertedCount = 0;
+      const failedNames: string[] = [];
+      for (const [index, project] of targets.entries()) {
+        onProgress?.(index + 1, targets.length, project.name);
+        const includeShared = project.ownerUid === user.uid || project.adminsUid.includes(user.uid);
+        const res = await projectRepository.migrateRemainingDataToDEK(project.id, { includeShared });
+        convertedCount += res.migratedCount;
+        shared.converted += res.shared.converted;
+        shared.alreadyDek += res.shared.alreadyDek;
+        shared.undecryptable += res.shared.undecryptable;
+        if (!res.isOK || res.failedCount > 0 || res.shared.undecryptable > 0) failedNames.push(project.name);
+      }
+      return {
+        isOK: failedNames.length === 0,
+        message: '',
+        convertedCount,
+        shared,
+        failedNames,
+        skippedName: skipped?.name,
+      };
+    },
+    [dekProjects, openProjectId, user]
+  );
+
   const unarchiveProject = useCallback(
     async (projectId: string) => {
       const project = projects.find((p) => p.id === projectId);
@@ -330,5 +392,7 @@ export const useProjects = (): UseProjectsReturnType => {
     unarchiveProject,
     dekMigratableProjects,
     migrateProjectsToDEK,
+    dekProjectCount: dekProjects.length,
+    convertRemainingDataToDEK,
   } as const;
 };

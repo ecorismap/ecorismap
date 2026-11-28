@@ -28,6 +28,8 @@ interface ProjectsContextType {
   dekMigratableCount: number;
   migrationProgress: string;
   pressMigrateProjects: () => void;
+  dekProjectCount: number;
+  pressConvertOldData: () => void;
   reshareProgress: string;
   isReshareRunning: boolean;
   isReshareModalOpen: boolean;

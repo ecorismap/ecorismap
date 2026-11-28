@@ -1429,10 +1429,22 @@ type SharedDataForDEK = {
   template: DataType[];
   /** 読んだ時点の各グループの encryptedAt(ms)。キーは sharedVersionKey。書き戻す直前の照合に使う */
   versions: Map<string, number | undefined>;
+  /** 書き戻さなかったものの内訳（グループ数。設定は1と数える） */
+  stats: { alreadyDek: number; undecryptable: number };
 };
+
+/** 共有データ（設定・COMMON・TEMPLATE）の変換結果。一括変換の結果表示に使う */
+export type SharedMigrationStats = { converted: number; alreadyDek: number; undecryptable: number };
 
 const sharedVersionKey = (permission: 'COMMON' | 'TEMPLATE', userId: string, layerId: string) =>
   `${permission}_${userId}_${layerId}`;
+
+/** 同じグループのdocのencdataを、チャンクの順に1本へつなぐ（projectDataSetToDataSet と同じ並べ方）。 */
+const assembleEncdata = (docs: { data: () => unknown }[]): string[] =>
+  docs
+    .map((d) => d.data() as DataFS)
+    .sort((a, b) => (a.chunkIndex ?? 0) - (b.chunkIndex ?? 0))
+    .flatMap((d) => d.encdata);
 
 const isDecryptableWithDEK = async (encdata: string[], dekPrivateKey: string): Promise<boolean> => {
   try {
@@ -1457,11 +1469,14 @@ const collectSharedDataForDEK = async (projectId: string, dekPrivateKey?: string
     | ProjectSettingsFS
     | undefined;
   let settings: SharedDataForDEK['settings'];
+  const stats = { alreadyDek: 0, undecryptable: 0 };
   if (settingsFS !== undefined) {
     const alreadyDEK = dekPrivateKey !== undefined && (await isDecryptableWithDEK(settingsFS.encdata, dekPrivateKey));
-    if (!alreadyDEK) {
+    if (alreadyDEK) stats.alreadyDek++;
+    else {
       const data = await dec(toDate(settingsFS.encryptedAt), settingsFS.encdata, settingsFS.editorUid, projectId);
       if (data === undefined) {
+        stats.undecryptable++;
         console.warn('[collectSharedDataForDEK] 設定を復号できないためグループ暗号のまま残す:', projectId);
       } else {
         // 更新日時と最終編集者は移行前の値のまま書き戻す（一覧の「更新日時」が移行日時に置き換わらないように）
@@ -1494,14 +1509,26 @@ const collectSharedDataForDEK = async (projectId: string, dekPrivateKey?: string
           .map(groupKey)
       );
       docs = docs.filter((d) => unmarked.has(groupKey(d)));
+      // 印の付与開始前にDEKで書かれたデータにも印が無い。DEKで開けるものまで書き戻すと、中身は同じなのに
+      // 更新日時だけが進み、他のメンバーに再ダウンロードさせてしまうので、開けないグループだけを残す
+      const stillGroup = new Set<string>();
+      for (const key of unmarked) {
+        const encdata = assembleEncdata(docs.filter((d) => groupKey(d) === key));
+        if (!(await isDecryptableWithDEK(encdata, dekPrivateKey))) stillGroup.add(key);
+      }
+      docs = docs.filter((d) => stillGroup.has(groupKey(d)));
+      stats.alreadyDek += unmarked.size - stillGroup.size;
     }
     if (docs.length === 0) return [];
-    return projectDataSetToDataSet(projectId, { docs });
+    const undecryptable: UndecryptableGroupType[] = [];
+    const dataSet = await projectDataSetToDataSet(projectId, { docs }, undecryptable);
+    stats.undecryptable += undecryptable.length;
+    return dataSet;
   };
 
   const common = await collectData('COMMON');
   const template = await collectData('TEMPLATE');
-  return { settings, common, template, versions };
+  return { settings, common, template, versions, stats };
 };
 
 /** 共有データをDEKで再暗号化して書き戻す。1件でも失敗すれば false（移行は未完了として扱う）。 */
@@ -1546,7 +1573,9 @@ const writeSharedDataWithDEK = async (projectId: string, shared: SharedDataForDE
  * 既にDEK方式のプロジェクトで、移行の残り（グループ暗号のままの設定・COMMON・TEMPLATE）を再暗号化する。
  * 前回の移行が書き戻しの途中で失敗した場合と、別端末・別管理者が移行済みだった場合の両方でここに来る。
  */
-const completeDEKMigration = async (projectId: string): Promise<{ isOK: boolean; message: string }> => {
+const completeDEKMigration = async (
+  projectId: string
+): Promise<{ isOK: boolean; message: string; shared?: SharedMigrationStats }> => {
   projectCryptoCache.delete(projectId);
   const crypto = await getProjectCrypto(projectId);
   if (crypto.scheme !== 'dek' || crypto.dekPrivateKey === undefined) {
@@ -1556,7 +1585,8 @@ const completeDEKMigration = async (projectId: string): Promise<{ isOK: boolean;
   if (!(await writeSharedDataWithDEK(projectId, shared))) {
     return { isOK: false, message: t('common.message.failGetProjects') };
   }
-  return { isOK: true, message: '' };
+  const converted = (shared.settings !== undefined ? 1 : 0) + shared.common.length + shared.template.length;
+  return { isOK: true, message: '', shared: { converted, ...shared.stats } };
 };
 
 /**
@@ -1725,6 +1755,64 @@ export const migrateSelfDataToDEK = async (
 /**
  * 現在位置情報を暗号化してアップロードします
  */
+/**
+ * DEK化済みプロジェクト1件について、旧グループ暗号のまま残るデータをDEKへ変換する（プロジェクト一覧からの一括変換用）。
+ * プロジェクトを開いたときの自己移行（migrateSelfDataToDEK）は開いたプロジェクトでしか走らないので、
+ * 開かずに済ませるためにクラウドから自分の PRIVATE/PUBLIC だけを取り、同じ処理へ渡す。
+ * includeShared（オーナー・管理者）なら、移行し残した設定・COMMON・TEMPLATE も片付ける。
+ * 印なしが無いプロジェクトは復号も書き込みもせずに終わる（読み取りは権限ごとのクエリのみ）。
+ */
+export const migrateRemainingDataToDEK = async (
+  projectId: string,
+  { includeShared }: { includeShared: boolean }
+): Promise<{
+  isOK: boolean;
+  message: string;
+  migratedCount: number;
+  failedCount: number;
+  shared: SharedMigrationStats;
+}> => {
+  const none = { migratedCount: 0, failedCount: 0, shared: { converted: 0, alreadyDek: 0, undecryptable: 0 } };
+  try {
+    const uid = auth?.currentUser?.uid;
+    if (!uid) return { isOK: false, message: t('hooks.message.pleaseLogin'), ...none };
+
+    // 別の端末・別の管理者による移行や鍵の再共有を取りこぼさないよう、方式と鍵はサーバーから取り直す
+    projectCryptoCache.delete(projectId);
+    const crypto = await getProjectCrypto(projectId);
+    if (crypto.scheme !== 'dek') return { isOK: true, message: '', ...none };
+    if (crypto.dekPrivateKey === undefined) {
+      return { isOK: false, message: t('hooks.message.failGetDekForReshare'), ...none };
+    }
+
+    const input: SelfMigrationInputType = { unmarkedGroups: [], privateData: [], publicData: [] };
+    const dataCol = collection(firestore, 'projects', projectId, 'data');
+    for (const permission of ['PRIVATE', 'PUBLIC'] as const) {
+      const snap = await getDocs(query(dataCol, where('permission', '==', permission), where('userId', '==', uid)));
+      const unmarked = collectUnmarkedDekGroups(snap.docs, permission);
+      if (unmarked.length === 0) continue;
+      const layerIds = new Set(unmarked.map((g) => g.layerId));
+      const docs = snap.docs.filter((d: { data: () => unknown }) => layerIds.has((d.data() as DataFS).layerId));
+      const data = await projectDataSetToDataSet(projectId, { docs });
+      input.unmarkedGroups.push(...unmarked);
+      if (permission === 'PRIVATE') input.privateData = data;
+      else input.publicData = data;
+    }
+    const own = await migrateSelfDataToDEK(projectId, input);
+    if (!own.isOK) return { ...own, shared: none.shared };
+
+    if (!includeShared) return { ...own, shared: none.shared };
+    const shared = await completeDEKMigration(projectId);
+    if (!shared.isOK || shared.shared === undefined) {
+      return { ...own, isOK: false, message: shared.message, shared: none.shared };
+    }
+    return { ...own, shared: shared.shared };
+  } catch (e) {
+    console.log('[migrateRemainingDataToDEK] error', e);
+    return { isOK: false, message: t('common.message.failGetProjects'), ...none };
+  }
+};
+
 export const uploadCurrentPosition = async (
   userId: string,
   projectId: string,
