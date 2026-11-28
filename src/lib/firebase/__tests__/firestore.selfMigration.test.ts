@@ -1,5 +1,6 @@
 import {
   migrateSelfDataToDEK,
+  migrateRemainingDataToDEK,
   uploadDataHelper,
   clearProjectCryptoCache,
   collectUnmarkedDekGroups,
@@ -7,7 +8,7 @@ import {
   SelfMigrationInputType,
 } from '../firestore';
 import { decryptEThree, encryptEThree, unwrapDEK } from '../../virgilsecurity/e3kit';
-import { encryptWithDEK } from '../../virgilsecurity/dek';
+import { decryptWithDEK, encryptWithDEK } from '../../virgilsecurity/dek';
 import { getDoc, getDocs, writeBatch } from '../firebase';
 
 jest.mock('../../../constants/AppConstants', () => ({
@@ -63,6 +64,7 @@ const mockedUnwrapDEK = unwrapDEK as jest.Mock;
 const mockedDecGroup = decryptEThree as jest.Mock;
 const mockedEncGroup = encryptEThree as jest.Mock;
 const mockedEncryptWithDEK = encryptWithDEK as jest.Mock;
+const mockedDecryptWithDEK = decryptWithDEK as jest.Mock;
 
 const PROJECT_ID = 'project-1';
 const UID = 'member-b';
@@ -418,5 +420,128 @@ describe('グループ暗号のloadGroup照会名義（オーナーuidの引き�
 
     expect(res.isOK).toBe(true);
     expect(mockedEncGroup).toHaveBeenCalledWith(expect.anything(), UID, PROJECT_ID, OWNER);
+  });
+});
+
+describe('migrateRemainingDataToDEK (開かずに行う一括変換)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // clearAllMocks は mockResolvedValueOnce の積み残しを消さないので、前のテストの残りを持ち越さない
+    mockedGetDocs.mockReset();
+    mockedDecryptWithDEK.mockReset();
+    mockedDecGroup.mockReset();
+    clearProjectCryptoCache();
+    setupDekProject();
+    setupWriteBatch();
+    mockedEncryptWithDEK.mockResolvedValue(['ENC_DEK_DATA']);
+  });
+
+  it('印なしが無ければ復号も書き込みもしない', async () => {
+    const marked = dataDoc({ userId: UID, layerId: 'layer-1', permission: 'PRIVATE', encdata: ['x'], cryptoScheme: 'dek' });
+    mockedGetDocs.mockResolvedValueOnce({ docs: [marked] }); // 自分のPRIVATE
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // 自分のPUBLIC
+
+    const res = await migrateRemainingDataToDEK(PROJECT_ID, { includeShared: false });
+
+    expect(res).toEqual(expect.objectContaining({ isOK: true, migratedCount: 0, failedCount: 0 }));
+    expect(mockedDecryptWithDEK).not.toHaveBeenCalled();
+    expect(mockedDecGroup).not.toHaveBeenCalled();
+    expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+
+  it('旧方式のまま残る自分のデータを復号し、印付きで書き戻す', async () => {
+    const old = dataDoc({ userId: UID, layerId: 'layer-1', permission: 'PRIVATE', encdata: ['OLD'], encryptedAt: TS });
+    const marked = dataDoc({ userId: UID, layerId: 'layer-2', permission: 'PRIVATE', encdata: ['x'], cryptoScheme: 'dek' });
+    mockedGetDocs.mockResolvedValueOnce({ docs: [old, marked] }); // 自分のPRIVATE
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // 自分のPUBLIC
+    mockedGetDocs.mockResolvedValueOnce({ docs: [old] }); // uploadDataHelper内の既存doc取得
+    mockedDecryptWithDEK.mockRejectedValue(new Error('not dek')); // DEKでは開けない＝旧方式
+    mockedDecGroup.mockResolvedValue({ data: [{ id: 'r1' }] });
+
+    const res = await migrateRemainingDataToDEK(PROJECT_ID, { includeShared: false });
+
+    expect(res).toEqual(expect.objectContaining({ isOK: true, migratedCount: 1, failedCount: 0 }));
+    // 印の付いたグループは復号しない（旧方式の1グループだけ）
+    expect(mockedDecGroup).toHaveBeenCalledTimes(1);
+    const setCalls = allSetCalls();
+    expect(setCalls).toHaveLength(1);
+    expect(setCalls[0][1]).toEqual(
+      expect.objectContaining({ userId: UID, layerId: 'layer-1', permission: 'PRIVATE', cryptoScheme: 'dek' })
+    );
+  });
+
+  it('旧方式のデータを復号できなければ失敗に数え、書き戻さない', async () => {
+    const old = dataDoc({ userId: UID, layerId: 'layer-1', permission: 'PUBLIC', encdata: ['OLD'], encryptedAt: TS });
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // 自分のPRIVATE
+    mockedGetDocs.mockResolvedValueOnce({ docs: [old] }); // 自分のPUBLIC
+    mockedDecryptWithDEK.mockRejectedValue(new Error('not dek'));
+    mockedDecGroup.mockResolvedValue(undefined);
+
+    const res = await migrateRemainingDataToDEK(PROJECT_ID, { includeShared: false });
+
+    expect(res).toEqual(expect.objectContaining({ isOK: true, migratedCount: 0, failedCount: 1 }));
+    expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+
+  it('プロジェクトの鍵が共有されていなければ何もせず失敗を返す', async () => {
+    mockedUnwrapDEK.mockResolvedValue(undefined);
+
+    const res = await migrateRemainingDataToDEK(PROJECT_ID, { includeShared: true });
+
+    expect(res.isOK).toBe(false);
+    expect(mockedGetDocs).not.toHaveBeenCalled();
+    expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+
+  it('共有データは、印が無くてもDEKで開けるものは書き戻さない', async () => {
+    const common = dataDoc({ userId: 'admin-a', layerId: 'layer-c', permission: 'COMMON', encdata: ['DEK'], encryptedAt: TS });
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // 自分のPRIVATE
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // 自分のPUBLIC
+    mockedGetDocs.mockResolvedValueOnce({ docs: [common] }); // COMMON
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // TEMPLATE
+    mockedDecryptWithDEK.mockResolvedValue({ data: [] }); // DEKで開ける
+
+    const res = await migrateRemainingDataToDEK(PROJECT_ID, { includeShared: true });
+
+    expect(res.isOK).toBe(true);
+    expect(res.shared).toEqual({ converted: 0, alreadyDek: 1, undecryptable: 0 });
+    expect(mockedDecGroup).not.toHaveBeenCalled();
+    expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+
+  it('共有データを復号できなければ、書き戻さずに件数で知らせる', async () => {
+    const common = dataDoc({ userId: 'admin-a', layerId: 'layer-c', permission: 'COMMON', encdata: ['OLD'], encryptedAt: TS });
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // 自分のPRIVATE
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // 自分のPUBLIC
+    mockedGetDocs.mockResolvedValueOnce({ docs: [common] }); // COMMON
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // TEMPLATE
+    mockedDecryptWithDEK.mockRejectedValue(new Error('not dek'));
+    mockedDecGroup.mockResolvedValue(undefined);
+
+    const res = await migrateRemainingDataToDEK(PROJECT_ID, { includeShared: true });
+
+    expect(res.shared).toEqual({ converted: 0, alreadyDek: 0, undecryptable: 1 });
+    expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+
+  it('共有データのうちDEKで開けないものは、復号して印付きで書き戻す', async () => {
+    const template = dataDoc({ userId: 'admin-a', layerId: 'layer-t', permission: 'TEMPLATE', encdata: ['OLD'], encryptedAt: TS });
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // 自分のPRIVATE
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // 自分のPUBLIC
+    mockedGetDocs.mockResolvedValueOnce({ docs: [] }); // COMMON
+    mockedGetDocs.mockResolvedValueOnce({ docs: [template] }); // TEMPLATE
+    mockedGetDocs.mockResolvedValueOnce({ docs: [template] }); // uploadDataHelper内の既存doc取得
+    mockedDecryptWithDEK.mockRejectedValue(new Error('not dek'));
+    mockedDecGroup.mockResolvedValue({ data: [{ id: 't1' }] });
+
+    const res = await migrateRemainingDataToDEK(PROJECT_ID, { includeShared: true });
+
+    expect(res.isOK).toBe(true);
+    expect(res.shared).toEqual({ converted: 1, alreadyDek: 0, undecryptable: 0 });
+    const setCalls = allSetCalls();
+    expect(setCalls).toHaveLength(1);
+    expect(setCalls[0][1]).toEqual(
+      expect.objectContaining({ userId: 'admin-a', layerId: 'layer-t', permission: 'TEMPLATE', cryptoScheme: 'dek' })
+    );
   });
 });

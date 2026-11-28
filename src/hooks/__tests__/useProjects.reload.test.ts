@@ -15,6 +15,7 @@ const mockState = {
   projects: [{ id: 'p1', name: 'P1' }],
   favoriteProjects: { projectIds: [], showOnlyFavorites: false },
   projectsUI: undefined,
+  settings: { projectId: undefined },
 };
 
 jest.mock('react-redux', () => ({

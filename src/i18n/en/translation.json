@@ -574,6 +574,8 @@
       "restore": "Restore",
       "migrateDek": "Migrate encryption ({{num}})",
       "migrating": "Migrating projects... ({{done}}/{{total}})",
+      "convertOldData": "Convert old data",
+      "convertingOldData": "Converting old data... ({{done}}/{{total}})",
       "reshareKeysCheck": "Reshare encryption keys",
       "reshareKeysChecking": "Checking members who need a key reshare... ({{done}}/{{total}})",
       "reshareKeysRunning": "Resharing encryption keys... ({{done}}/{{total}})",
@@ -585,11 +587,16 @@
     "confirm": {
       "archive": "Archive this project? Archived projects are hidden from the normal list.",
       "restore": "Restore this project?",
-      "migrateDek": "Migrate {{num}} projects you own to the new encryption scheme (admins can add members). Older app versions will no longer be able to open these projects. Continue?"
+      "migrateDek": "Migrate {{num}} projects you own to the new encryption scheme (admins can add members). Older app versions will no longer be able to open these projects. Continue?",
+      "convertOldData": "This checks {{num}} projects on the new encryption scheme and converts any of your data still stored with the previous scheme (shared data too, for projects you own or administer). It may take several minutes. Continue?"
     },
     "alert": {
       "migrateDekDone": "Migrated {{num}} projects.",
       "migrateDekFailed": "Migrated {{num}} projects, but the following projects failed: {{failed}}",
+      "convertOldDataDone": "Converted {{num}} data sets.",
+      "convertOldDataFailed": "Converted {{num}} data sets, but some data in the following projects could not be converted: {{failed}}",
+      "convertOldDataSkipped": "The open project \"{{name}}\" was skipped. Close it and run this again, or reopen it to convert its data.",
+      "convertOldDataShared": "Shared data (settings, common, template): {{converted}} converted / {{alreadyDek}} already on the new scheme / {{undecryptable}} could not be decrypted",
       "reshareKeysNone": "No members need a key reshare.",
       "reshareKeysDone": "Reshared {{num}} encryption keys. Ask the members to reopen their projects.",
       "reshareKeysCancelled": "Cancelled: {{num}} were not reshared.",

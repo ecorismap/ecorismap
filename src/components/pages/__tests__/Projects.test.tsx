@@ -63,6 +63,8 @@ const createContextValue = () => ({
   dekMigratableCount: 0,
   migrationProgress: '',
   pressMigrateProjects: jest.fn(),
+  dekProjectCount: 0,
+  pressConvertOldData: jest.fn(),
   reshareProgress: '',
   isReshareRunning: false,
   isReshareModalOpen: false,
