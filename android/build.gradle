@@ -20,6 +20,9 @@ buildscript {
         // 4.7.3=停止検出オフで位置1件ごとにヒープが増え続ける問題、4.7.6=ready()待ちのイベント無制限滞留の修正、
         // 4.7.8=起動時に設定の読み込み待ちでメインスレッドが止まるANRの修正（プラグイン5.8.2と対）
         tslocationmanagerVersion = "4.7.8"
+        // react-native-background-fetch の既定（4.1.+）は「+」のため、ビルドのたびにMaven Centralへ
+        // 版の一覧を取りに行き、CIでは429（Too Many Requests）で失敗することがある。解決済みの版に固定する
+        backgroundFetchVersion = "4.1.1"
     }
     repositories {
         google()
