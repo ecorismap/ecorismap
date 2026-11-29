@@ -159,6 +159,19 @@ describe('isRegisteredUser', () => {
     expect(await isRegisteredUser('other')).toBe(false);
   });
 
+  it('台帳に無く Virgil が応答しないときは、時間を区切って未登録として扱う', async () => {
+    jest.useFakeTimers();
+    try {
+      mockLedger.mockResolvedValue(undefined);
+      mockHasCard.mockReturnValue(new Promise(() => undefined));
+      const pending = isRegisteredUser('other');
+      await jest.advanceTimersByTimeAsync(10000);
+      expect(await pending).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('台帳の照会に失敗したら Card へ回す', async () => {
     mockLedger.mockRejectedValue(new Error('offline'));
     mockHasCard.mockResolvedValue(true);

@@ -38,7 +38,17 @@ const createEThree = async (): Promise<EThree> => {
   const getToken = httpsCallable(functions, 'getVirgilJwt');
   //@ts-ignore
   const initializeFunction = () => getToken().then((result) => result.data.token);
-  return EThree.initialize(initializeFunction);
+  // ネイティブ版と同じ30秒の上限。上限が無いと、応答が返らないときに呼び出し元（ログイン・一覧の取得）が
+  // 読み込み中のまま止まる
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('E3Kit initialization timeout')), 30000);
+  });
+  try {
+    return await Promise.race([EThree.initialize(initializeFunction), timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 };
 
 /**

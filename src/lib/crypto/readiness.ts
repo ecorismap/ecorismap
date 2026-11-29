@@ -3,6 +3,7 @@ import { auth } from '../firebase/firebase';
 import { getPublicKeyFromLedger } from '../firebase/publicKeys';
 import * as e3kit from '../virgilsecurity/e3kit';
 import { getKeyMigrationState, hasPendingNewKey, isMarkedMigrated } from './migration';
+import { withTimeout } from '../../utils/promiseTimeout';
 
 /**
  * 暗号を使える状態か（端末に現行の識別鍵があるか）を、Virgil に問い合わせずに判定する。
@@ -94,7 +95,8 @@ export const isRegisteredUser = async (uid: string | null): Promise<boolean> => 
     }
   }
   try {
-    return await e3kit.hasRegisterdUser(uid);
+    // Virgil が応答しないときに、メンバーの保存や画面表示を待たせ続けない（時間切れは未登録＝保留として扱う）
+    return await withTimeout(e3kit.hasRegisterdUser(uid), LEGACY_CHECK_TIMEOUT_MS);
   } catch (e) {
     console.log('[isRegisteredUser] card lookup failed', e);
     return false;
