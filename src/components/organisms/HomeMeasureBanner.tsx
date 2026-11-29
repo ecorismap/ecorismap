@@ -39,15 +39,12 @@ export const HomeMeasureBanner = React.memo(() => {
     if (profile === undefined) return t('Home.measure.distanceLoading', { distance });
     const surface = formatDistanceKm(profile.surfaceM / 1000);
     const lines = [t('Home.measure.distanceSurface', { distance, surface })];
-    if (profile.elevationAM !== null && profile.elevationBM !== null && profile.elevationDiffM !== null) {
-      const diff = Math.round(profile.elevationDiffM);
-      lines.push(
-        t('Home.measure.elevation', {
-          start: Math.round(profile.elevationAM),
-          end: Math.round(profile.elevationBM),
-          diff: `${diff > 0 ? '+' : ''}${diff}`,
-        })
-      );
+    if (profile.elevationAM !== null && profile.elevationBM !== null) {
+      // 差は丸めた端点どうしで求める（別々に丸めると「65 → 148（+84）」のように1m食い違う）
+      const start = Math.round(profile.elevationAM);
+      const end = Math.round(profile.elevationBM);
+      const diff = end - start;
+      lines.push(t('Home.measure.elevation', { start, end, diff: `${diff > 0 ? '+' : ''}${diff}` }));
     }
     return lines.join('\n');
   }, [measureA, measureB, profile]);
