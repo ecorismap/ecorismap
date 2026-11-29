@@ -7,8 +7,15 @@ import {
   publishPublicKeyToLedger,
 } from '../firebase/publicKeys';
 import { createKeyBackup, getKeyBackupStatus, restoreKeyBackup } from './backup';
-import { loadIdentityPrivateKey, saveIdentityPrivateKey } from './keyStorage';
-import { extractPublicKeyB64 } from './identity';
+import {
+  deleteIdentityPrivateKey,
+  deletePendingIdentityPrivateKey,
+  loadIdentityPrivateKey,
+  loadPendingIdentityPrivateKey,
+  saveIdentityPrivateKey,
+  savePendingIdentityPrivateKey,
+} from './keyStorage';
+import { extractPublicKeyB64, generateIdentityKeyPair } from './identity';
 
 /**
  * 識別鍵の脱Virgil移行オーケストレーション。
@@ -32,6 +39,10 @@ const BACKUP_VERIFIED_PREFIX = 'keyBackupVerified:';
 // 鍵リセット開始〜新鍵の台帳publish+KMSバックアップ完了までの間だけ立てる。
 // 中断後の再起動で、旧鍵のPIN復元へ黙って戻らず、必ず新鍵のバックアップをやり直させるため。
 const RESET_PENDING_PREFIX = 'keyResetPending:';
+// 端末内で新しい鍵を作った時点の、台帳の世代（未登録なら0）。作りかけの鍵は端末にしか無いので、
+// 中断したあと別の端末（Web版など）で登録・リセットをやり直されると、こちらの鍵は古い試みになる。
+// 台帳がこの世代より先へ、別の鍵で進んでいたら、こちらの作りかけを捨てるための基準。
+const RESET_BASE_VERSION_PREFIX = 'keyResetBaseVersion:';
 
 export const isMarkedMigrated = async (uid: string): Promise<boolean> => {
   try {
@@ -98,6 +109,7 @@ export const markKeyResetPending = async (uid: string): Promise<void> => {
 
 export const clearKeyResetPending = async (uid: string): Promise<void> => {
   try {
+    await AsyncStorage.removeItem(`${RESET_BASE_VERSION_PREFIX}${uid}`);
     await AsyncStorage.removeItem(`${RESET_PENDING_PREFIX}${uid}`);
   } catch (e) {
     console.log('[clearKeyResetPending] error', e);
@@ -121,6 +133,8 @@ export type KeyMigrationState =
       reason: 'reset-pending' | 'backup-stale';
     }
   | { state: 'needs-migration' }
+  /** KMSバックアップも台帳の公開鍵も無い＝この仕組みでは未登録（台帳の導入前に旧アプリで登録しただけの可能性は残る） */
+  | { state: 'not-registered' }
   | { state: 'error'; message: string };
 
 type LedgerComparison =
@@ -199,26 +213,117 @@ export const findLocalKeyMatchingLedger = async (
 };
 
 /**
+ * 新規登録・鍵リセットで端末内に作った、まだ台帳+KMSへ載せていない鍵。無ければ undefined。
+ */
+const loadPendingKeyPair = async (uid: string): Promise<{ privateKey: string; publicKey: string } | undefined> => {
+  const privateKey = await loadPendingIdentityPrivateKey(uid);
+  if (privateKey === undefined) return undefined;
+  try {
+    return { privateKey, publicKey: await extractPublicKeyB64(privateKey) };
+  } catch (e) {
+    console.log('[loadPendingKeyPair] pending key is invalid', e);
+    return undefined;
+  }
+};
+
+const getResetBaseVersion = async (uid: string): Promise<number | undefined> => {
+  try {
+    const value = await AsyncStorage.getItem(`${RESET_BASE_VERSION_PREFIX}${uid}`);
+    if (value === null) return undefined;
+    const keyVersion = Number(value);
+    return Number.isInteger(keyVersion) ? keyVersion : undefined;
+  } catch (e) {
+    return undefined;
+  }
+};
+
+/**
+ * 作りかけの鍵が、別の端末でやり直された登録・リセットに追い越されたか。
+ * 追い越された＝台帳が、鍵を作った時点の世代より先へ、こちらの鍵とは別の鍵で進んでいる。
+ * 作った時点の世代が分からない（そのとき台帳を読めなかった）・台帳を照合できないときは、追い越されたとは見なさない。
+ */
+const isPendingKeySuperseded = async (uid: string, comparison: LedgerComparison): Promise<boolean> => {
+  if (comparison.result !== 'mismatch') return false;
+  const base = await getResetBaseVersion(uid);
+  return base !== undefined && comparison.ledger.keyVersion > base;
+};
+
+/** 追い越された作りかけの鍵を捨てる。以後は通常の判定（別の端末で設定したPINでの復元）に戻る。 */
+const discardPendingNewKey = async (uid: string): Promise<void> => {
+  await deletePendingIdentityPrivateKey(uid);
+  await clearKeyResetPending(uid);
+};
+
+/** 端末内で作った、まだ台帳+KMSへ載せていない鍵があるか（あれば Virgil を使わずにバックアップへ進める）。 */
+export const hasPendingNewKey = async (uid: string): Promise<boolean> => (await loadPendingKeyPair(uid)) !== undefined;
+
+/**
+ * 新しい識別鍵を端末内で作り、作りかけとして置く（新規登録・鍵リセットの第一段。Virgil は使わない）。
+ * 台帳+KMSへ載せるのは、続けてPINを受け取る migrateIdentityKey。その前に中断しても、
+ * リセット中の印があるので次回起動でバックアップのやり直しへ誘導される。
+ * 現行の鍵とマーカーは捨てる（リセット後に旧鍵で「移行済み」と判定されないように）。
+ */
+export const beginNewIdentityKey = async (uid: string): Promise<{ isOK: boolean }> => {
+  try {
+    await markKeyResetPending(uid);
+    // 追い越しの判定の基準（isPendingKeySuperseded）。読めなければ記録しない＝判定しない
+    try {
+      const ledger = await getPublicKeyFromLedger(uid);
+      await AsyncStorage.setItem(`${RESET_BASE_VERSION_PREFIX}${uid}`, String(ledger?.keyVersion ?? 0));
+    } catch (e) {
+      console.log('[beginNewIdentityKey] ledger error', e);
+      await AsyncStorage.removeItem(`${RESET_BASE_VERSION_PREFIX}${uid}`);
+    }
+    const keyPair = await generateIdentityKeyPair();
+    await savePendingIdentityPrivateKey(uid, keyPair.privateKey);
+    await deleteIdentityPrivateKey(uid);
+    await clearMigratedMarker(uid);
+    return { isOK: true };
+  } catch (e) {
+    console.log('[beginNewIdentityKey] error', e);
+    // 鍵を置けなかったのに印だけ残すと、次回「リセット中なのに新鍵が無い」状態になる
+    await deletePendingIdentityPrivateKey(uid);
+    await clearKeyResetPending(uid);
+    return { isOK: false };
+  }
+};
+
+/**
  * 鍵リセットが中断されたままかを判定する。
  * @returns 中断中なら needs-backup。リセットが実は完了していた・新鍵が失われていた場合は
  *          マーカーを消して undefined（通常の判定へ進む）
  */
 const checkResetPending = async (uid: string): Promise<KeyMigrationState | undefined> => {
-  // e3kit未初期化だとローカルの新鍵を確認できない。新鍵が無いと誤判定してマーカーを消すと
-  // 旧鍵の復元へ戻ってしまうため、判定できないまま中断中として扱う
-  if (!e3kit.isInitialized()) return { state: 'needs-backup', reason: 'reset-pending' };
-  const exported = await e3kit.exportLocalIdentityKey(uid);
+  const pending = await loadPendingKeyPair(uid);
+  let exported = pending;
+  if (exported === undefined) {
+    // 旧版のアプリで始めた鍵リセットは、新鍵が e3kit 側にある。e3kit を用意できないとその鍵を確認できない。
+    // 新鍵が無いと誤判定してマーカーを消すと旧鍵の復元へ戻ってしまうため、判定できないまま中断中として扱う。
+    // インスタンスを作るだけで、Virgil への照会はしない
+    if (!(await e3kit.ensureEThreeInstance())) return { state: 'needs-backup', reason: 'reset-pending' };
+    exported = await e3kit.exportLocalIdentityKey(uid);
+  }
   if (exported === undefined) {
     // 新鍵が端末から失われた（明示ログアウト等）。台帳・KMSに残る旧鍵で続けるしかない
     await clearKeyResetPending(uid);
     return undefined;
   }
   const match = await compareWithLedger(uid, exported.publicKey);
+  if (pending !== undefined && (await isPendingKeySuperseded(uid, match))) {
+    // 中断したあと、別の端末（Web版など）で登録・リセットをやり直して完了している。
+    // こちらの作りかけを載せると、その完了した鍵（すでに再共有を受けているかもしれない）を上書きしてしまう
+    await discardPendingNewKey(uid);
+    return undefined;
+  }
   if (match.result === 'match') {
     const statusResult = await getKeyBackupStatus();
     if (statusResult.isOK && statusResult.status.exists && statusResult.status.keyVersion === match.keyVersion) {
-      // 台帳publish・KMSバックアップとも済んでいた（マーカー消去の前に中断した）
+      // 台帳publish・KMSバックアップとも済んでいた（マーカー消去の前に中断した、または
+      // KMSへ載せたあと中断し、別の端末でのPIN復元が台帳への登録を完了させた）。
+      // 作りかけの鍵が現行の鍵なので、そのまま採用する（PINを聞き直さない）
+      if (pending !== undefined) await saveIdentityPrivateKey(uid, pending.privateKey);
       await clearKeyResetPending(uid);
+      await deletePendingIdentityPrivateKey(uid);
       return undefined;
     }
   }
@@ -260,6 +365,12 @@ export const getKeyMigrationState = async (uid: string): Promise<KeyMigrationSta
   }
   const { status } = statusResult;
   if (!status.exists) {
+    // 台帳にも無ければ未登録。台帳を読めなかったときは決めつけず、従来どおり未移行として扱う
+    try {
+      if ((await getPublicKeyFromLedger(uid)) === undefined) return { state: 'not-registered' };
+    } catch (e) {
+      console.log('[getKeyMigrationState] ledger error', e);
+    }
     return { state: 'needs-migration' };
   }
 
@@ -302,18 +413,27 @@ export const getKeyMigrationState = async (uid: string): Promise<KeyMigrationSta
 };
 
 type KeyToPublish =
-  | { isOK: true; privateKey: string; publicKey: string; ledger: LedgerPublicKey | undefined }
+  | {
+      isOK: true;
+      privateKey: string;
+      publicKey: string;
+      ledger: LedgerPublicKey | undefined;
+      /** 端末内で作った鍵（Virgil の Card が無い） */
+      fromPending?: boolean;
+    }
   | { isOK: false; message: string };
 
 /**
  * 台帳+KMSへ載せる鍵を選ぶ。
- * - 鍵リセット中: e3kit の新鍵（新ストレージには旧鍵が残っている可能性があるため使わない）
+ * - 新規登録・鍵リセット中: 端末内で作った作りかけの鍵。無ければ e3kit の新鍵（旧版のアプリで始めたリセット）。
+ *   新ストレージには旧鍵が残っている可能性があるため使わない
  * - それ以外: 台帳と一致する鍵を優先し、無ければ e3kit の鍵（初回移行・旧版アプリでのリセット後）。
  *   e3kit の鍵が台帳の旧世代なら、台帳を古い鍵へ巻き戻さないよう拒否する
  */
 const resolveKeyToPublish = async (uid: string): Promise<KeyToPublish> => {
   const resetPending = await isKeyResetPending(uid);
-  const exported = await e3kit.exportLocalIdentityKey(uid);
+  const pending = resetPending ? await loadPendingKeyPair(uid) : undefined;
+  const exported = pending ?? (await e3kit.exportLocalIdentityKey(uid));
   // リセット中に新鍵が見えないまま進むと旧鍵を再バックアップしてリセットを黙って取り消すため、ここで止める
   if (resetPending && exported === undefined) {
     return { isOK: false, message: 'migrate-no-local-key' };
@@ -330,8 +450,20 @@ const resolveKeyToPublish = async (uid: string): Promise<KeyToPublish> => {
     console.log('[resolveKeyToPublish] ledger error', e);
     return { isOK: false, message: 'failPublishPublicKey' };
   }
+  if (pending !== undefined && ledger !== undefined && ledger.publicKey !== pending.publicKey) {
+    if (await isPendingKeySuperseded(uid, { result: 'mismatch', ledger })) {
+      await discardPendingNewKey(uid);
+      return { isOK: false, message: 'key-reset-superseded' };
+    }
+  }
   if (resetPending && exported !== undefined) {
-    return { isOK: true, privateKey: exported.privateKey, publicKey: exported.publicKey, ledger };
+    return {
+      isOK: true,
+      privateKey: exported.privateKey,
+      publicKey: exported.publicKey,
+      ledger,
+      fromPending: pending !== undefined,
+    };
   }
   let storedPublicKey: string | undefined;
   if (stored !== undefined) {
@@ -387,7 +519,8 @@ export const migrateIdentityKey = async (uid: string, newPin: string): Promise<{
   }
 
   // 3. 台帳へ公開鍵をpublish（シーディング済みなら鍵一致で冪等。カードは監査用）
-  const card = await e3kit.exportOwnCard(uid);
+  // 端末内で作った鍵には Card が無い（照会すると Virgil へ問い合わせてしまう）
+  const card = source.fromPending ? undefined : await e3kit.exportOwnCard(uid);
   const publishResult = await publishPublicKeyToLedger(uid, publicKey, card);
   if (!publishResult.isOK || publishResult.keyVersion === undefined) {
     return { isOK: false, message: publishResult.message };
@@ -405,6 +538,7 @@ export const migrateIdentityKey = async (uid: string, newPin: string): Promise<{
   await markMigrated(uid);
   await markBackupVerified(uid, publishResult.keyVersion);
   await clearKeyResetPending(uid);
+  await deletePendingIdentityPrivateKey(uid);
   return { isOK: true, message: '' };
 };
 
@@ -501,14 +635,16 @@ export const restoreIdentityKeyV2 = async (
 };
 
 /**
- * 新規ユーザーの登録（V2）。
- * 移行期間中は e3kit.registEncrypt で Card発行+keyknoxバックアップも同一PINで併行作成し、
- * 旧バージョンのアプリとの相互運用（このユーザー宛の共有・旧アプリでの復元）を保つ。
+ * 新規ユーザーの登録（V2）。識別鍵を端末内で作り、KMSバックアップと台帳へ載せる。Virgil は使わない
+ *（Card も Keyknox バックアップも作らない。旧バージョンのアプリからはこの利用者が見えない）。
+ * 鍵リセットと同じ道筋（作りかけの鍵 → migrateIdentityKey）なので、途中で中断しても次回起動で続きから再開できる。
  */
 export const registerIdentityV2 = async (uid: string, pin: string): Promise<{ isOK: boolean; message: string }> => {
-  const registResult = await e3kit.registEncrypt(pin);
-  if (!registResult.isOK) {
-    return { isOK: false, message: 'regist-failed' };
+  // 前回の登録が途中で止まっていれば、その鍵で続ける（KMSに載せた鍵と別の鍵を作り直さない）
+  const resumable = (await isKeyResetPending(uid)) && (await loadPendingKeyPair(uid)) !== undefined;
+  if (!resumable) {
+    const begin = await beginNewIdentityKey(uid);
+    if (!begin.isOK) return { isOK: false, message: 'regist-failed' };
   }
   return migrateIdentityKey(uid, pin);
 };

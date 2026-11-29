@@ -2,15 +2,19 @@
  * 暗号を使える状態かの判定を、Virgil に問い合わせずに行う（脱Virgil）。
  * 移行済みの利用者は e3kit.initializeUser を通らないこと、まだ移行していない利用者は従来どおり通ることを確かめる。
  */
-import { ensureEncryptionReady, isRegisteredUser } from '../../crypto/readiness';
-import { getKeyMigrationState, isMarkedMigrated } from '../../crypto/migration';
+import { ensureEncryptionReady, initializeLegacyOrUnregistered, isRegisteredUser } from '../../crypto/readiness';
+import { getKeyMigrationState, hasPendingNewKey, isMarkedMigrated } from '../../crypto/migration';
 import { getPublicKeyFromLedger } from '../../firebase/publicKeys';
 import * as e3kit from '../../virgilsecurity/e3kit';
 
 jest.mock('../../../constants/AppConstants', () => ({ FUNC_ENCRYPTION: true, ENABLE_KEY_LEDGER: true }));
 jest.mock('../../firebase/firebase', () => ({ auth: { currentUser: { uid: 'me' } } }));
 jest.mock('../../firebase/publicKeys', () => ({ getPublicKeyFromLedger: jest.fn() }));
-jest.mock('../../crypto/migration', () => ({ getKeyMigrationState: jest.fn(), isMarkedMigrated: jest.fn() }));
+jest.mock('../../crypto/migration', () => ({
+  getKeyMigrationState: jest.fn(),
+  isMarkedMigrated: jest.fn(),
+  hasPendingNewKey: jest.fn(async () => false),
+}));
 jest.mock('../../virgilsecurity/e3kit', () => ({
   initializeUser: jest.fn(),
   isKeyReady: jest.fn(),
@@ -74,10 +78,59 @@ describe('ensureEncryptionReady', () => {
     expect(await ensureEncryptionReady()).toEqual({ isOK: false, message: 'not-localkey' });
   });
 
+  it('端末内で作った鍵のバックアップが途中なら、Virgil に問い合わせず not-backup を返す', async () => {
+    mockMarked.mockResolvedValue(false);
+    mockState.mockResolvedValue({ state: 'needs-backup', reason: 'reset-pending' });
+    (hasPendingNewKey as jest.MockedFunction<typeof hasPendingNewKey>).mockResolvedValueOnce(true);
+    expect(await ensureEncryptionReady()).toEqual({ isOK: false, message: 'not-backup' });
+    expect(mockInitializeUser).not.toHaveBeenCalled();
+  });
+
   it('状態の判定が例外になったら e3kit の初期化へ回す', async () => {
     mockState.mockRejectedValue(new Error('boom'));
     mockInitializeUser.mockResolvedValue({ isOK: true, message: '' });
     expect(await ensureEncryptionReady()).toEqual({ isOK: true, message: '' });
+  });
+});
+
+describe('台帳にもKMSにも無い利用者（not-registered）', () => {
+  beforeEach(() => {
+    mockState.mockResolvedValue({ state: 'not-registered' });
+  });
+
+  it('Virgil が未登録と答えたら not-registered（新規登録へ）', async () => {
+    mockInitializeUser.mockResolvedValue({ isOK: false, message: 'not-registered' });
+    expect(await ensureEncryptionReady()).toEqual({ isOK: false, message: 'not-registered' });
+  });
+
+  it.each(['not-localkey', 'not-backup'])(
+    '旧バージョンで登録済み（Virgil が %s）なら、新規登録へ進めず従来の案内に回す',
+    async (message) => {
+      mockInitializeUser.mockResolvedValue({ isOK: false, message });
+      expect(await initializeLegacyOrUnregistered('me')).toEqual({ isOK: false, message });
+    }
+  );
+
+  it('旧バージョンで登録した鍵が端末にあれば通す', async () => {
+    mockInitializeUser.mockResolvedValue({ isOK: true, message: '' });
+    expect(await initializeLegacyOrUnregistered('me')).toEqual({ isOK: true, message: '' });
+  });
+
+  it('Virgil に届かなくても登録へ進める（エラーで止めない）', async () => {
+    mockInitializeUser.mockResolvedValue({ isOK: false, message: 'Network request failed' });
+    expect(await initializeLegacyOrUnregistered('me')).toEqual({ isOK: false, message: 'not-registered' });
+  });
+
+  it('Virgil が応答しなくても、時間を区切って登録へ進める', async () => {
+    jest.useFakeTimers();
+    try {
+      mockInitializeUser.mockReturnValue(new Promise(() => undefined));
+      const pending = initializeLegacyOrUnregistered('me');
+      jest.advanceTimersByTime(10000);
+      expect(await pending).toEqual({ isOK: false, message: 'not-registered' });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

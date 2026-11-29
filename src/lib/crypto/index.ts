@@ -4,8 +4,8 @@ import { authEncryptWithKeys, authDecryptWithKeys } from './identity';
 import { loadIdentityPrivateKey } from './keyStorage';
 import {
   clearPublicKeyLedgerCache,
+  fetchPublicKeyHistoryFromLedger,
   getPublicKeyFromLedger,
-  getPublicKeyHistoryFromLedger,
 } from '../firebase/publicKeys';
 import { auth } from '../firebase/firebase';
 
@@ -77,13 +77,19 @@ export const unwrapDEK = async (
             return await authDecryptWithKeys(wrapped, myPrivateKey, [wrapper.publicKey]);
           } catch (e) {
             // 現行鍵で署名検証に失敗: ローテーション前のラップの可能性があるため旧世代でリトライ
-            const history = await getPublicKeyHistoryFromLedger(wrapperUid);
-            if (history.length > 0) {
-              try {
-                return await authDecryptWithKeys(wrapped, myPrivateKey, history);
-              } catch (retryError) {
-                console.log('[unwrapDEK] history retry failed', retryError);
+            const historyResult = await fetchPublicKeyHistoryFromLedger(wrapperUid);
+            if (historyResult.isOK) {
+              if (historyResult.history.length > 0) {
+                try {
+                  return await authDecryptWithKeys(wrapped, myPrivateKey, historyResult.history);
+                } catch (retryError) {
+                  console.log('[unwrapDEK] history retry failed', retryError);
+                }
               }
+              // 自分の鍵とラッパーの公開鍵（現行・旧世代すべて）がそろっていて開けない＝このラップは自分の今の鍵宛てでは
+              // ない（鍵リセット後の再共有待ちなど）。e3kit へ回しても開けるのは端末に残った古い鍵のときだけで、
+              // それ以外は Virgil へ問い合わせて失敗するだけなので回さない
+              return undefined;
             }
             console.log('[unwrapDEK] ledger path failed, falling back to e3kit', e);
           }

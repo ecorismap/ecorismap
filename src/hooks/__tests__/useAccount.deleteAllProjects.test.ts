@@ -27,7 +27,12 @@ jest.mock('../../lib/virgilsecurity/e3kit', () => ({
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
 jest.mock('../../lib/crypto/migration', () => ({}));
 jest.mock('../../lib/crypto/backup', () => ({}));
-jest.mock('../../lib/crypto/keyStorage', () => ({ deleteIdentityPrivateKey: jest.fn(), saveIdentityPrivateKey: jest.fn() }));
+jest.mock('../../lib/crypto/readiness', () => ({ initializeLegacyOrUnregistered: jest.fn() }));
+jest.mock('../../lib/crypto/keyStorage', () => ({
+  deleteIdentityPrivateKey: jest.fn(),
+  deletePendingIdentityPrivateKey: jest.fn(),
+  saveIdentityPrivateKey: jest.fn(),
+}));
 jest.mock('../../constants/AppConstants', () => ({
   ...jest.requireActual('../../constants/AppConstants'),
   ENABLE_KEY_LEDGER: false,

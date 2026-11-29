@@ -56,3 +56,32 @@ export const loadIdentityPrivateKey = async (uid: string): Promise<string | unde
 export const deleteIdentityPrivateKey = async (uid: string): Promise<void> => {
   await withStore('readwrite', (store) => store.delete(uid));
 };
+
+// ---------------------------------------------------------------------------
+// 作りかけの新しい鍵（新規登録・鍵リセットで端末内に生成し、台帳+KMSバックアップが済むまで置く）
+// 現行の鍵と別のキーに置くのは、バックアップの前に中断しても「現行の鍵＝台帳の鍵」を崩さないため。
+// ---------------------------------------------------------------------------
+
+const pendingKeyFor = (uid: string) => `pending:${uid}`;
+
+export const savePendingIdentityPrivateKey = async (uid: string, privateKeyB64: string): Promise<void> => {
+  await withStore('readwrite', (store) => store.put(privateKeyB64, pendingKeyFor(uid)));
+};
+
+export const loadPendingIdentityPrivateKey = async (uid: string): Promise<string | undefined> => {
+  try {
+    const value = await withStore<string | undefined>('readonly', (store) => store.get(pendingKeyFor(uid)));
+    return typeof value === 'string' ? value : undefined;
+  } catch (e) {
+    console.log('[loadPendingIdentityPrivateKey] error', e);
+    return undefined;
+  }
+};
+
+export const deletePendingIdentityPrivateKey = async (uid: string): Promise<void> => {
+  try {
+    await withStore('readwrite', (store) => store.delete(pendingKeyFor(uid)));
+  } catch (e) {
+    console.log('[deletePendingIdentityPrivateKey] error', e);
+  }
+};
