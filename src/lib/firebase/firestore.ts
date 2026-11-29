@@ -22,6 +22,7 @@ import { wrapDEKForMember, unwrapDEK } from '../crypto';
 import { clearPublicKeyLedgerCache, getPublicKeyFromLedger } from './publicKeys';
 import { createProjectDEK, encryptWithDEK, decryptWithDEK, isDEKKeyPair, ExportedDEK } from '../virgilsecurity/dek';
 import { FUNC_ENCRYPTION, CREATE_DEK_PROJECTS, ENABLE_KEY_LEDGER } from '../../constants/AppConstants';
+import { withTimeout } from '../../utils/promiseTimeout';
 import {
   auth,
   collection,
@@ -342,6 +343,13 @@ export const getTileSignatures = async (urls: string[]) => {
   return merged;
 };
 
+// 旧グループ暗号のプロジェクト本体の復号を待つ上限。復号には Virgil への問い合わせが要り、Virgil が遅いと
+// 1件で1分以上かかることがある（2026-11-24）。一覧は全件の復号を待って表示するので、上限が無いと
+// 新方式のプロジェクトまで巻き添えで表示されない。越えたら「読み込めなかった」として一覧から外す
+//（次の「更新」でやり直せる）。データ本体の復号には上限を付けない: 読めなかったことにすると、
+// 遅いだけで読めるはずの記録が「無い」扱いになり、その状態で送信すると取り返しがつかないため
+const GROUP_PROJECT_DECRYPT_TIMEOUT_MS = 15000;
+
 export const getAllProjects = async (uid: string, excludeMember = false, includeArchived = false) => {
   // const perfStart = performance.now();
   try {
@@ -376,6 +384,9 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
 
     // 2. 設定取得完了後、復号化を並列で実行
     // const decryptStart = performance.now();
+    // 読めなかった理由は方式で違う: 新方式は自分宛ての鍵が無い（再共有待ち）、旧方式は Virgil に届かない・遅いなど
+    let unreadableDekCount = 0;
+    const unreadableGroupIds: string[] = [];
     const result = targetDocs.map(async (docSnapshot, index) => {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { encdata, ownerUid, encryptedAt, license, storage, cryptoScheme, dekPublicKey, archived, ...others } =
@@ -390,8 +401,14 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
         projectCryptoCache.delete(docSnapshot.id);
       }
       // プロジェクト本体は、DEK方式なら必ずDEKで暗号化されている（作成時も移行時も、方式の確定と同じ書き込みで載せる）
-      const data = await dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id, { dekOnly: cryptoScheme === 'dek' });
+      const isDekProject = cryptoScheme === 'dek';
+      const decrypting = dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id, { dekOnly: isDekProject });
+      const data = isDekProject
+        ? await decrypting
+        : await withTimeout(decrypting, GROUP_PROJECT_DECRYPT_TIMEOUT_MS).catch(() => undefined);
       if (data === undefined) {
+        if (isDekProject) unreadableDekCount++;
+        else unreadableGroupIds.push(docSnapshot.id);
         return undefined;
       } else {
         // 復号ペイロード(data)は管理者なら誰でも書けるため、id/ownerUid/storage などの
@@ -420,7 +437,14 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
 
     if (projects.includes(undefined)) {
       const filteredProjects = projects.filter((v): v is ProjectType => v !== undefined);
-      return { isOK: true, message: t('common.message.cannotLoadProject'), projects: filteredProjects };
+      const messages: string[] = [];
+      if (unreadableDekCount > 0) messages.push(t('common.message.cannotLoadProject'));
+      if (unreadableGroupIds.length > 0) {
+        messages.push(t('common.message.cannotLoadLegacyProject', { num: unreadableGroupIds.length }));
+      }
+      // unreadableGroupIds: 今回は読めなかった旧方式のプロジェクト。Virgil が遅いだけのことがあるので、
+      // 呼び出し側は前回の一覧にある分を消さずに残せる
+      return { isOK: true, message: messages.join('\n\n'), projects: filteredProjects, unreadableGroupIds };
     }
     return { isOK: true, message: '', projects: projects as ProjectType[] };
   } catch (error) {

@@ -548,6 +548,51 @@ describe('getAllProjects: 鍵の再共有待ちのプロジェクト', () => {
   });
 });
 
+describe('getAllProjects: 旧グループ方式のプロジェクトが読めないとき', () => {
+  const groupProjectDoc = (id: string) => ({
+    id,
+    data: () => ({
+      ownerUid: OWNER,
+      adminsUid: [OWNER],
+      membersUid: [OWNER, MEMBER],
+      encdata: ['GROUP_ENC'],
+      encryptedAt: OLD_TS,
+    }),
+  });
+  const serveProjects = (docs: unknown[]) =>
+    mockedGetDocsFromServer.mockImplementation(async (q: string) =>
+      q.startsWith('projects|') ? { docs } : { docs: [], empty: true }
+    );
+
+  it('再共有の案内ではなく、旧方式向けの案内と、読めなかったIDを返す', async () => {
+    serveProjects([groupProjectDoc('g1'), groupProjectDoc('g2')]);
+    mockedDecGroup.mockResolvedValue(undefined);
+
+    const res = await getAllProjects(OWNER);
+
+    expect(res.projects).toHaveLength(0);
+    expect(res.message).toBe('common.message.cannotLoadLegacyProject');
+    expect(res.unreadableGroupIds).toEqual(['g1', 'g2']);
+  });
+
+  it('Virgil が応答しなくても、上限の時間で打ち切って一覧を返す', async () => {
+    jest.useFakeTimers();
+    try {
+      serveProjects([groupProjectDoc('g1')]);
+      mockedDecGroup.mockReturnValue(new Promise(() => undefined));
+
+      const pending = getAllProjects(OWNER);
+      await jest.advanceTimersByTimeAsync(15000);
+      const res = await pending;
+
+      expect(res.isOK).toBe(true);
+      expect(res.unreadableGroupIds).toEqual(['g1']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 describe('addMemberKey: 在籍確認', () => {
   beforeEach(() => {
     serverProject = { ...serverProject, cryptoScheme: 'dek', dekPublicKey: 'DEK_PUB' };

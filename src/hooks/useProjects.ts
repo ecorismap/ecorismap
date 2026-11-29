@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { AccountFormStateType, ProjectType, UserType } from '../types';
 import * as projectRepository from '../lib/firebase/firestore';
 import { setProjectsAction, updateProjectAction } from '../modules/projects';
@@ -123,6 +123,9 @@ export const useProjects = (): UseProjectsReturnType => {
   const dispatch = useDispatch();
   const user = useSelector((state: RootState) => state.user);
   const projects = useSelector((state: RootState) => state.projects);
+  // fetchProjects から最新の一覧を読むため（依存に入れると取得のたびに関数が作り直される）
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
   const openProjectId = useSelector((state: RootState) => state.settings.projectId);
   const favoriteProjectIds = useSelector((state: RootState) => state.favoriteProjects?.projectIds || []);
   const showOnlyFavorites = useSelector((state: RootState) => state.favoriteProjects?.showOnlyFavorites || false);
@@ -189,12 +192,21 @@ export const useProjects = (): UseProjectsReturnType => {
       // プロジェクトが一覧から引けなくなって送信・受信などがすべて失敗する。成功したときだけ置き換える
       const {
         isOK,
-        projects: updatedProjects,
+        projects: fetchedProjects,
         message,
+        unreadableGroupIds,
       } = await projectRepository.getAllProjects(user.uid, false, includeArchived);
-      if (!isOK || updatedProjects === undefined) {
+      if (!isOK || fetchedProjects === undefined) {
         return { isOK: false, message };
       }
+      // 今回は読めなかった旧方式のプロジェクトは、前回の一覧にある内容のまま残す。Virgil が遅いだけのことがあり、
+      // 一覧から消すと、開いているプロジェクトが引けなくなって送信・受信などが失敗する
+      const keptIds = new Set(unreadableGroupIds ?? []);
+      const fetchedIds = new Set(fetchedProjects.map((p) => p.id));
+      const updatedProjects = [
+        ...fetchedProjects,
+        ...projectsRef.current.filter((p) => keptIds.has(p.id) && !fetchedIds.has(p.id)),
+      ];
       //nameでソート
 
       const sortedProjects = updatedProjects.sort((a, b) => {

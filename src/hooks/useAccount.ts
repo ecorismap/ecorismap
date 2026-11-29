@@ -25,6 +25,7 @@ import { projectsInitialState, setProjectsAction } from '../modules/projects';
 import * as projectStore from '../lib/firebase/firestore';
 import * as projectStorage from '../lib/firebase/storage';
 import { t } from '../i18n/config';
+import { withTimeout } from '../utils/promiseTimeout';
 import { FirebaseAuthTypes } from '@react-native-firebase/auth';
 
 export type LoginOptions = {
@@ -804,7 +805,8 @@ export const useAccount = (): UseAccountReturnType => {
       setIsLoading(true);
       // Virgil 側の鍵（Card・keyknoxバックアップ）の削除。新しい仕組みで登録した利用者には Card が無く必ず失敗し、
       // Virgil が止まっていても失敗する。残るのは公開鍵と本人にしか開けないバックアップだけなので、止めずに続ける
-      const { isOK: virgilKeyOK } = await e3kit.deleteEncryptKey();
+      // Virgil が応答しないときに退会を待たせ続けないよう、時間を区切る
+      const { isOK: virgilKeyOK } = await withTimeout(e3kit.deleteEncryptKey(), 15000).catch(() => ({ isOK: false }));
       const encryptKeyOK = virgilKeyOK || (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION);
       setIsLoading(false);
       if (!encryptKeyOK) {

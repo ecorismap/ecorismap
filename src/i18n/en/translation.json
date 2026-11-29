@@ -142,6 +142,7 @@
     "message": {
       "failGetUids": "Failed to retrieve user ID",
       "cannotLoadProject": "There are some projects that cannot be loaded. \nIf you have reset your encryption key, ask a project administrator or member to re-share the encryption key.",
+      "cannotLoadLegacyProject": "{{num}} project(s) using the previous encryption scheme could not be loaded. Please wait a while and press \"Update\". If they still cannot be loaded, ask the project owner to migrate them to the new encryption scheme.",
       "failGetProjects": "Failed to retrieve project"
     },
     "project": "project",
