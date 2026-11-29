@@ -142,10 +142,8 @@ export const HomePoiPopup = React.memo(() => {
     if (success) setCopied(true);
   }, [coordinateText]);
 
-  // ネイティブの3D（自作エンジン）は測定線を描けないので距離測定を出さない。
-  // Webの3Dはmaplibreの地形の上に2Dと同じ測定線を描けるので出す。可視領域は3Dでも結果を描けるので出す
-  const canMeasure = !isTerrainActive || Platform.OS === 'web';
-  const menuItemCount = isPOI ? 0 : (canVista ? 1 : 0) + 1 + (canMeasure ? 1 : 0);
+  // 距離測定・可視領域は2D/3D（ネイティブ・Web）のどれでも結果を描ける
+  const menuItemCount = isPOI ? 0 : (canVista ? 1 : 0) + 2;
   const HEIGHT =
     40 + (distanceText ? 20 : 0) + 20 + (coordinateText ? (isLongCoordinate ? 40 : 20) : 0) + menuItemCount * 30;
 
@@ -335,7 +333,7 @@ export const HomePoiPopup = React.memo(() => {
               </Text>
             </Pressable>
           )}
-          {!isPOI && canMeasure && (
+          {!isPOI && (
             <Pressable
               testID="home-poi-measure"
               onPress={handleMeasureDistance}

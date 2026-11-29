@@ -137,8 +137,9 @@ interface OverlayBuildJob {
  * 軌跡のたびに全部を作り直すことになるため、specsからGPUバッファまでを分ける。
  * 配列の順が描画順（後ろほど手前）。可視領域の範囲円は一番下、軌跡はレイヤの地物より上に出す
  */
-export type OverlayChannelId = 'viewshed' | 'data' | 'trackSaved' | 'trackLive';
-const OVERLAY_CHANNEL_IDS: readonly OverlayChannelId[] = ['viewshed', 'data', 'trackSaved', 'trackLive'];
+export type OverlayChannelId = 'viewshed' | 'data' | 'trackSaved' | 'trackLive' | 'measure';
+// 後ろほど手前に描く。距離測定の線は他のオーバーレイに埋もれないよう最後
+const OVERLAY_CHANNEL_IDS: readonly OverlayChannelId[] = ['viewshed', 'data', 'trackSaved', 'trackLive', 'measure'];
 
 interface OverlayChannel {
   specs: DataOverlaySpec[];
@@ -347,12 +348,13 @@ export class TerrainScene {
     camera: ReplayCameraState;
     lastFrameMs: number;
   } | null = null;
-  /** ドレープオーバーレイ（可視領域の範囲円・レイヤデータ・保存済み軌跡・記録中の軌跡） */
+  /** ドレープオーバーレイ（可視領域の範囲円・レイヤデータ・保存済み軌跡・記録中の軌跡・距離測定の線） */
   private readonly overlayChannels: Record<OverlayChannelId, OverlayChannel> = {
     viewshed: createOverlayChannel(),
     data: createOverlayChannel(),
     trackSaved: createOverlayChannel(),
     trackLive: createOverlayChannel(),
+    measure: createOverlayChannel(),
   };
   /**
    * 構築スライスのタイマー（全系統で1本）。
