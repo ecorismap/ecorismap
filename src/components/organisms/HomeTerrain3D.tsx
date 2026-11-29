@@ -34,6 +34,8 @@ import { HomeTerrain3DTrack } from './HomeTerrain3DTrack';
 import { HomeTerrain3DViewshed } from './HomeTerrain3DViewshed';
 import { HomeTerrain3DCurrentMarker } from './HomeTerrain3DCurrentMarker';
 import { HomeTerrain3DFocusMarker } from './HomeTerrain3DFocusMarker';
+import { HomeTerrain3DMeasure } from './HomeTerrain3DMeasure';
+import { MeasureContext } from '../../contexts/Measure';
 import { HomeTerrain3DPerf } from './HomeTerrain3DPerf';
 import { DataSelectionContext } from '../../contexts/DataSelection';
 import { AppStateContext } from '../../contexts/AppState';
@@ -88,6 +90,8 @@ const DEBUG_PERF_HUD = false;
 const MAX_OVERLAY_FEATURES = 200;
 /** ポリゴン塗りの不透明度（2Dの塗りに近い控えめな値） */
 const POLYGON_FILL_ALPHA = 0.35;
+/** 距離測定の終点を表示中のポイントへスナップする距離[dp]（2DのfindNearestVisiblePointと同じ40px） */
+const MEASURE_SNAP_DP = 40;
 /** 2Dから眺望で来たとき、足元の標高が取れるまで待つ間隔と上限 */
 const VISTA_WAIT_INTERVAL_MS = 200;
 const VISTA_WAIT_TIMEOUT_MS = 15000;
@@ -175,6 +179,7 @@ export const HomeTerrain3D = React.memo(() => {
   const layers = useSelector((state: RootState) => state.layers);
   const { isOffline } = useContext(AppStateContext);
   const { getInfoOfMap, closeVectorTileInfo, getInfoOfFeatureAt } = useContext(InfoToolContext);
+  const { isMeasuring, setMeasureB } = useContext(MeasureContext);
   const sceneRef = useRef<TerrainScene | null>(null);
   // ポイントオーバーレイへ渡す用（初期化は非同期のためrefでは購読開始が間に合わない）
   const [sceneState, setSceneState] = useState<TerrainScene | null>(null);
@@ -699,6 +704,9 @@ export const HomeTerrain3D = React.memo(() => {
   // 長押しメニューの表示（ジェスチャのuseMemoを張り替えずに最新のsetterを呼ぶ）
   const longPressRef = useRef(setMapLocationInfo);
   longPressRef.current = setMapLocationInfo;
+  // 距離測定中のタップは終点の指定になる（ジェスチャのuseMemoを張り替えずに最新値を見る）
+  const measureRef = useRef({ isMeasuring, setMeasureB });
+  measureRef.current = { isMeasuring, setMeasureB };
 
   const gestures = useMemo(() => {
     // 長押し: 2Dと同じ長押しメニュー（HomePoiPopup）をその場に出す。
@@ -730,12 +738,30 @@ export const HomeTerrain3D = React.memo(() => {
         // 地形に当たらなくても（遠方・空）、描かれているドットは選べるようにする
         const latlon = scene.unprojectToLatLon(e.x, e.y);
         const position = latlon === null ? null : [latlon.longitude, latlon.latitude];
+        const { pointDataSet: pickPoints, layers: pickLayers, selectedRecord: pickSelected } = pickDataRef.current;
+        if (measureRef.current.isMeasuring) {
+          // 距離測定中はタップ位置を終点にする（再タップで置換）。情報のポップアップは出さない。
+          // 2Dと同じく、近く（40dp以内）に表示中のポイントがあればそこへスナップする
+          let snapped: { latitude: number; longitude: number } | null = null;
+          let snapDp = MEASURE_SNAP_DP;
+          for (const entry of selectTerrain3DPoints(pickPoints, pickLayers, pickSelected)) {
+            const screen = scene.projectToScreen(entry.latitude, entry.longitude);
+            if (screen === null) continue;
+            const d = Math.hypot(screen.x - e.x, screen.y - e.y);
+            if (d < snapDp) {
+              snapDp = d;
+              snapped = { latitude: entry.latitude, longitude: entry.longitude };
+            }
+          }
+          const target = snapped ?? (latlon === null ? null : { latitude: latlon.latitude, longitude: latlon.longitude });
+          if (target !== null) measureRef.current.setMeasureB(target);
+          return;
+        }
         // ポイントは画面上の距離で先にピックする（描画と同じ投影を使うため、
         // 俯瞰時の標高サンプル誤差で緯度経度判定が外れてもドットに確実に当たる）。
         // 対象は表示と同じ選定（上限件数で打ち切った集合）。描いていない点を選ばない
         let pickPosition = position;
         let bestDp = 20;
-        const { pointDataSet: pickPoints, layers: pickLayers, selectedRecord: pickSelected } = pickDataRef.current;
         for (const entry of selectTerrain3DPoints(pickPoints, pickLayers, pickSelected)) {
           const screen = scene.projectToScreen(entry.latitude, entry.longitude);
           if (screen === null) continue;
@@ -872,6 +898,8 @@ export const HomeTerrain3D = React.memo(() => {
         <HomeTerrain3DViewshed scene={sceneState} />
         {/* 軌跡サマリーのカーソル位置（グラフをなぞる・リプレイ中の進行位置） */}
         <HomeTerrain3DFocusMarker scene={sceneState} />
+        {/* 距離測定の線（GPU）と端点 */}
+        <HomeTerrain3DMeasure scene={sceneState} />
         {/* 現在地はポイントより手前に置く（2DのCURRENT_MARKER_ZINDEXと同じ扱い） */}
         <HomeTerrain3DCurrentMarker scene={sceneState} />
         {DEBUG_PERF_HUD && <HomeTerrain3DPerf />}

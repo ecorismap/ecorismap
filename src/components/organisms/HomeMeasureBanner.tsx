@@ -4,7 +4,6 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Pressable } from '../atoms/Pressable';
 import { COLOR } from '../../constants/AppConstants';
 import { MeasureContext } from '../../contexts/Measure';
-import { MapViewContext } from '../../contexts/MapView';
 import { getMeasureProfile, MeasureProfile } from '../../utils/measureProfile';
 import { haversineKm, formatDistanceKm } from '../../utils/Location';
 import { t } from '../../i18n/config';
@@ -13,15 +12,14 @@ import { useHomeTopLayout } from '../../hooks/useHomeTopLayout';
 // 測定モード中のインジケータ兼終了UI（native/web共通）
 export const HomeMeasureBanner = React.memo(() => {
   const { isMeasuring, measureA, measureB, endMeasure } = useContext(MeasureContext);
-  const { isTerrainActive } = useContext(MapViewContext);
   const { measureBannerTop } = useHomeTopLayout();
 
-  // 3D表示中は起伏に沿った距離と標高差も出す（標高タイルから求めるので非同期）
+  // 2D/3Dとも、水平距離に加えて沿面距離と端点の標高を出す（標高タイルから求めるので非同期）
   // undefined: 計算中, null: 取得失敗（水平距離だけ出す）
   const [profile, setProfile] = useState<MeasureProfile | null | undefined>(undefined);
   useEffect(() => {
     setProfile(undefined);
-    if (!isTerrainActive || !measureA || !measureB) return;
+    if (!measureA || !measureB) return;
     let cancelled = false;
     getMeasureProfile(measureA, measureB)
       .catch(() => null)
@@ -31,22 +29,28 @@ export const HomeMeasureBanner = React.memo(() => {
     return () => {
       cancelled = true;
     };
-  }, [isTerrainActive, measureA, measureB]);
+  }, [measureA, measureB]);
 
   const text = useMemo(() => {
     if (!measureA) return '';
     if (!measureB) return t('Home.measure.tapToSetPoint');
     const distance = formatDistanceKm(haversineKm(measureA, measureB));
-    if (!isTerrainActive || profile === null) return t('Home.measure.distance', { distance });
-    if (profile === undefined) return t('Home.measure.distance3dLoading', { distance });
+    if (profile === null) return t('Home.measure.distance', { distance });
+    if (profile === undefined) return t('Home.measure.distanceLoading', { distance });
     const surface = formatDistanceKm(profile.surfaceM / 1000);
-    const lines = [t('Home.measure.distance3d', { distance, surface })];
-    if (profile.elevationDiffM !== null) {
+    const lines = [t('Home.measure.distanceSurface', { distance, surface })];
+    if (profile.elevationAM !== null && profile.elevationBM !== null && profile.elevationDiffM !== null) {
       const diff = Math.round(profile.elevationDiffM);
-      lines.push(t('Home.measure.elevationDiff', { diff: `${diff > 0 ? '+' : ''}${diff}` }));
+      lines.push(
+        t('Home.measure.elevation', {
+          start: Math.round(profile.elevationAM),
+          end: Math.round(profile.elevationBM),
+          diff: `${diff > 0 ? '+' : ''}${diff}`,
+        })
+      );
     }
     return lines.join('\n');
-  }, [measureA, measureB, isTerrainActive, profile]);
+  }, [measureA, measureB, profile]);
 
   if (!isMeasuring) return null;
 
