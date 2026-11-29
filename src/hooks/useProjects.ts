@@ -345,8 +345,20 @@ export const useProjects = (): UseProjectsReturnType => {
           return { isOK: false, message: initMessage || t('hooks.message.failedInitializeEncrypt'), ...empty };
         }
       }
-      const skipped = dekProjects.find((p) => p.id === openProjectId);
-      const targets = dekProjects.filter((p) => p.id !== openProjectId);
+      // 対象は、一覧の表示に関係なくアーカイブ済みも含める。画面の一覧（dekProjects）は「アーカイブを含む」が
+      // オフだとアーカイブ済みを含まず、そのまま使うと変換から漏れる（漏れたことに気づけない）
+      let allDekProjects: ProjectType[];
+      try {
+        const all = await projectRepository.getAllProjects(user.uid, false, true);
+        if (!all.isOK || all.projects === undefined) {
+          return { isOK: false, message: all.message || t('common.message.failGetProjects'), ...empty };
+        }
+        allDekProjects = all.projects.filter((p) => p.cryptoScheme === 'dek');
+      } catch (e) {
+        return { isOK: false, message: t('common.message.failGetProjects'), ...empty };
+      }
+      const skipped = allDekProjects.find((p) => p.id === openProjectId);
+      const targets = allDekProjects.filter((p) => p.id !== openProjectId);
       let convertedCount = 0;
       const failedNames: string[] = [];
       for (const [index, project] of targets.entries()) {
@@ -368,7 +380,7 @@ export const useProjects = (): UseProjectsReturnType => {
         skippedName: skipped?.name,
       };
     },
-    [dekProjects, openProjectId, user]
+    [openProjectId, user]
   );
 
   const unarchiveProject = useCallback(
