@@ -223,7 +223,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
 
   const pressConvertOldData = useCallback(async () => {
     if (dekProjectCount === 0) return;
-    const ret = await ConfirmAsync(t('Projects.confirm.convertOldData', { num: dekProjectCount }));
+    const ret = await ConfirmAsync(t('Projects.confirm.convertOldData'));
     if (!ret) return;
     try {
       setMigrationProgress(t('Projects.label.convertingOldData', { done: 0, total: dekProjectCount }));
