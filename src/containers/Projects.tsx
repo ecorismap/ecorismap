@@ -11,7 +11,8 @@ import { useAccount } from '../hooks/useAccount';
 import { Platform } from 'react-native';
 import { isLoggedIn } from '../utils/Account';
 import { useE3kitGroup } from '../hooks/useE3kitGroup';
-import { findStaleMemberKeys, StaleMemberKey } from '../lib/firebase/firestore';
+import { findStaleMemberKeys, getAllProjects, StaleMemberKey } from '../lib/firebase/firestore';
+import { ProjectType } from '../types';
 import { ReshareCandidate } from '../components/organisms/ProjectsModalReshareKeys';
 
 export default function ProjectsContainers({ navigation, route }: Props_Projects) {
@@ -22,6 +23,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
   const [isReshareRunning, setIsReshareRunning] = useState(false);
   const [staleMemberKeys, setStaleMemberKeys] = useState<StaleMemberKey[]>([]);
   const [isReshareModalOpen, setIsReshareModalOpen] = useState(false);
+  // 一覧に出していないプロジェクト（アーカイブ済み）の分。メンバー名・プロジェクト名を引くためだけに使う
+  const [reshareLookupProjects, setReshareLookupProjects] = useState<ProjectType[]>([]);
   const reshareCancelledRef = useRef(false);
   const { reshareMemberKeys } = useE3kitGroup();
   const { isSettingProject } = usePermission();
@@ -251,9 +254,12 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
 
   // 一括再共有の候補はメンバー単位にまとめる（1人の鍵リセットが参加中の全プロジェクトに及ぶため）。
   // メールアドレスは暗号化されたプロジェクト本体にしかないので、読み込み済みの一覧から引く。
+  // 走査はアーカイブ済みも含むので、一覧に無い分は pressCheckStaleKeys で取り直したものから引く。
   const reshareCandidates = useMemo<ReshareCandidate[]>(() => {
     const emailByUid = new Map<string, string>();
-    projects.forEach((p) => p.members.forEach((m) => m.uid && emailByUid.set(m.uid, m.email)));
+    [...reshareLookupProjects, ...projects].forEach((p) =>
+      p.members.forEach((m) => m.uid && emailByUid.set(m.uid, m.email))
+    );
     const byUid = new Map<string, ReshareCandidate>();
     staleMemberKeys.forEach((s) => {
       const c = byUid.get(s.uid);
@@ -264,7 +270,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
       }
     });
     return [...byUid.values()];
-  }, [projects, staleMemberKeys]);
+  }, [projects, reshareLookupProjects, staleMemberKeys]);
 
   const pressCheckStaleKeys = useCallback(async () => {
     if (!user.uid) return;
@@ -273,18 +279,31 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
       const stale = await findStaleMemberKeys(user.uid, (done, total) =>
         setReshareProgress(t('Projects.label.reshareKeysChecking', { done, total }))
       );
-      setReshareProgress('');
       if (stale.length === 0) {
+        setReshareProgress('');
         await AlertAsync(t('Projects.alert.reshareKeysNone'));
         return;
       }
+      // 一覧に無いプロジェクト（アーカイブ済み）が対象に入っていると、誰のことか・どのプロジェクトかを引けない。
+      // そのときだけアーカイブ済みも含めて取り直す。取れなくても再共有はできるので、失敗は握りつぶす
+      const loadedIds = new Set(projects.map((p) => p.id));
+      let lookup: ProjectType[] = [];
+      if (stale.some((s) => !loadedIds.has(s.projectId))) {
+        try {
+          lookup = (await getAllProjects(user.uid, false, true)).projects ?? [];
+        } catch {
+          lookup = [];
+        }
+      }
+      setReshareLookupProjects(lookup);
+      setReshareProgress('');
       setStaleMemberKeys(stale);
       setIsReshareModalOpen(true);
     } catch (e: any) {
       setReshareProgress('');
       Alert.alert('error', e.message);
     }
-  }, [user.uid]);
+  }, [projects, user.uid]);
 
   const pressReshareKeysCancel = useCallback(() => {
     setIsReshareModalOpen(false);
@@ -313,7 +332,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
           await AlertAsync(message || t('hooks.message.failReshareKey'));
           return;
         }
-        const nameById = new Map(projects.map((p) => [p.id, p.name]));
+        const nameById = new Map([...reshareLookupProjects, ...projects].map((p) => [p.id, p.name]));
         const skipped = targets.length - succeeded.length - failed.length;
         let text = t('Projects.alert.reshareKeysDone', { num: succeeded.length });
         if (skipped > 0) text += '\n' + t('Projects.alert.reshareKeysCancelled', { num: skipped });
@@ -328,7 +347,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
         Alert.alert('error', e.message);
       }
     },
-    [projects, reshareMemberKeys, staleMemberKeys]
+    [projects, reshareLookupProjects, reshareMemberKeys, staleMemberKeys]
   );
 
   const didInitialLoadRef = useRef(false);
