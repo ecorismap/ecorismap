@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { View, Modal, Text, StyleSheet } from 'react-native';
-import { Pressable } from '../atoms/Pressable';
 import { COLOR } from '../../constants/AppConstants';
 import { useWindow } from '../../hooks/useWindow';
 import { t } from '../../i18n/config';
 import { TextInput } from '../atoms';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 
 interface Props {
   visible: boolean;
@@ -29,9 +29,6 @@ export const ProjectsModalEncryptPassword = React.memo((props: Props) => {
       width: windowWidth * modalWidthScale,
     },
     modalButtonContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-evenly',
-      marginTop: 10,
       width: windowWidth * modalWidthScale,
     },
     modalCenteredView: {
@@ -63,16 +60,6 @@ export const ProjectsModalEncryptPassword = React.memo((props: Props) => {
       position: 'absolute',
       right: -20,
       top: -10,
-    },
-    modalOKCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 80,
     },
     modalTextInput: {
       backgroundColor: COLOR.GRAY1,
@@ -109,28 +96,26 @@ export const ProjectsModalEncryptPassword = React.memo((props: Props) => {
               />
             </View>
 
-            <View style={styles.modalButtonContainer}>
-              <Pressable
-                testID="projects-encrypt-ok"
-                style={styles.modalOKCancelButton}
-                onPress={() => {
-                  pressOK(value);
-                  setValue('');
-                }}
-              >
-                <Text>OK</Text>
-              </Pressable>
-              <Pressable
+            <DialogButtonRow style={styles.modalButtonContainer}>
+              <DialogButton
                 testID="projects-encrypt-cancel"
-                style={[styles.modalOKCancelButton, { backgroundColor: COLOR.GRAY1 }]}
+                label={t('common.cancel')}
+                variant="cancel"
                 onPress={() => {
                   setValue('');
                   pressCancel();
                 }}
-              >
-                <Text>Cancel</Text>
-              </Pressable>
-            </View>
+              />
+              <DialogButton
+                testID="projects-encrypt-ok"
+                label="OK"
+                variant="primary"
+                onPress={() => {
+                  pressOK(value);
+                  setValue('');
+                }}
+              />
+            </DialogButtonRow>
           </View>
         </View>
       </View>

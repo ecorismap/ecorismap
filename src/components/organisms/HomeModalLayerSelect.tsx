@@ -7,6 +7,7 @@ import { PointView, LineView, PolygonView } from '../atoms';
 import { COLOR } from '../../constants/AppConstants';
 import { useWindow } from '../../hooks/useWindow';
 import { useModalYieldingToDialog } from '../molecules/StyledDialog';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { t } from '../../i18n/config';
 import { LayerType } from '../../types';
 
@@ -28,21 +29,8 @@ export const HomeModalLayerSelect = React.memo((props: Props) => {
   const modalWidthScale = 0.7;
 
   const styles = StyleSheet.create({
-    modalButtonContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-evenly',
+    modalButtonRow: {
       marginTop: 10,
-      width: windowWidth * modalWidthScale,
-    },
-    modalCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 100,
     },
     modalCenteredView: {
       alignItems: 'center',
@@ -154,11 +142,14 @@ export const HomeModalLayerSelect = React.memo((props: Props) => {
                 </Pressable>
               )}
             </ScrollView>
-            <View style={styles.modalButtonContainer}>
-              <Pressable testID="home-layerselect-cancel" style={styles.modalCancelButton} onPress={onCancel}>
-                <Text>Cancel</Text>
-              </Pressable>
-            </View>
+            <DialogButtonRow style={styles.modalButtonRow}>
+              <DialogButton
+                testID="home-layerselect-cancel"
+                label={t('common.cancel')}
+                variant="cancel"
+                onPress={onCancel}
+              />
+            </DialogButtonRow>
           </View>
         </View>
       </View>

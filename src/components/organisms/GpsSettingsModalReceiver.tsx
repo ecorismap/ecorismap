@@ -4,6 +4,7 @@ import { COLOR } from '../../constants/AppConstants';
 import { t } from '../../i18n/config';
 import { ExternalGnssSettingsType } from '../../types';
 import { Pressable } from '../atoms/Pressable';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_EXTERNAL_GNSS_SETTINGS } from '../../lib/gnss/settings';
 import { isUsbSupported } from '../../lib/gnss/connection';
@@ -130,14 +131,15 @@ export const GpsSettingsModalReceiver = React.memo((props: Props) => {
               <Text style={styles.note}>{`${t('GpsSettings.externalGnss.baudRateNote')}`}</Text>
             </>
           )}
-          <View style={styles.buttons}>
-            <Pressable testID="gpssettings-receiver-ok" style={styles.button} onPress={pressSave}>
-              <Text>{`${t('common.ok')}`}</Text>
-            </Pressable>
-            <Pressable testID="gpssettings-receiver-cancel" style={styles.button} onPress={pressCancel}>
-              <Text>{`${t('common.cancel')}`}</Text>
-            </Pressable>
-          </View>
+          <DialogButtonRow>
+            <DialogButton
+              testID="gpssettings-receiver-cancel"
+              label={`${t('common.cancel')}`}
+              variant="cancel"
+              onPress={pressCancel}
+            />
+            <DialogButton testID="gpssettings-receiver-ok" label={`${t('common.ok')}`} onPress={pressSave} />
+          </DialogButtonRow>
         </View>
       </View>
     </Modal>
@@ -154,19 +156,6 @@ const styles = StyleSheet.create({
     color: COLOR.GRAY4,
     fontSize: 13,
     marginLeft: 2,
-  },
-  button: {
-    alignItems: 'center',
-    backgroundColor: COLOR.GRAY1,
-    borderRadius: 5,
-    height: 44,
-    justifyContent: 'center',
-    width: 100,
-  },
-  buttons: {
-    flexDirection: 'row',
-    justifyContent: 'space-evenly',
-    marginTop: 16,
   },
   centeredView: {
     alignItems: 'center',

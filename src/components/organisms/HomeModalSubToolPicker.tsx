@@ -1,9 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, Modal, ScrollView } from 'react-native';
+import { View, StyleSheet, Modal, ScrollView } from 'react-native';
 import { COLOR } from '../../constants/AppConstants';
 import { Button } from '../atoms';
 import { Pressable } from '../atoms/Pressable';
 import { HandwritingSubToolType, ToolPaletteItemType } from '../../types';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
+import { t } from '../../i18n/config';
 
 interface Props {
   visible: boolean;
@@ -45,11 +47,9 @@ export const HomeModalSubToolPicker = React.memo((props: Props) => {
               </View>
             ))}
           </ScrollView>
-          <View style={styles.footerRow}>
-            <Pressable testID="home-subtool-cancel" style={styles.secondaryButton} onPress={close}>
-              <Text style={styles.secondaryButtonText}>Cancel</Text>
-            </Pressable>
-          </View>
+          <DialogButtonRow style={styles.footerRow}>
+            <DialogButton testID="home-subtool-cancel" label={t('common.cancel')} variant="cancel" onPress={close} />
+          </DialogButtonRow>
         </Pressable>
       </Pressable>
     </Modal>
@@ -72,9 +72,6 @@ const styles = StyleSheet.create({
     width: '90%',
   },
   footerRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
     marginTop: 8,
   },
   item: {
@@ -91,16 +88,5 @@ const styles = StyleSheet.create({
     backgroundColor: COLOR.MODAL_OVERLAY,
     flex: 1,
     justifyContent: 'center',
-  },
-  secondaryButton: {
-    alignItems: 'center',
-    borderRadius: 10,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  secondaryButtonText: {
-    color: COLOR.GRAY4,
-    fontSize: 14,
   },
 });

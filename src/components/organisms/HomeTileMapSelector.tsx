@@ -2,7 +2,7 @@ import React, { useContext } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { CheckBox } from '../molecules/CheckBox';
 import { TileManagementContext } from '../../contexts/TileManagement';
-import { Pressable } from '../atoms/Pressable';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { COLOR } from '../../constants/AppConstants';
 import { DEM_MAPTERHORN_MAP_ID } from '../../constants/DemSources';
 import { t } from '../../i18n/config';
@@ -112,14 +112,15 @@ export const HomeTileMapSelector = React.memo((props: Props) => {
             numberOfLines={2}
           />
         </ScrollView>
-        <View style={styles.buttonContainer}>
-          <Pressable testID="home-download-map-cancel" style={styles.modalOKCancelButton} onPress={onCancel}>
-            <Text>Cancel</Text>
-          </Pressable>
-          <Pressable testID="home-download-map-ok" style={[styles.modalOKCancelButton, { backgroundColor: COLOR.BLUE }]} onPress={onConfirm}>
-            <Text style={{ color: COLOR.WHITE }}>OK</Text>
-          </Pressable>
-        </View>
+        <DialogButtonRow style={styles.buttonRow}>
+          <DialogButton
+            testID="home-download-map-cancel"
+            label={t('common.cancel')}
+            variant="cancel"
+            onPress={onCancel}
+          />
+          <DialogButton testID="home-download-map-ok" label="OK" variant="primary" onPress={onConfirm} />
+        </DialogButtonRow>
       </View>
     </View>
   );
@@ -171,20 +172,7 @@ const styles = StyleSheet.create({
   scrollView: {
     maxHeight: 250,
   },
-  buttonContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
+  buttonRow: {
     marginTop: 15,
-    gap: 10,
-  },
-  modalOKCancelButton: {
-    alignItems: 'center',
-    backgroundColor: COLOR.GRAY1,
-    borderRadius: 5,
-    elevation: 2,
-    height: 48,
-    justifyContent: 'center',
-    padding: 10,
-    width: 80,
   },
 });

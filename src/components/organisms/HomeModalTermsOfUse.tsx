@@ -7,6 +7,7 @@ import { useDispatch, useSelector, useStore } from 'react-redux';
 import { RootState } from '../../store';
 import { editSettingsAction } from '../../modules/settings';
 import { useModalYieldingToDialog } from '../molecules/StyledDialog';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { cleanupOrphanTileRows } from '../../utils/tilesDbOrphanCleanup';
 
 export const HomeModalTermsOfUse = React.memo(() => {
@@ -59,9 +60,7 @@ export const HomeModalTermsOfUse = React.memo(() => {
       paddingHorizontal: 12,
       width: 280,
     },
-    modalButtonContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-evenly',
+    modalButtonRow: {
       marginTop: 10,
       width: 280,
     },
@@ -94,16 +93,6 @@ export const HomeModalTermsOfUse = React.memo(() => {
       position: 'absolute',
       right: -20,
       top: -10,
-    },
-    modalOKCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 80,
     },
     modalTextInput: {
       backgroundColor: COLOR.GRAY1,
@@ -156,18 +145,15 @@ export const HomeModalTermsOfUse = React.memo(() => {
             </View>
 
             {showCancelNotice && <Text style={styles.updateNotice}>{t('Home.alert.termsOfuse')}</Text>}
-            <View style={styles.modalButtonContainer}>
-              <Pressable testID="home-terms-agree" style={styles.modalOKCancelButton} onPress={termsOfUseOK}>
-                <Text>OK</Text>
-              </Pressable>
-              <Pressable
+            <DialogButtonRow style={styles.modalButtonRow}>
+              <DialogButton
                 testID="home-terms-cancel"
-                style={[styles.modalOKCancelButton, { backgroundColor: COLOR.GRAY1 }]}
+                label={t('common.cancel')}
+                variant="cancel"
                 onPress={termsOfUseCancel}
-              >
-                <Text>Cancel</Text>
-              </Pressable>
-            </View>
+              />
+              <DialogButton testID="home-terms-agree" label="OK" variant="primary" onPress={termsOfUseOK} />
+            </DialogButtonRow>
           </View>
         </View>
       </View>
