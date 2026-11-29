@@ -24,6 +24,7 @@
 #   DEVICE     対象端末（iOS: シミュレーターのUDID、Android: adbのシリアル）
 #   SMOKE_OUT  スクリーンショットの出力先（既定は一時ディレクトリ）
 #   SKIP_PHOTO 1にすると写真のフローを飛ばす
+#   MAESTRO_KEEP_LOGS  ~/.maestro/tests に残すMaestroの実行記録の数（既定 50。古いものは流す前に消す）
 #   E2E_ALLOW_CLEAR 1にすると、端末のデータを消すフロー（90番台: データをクリア→バックアップから復元）も流す。
 #              地図の設定や取り込んだ地図も初期化されるので、テスト専用の端末でだけ指定する
 set -euo pipefail
@@ -100,6 +101,8 @@ fi
 
 # 利用統計の送信はしない
 export MAESTRO_CLI_NO_ANALYTICS=1
+# Maestro が ~/.maestro/tests に残す実行記録が溜まり続けないよう、古いものを消す
+"$ROOT/e2e/maestro/support/prune-maestro-logs.sh"
 # スクリーンショットはリポジトリの外へ出す（リポジトリ内に書くとMetroが変更として拾う）
 OUT="${SMOKE_OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
