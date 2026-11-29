@@ -8,6 +8,8 @@ import {
   markKeyResetPending,
   isKeyResetPending,
   findLocalKeyMatchingLedger,
+  beginNewIdentityKey,
+  hasPendingNewKey,
 } from '../../crypto/migration';
 import * as e3kit from '../../virgilsecurity/e3kit';
 import * as publicKeys from '../../firebase/publicKeys';
@@ -21,6 +23,8 @@ jest.mock('../../virgilsecurity/e3kit', () => ({
   importLocalIdentityKey: jest.fn(),
   registEncrypt: jest.fn(),
   isInitialized: jest.fn(),
+  // インスタンスを用意できるか。既存のテストは isInitialized の値で e3kit の鍵が見えるかを切り替えているので揃える
+  ensureEThreeInstance: jest.fn(async () => (jest.requireMock('../../virgilsecurity/e3kit').isInitialized as jest.Mock)() === true),
 }));
 jest.mock('../../firebase/publicKeys', () => ({
   publishPublicKeyToLedger: jest.fn(),
@@ -29,6 +33,7 @@ jest.mock('../../firebase/publicKeys', () => ({
 }));
 jest.mock('../../crypto/identity', () => ({
   extractPublicKeyB64: jest.fn(),
+  generateIdentityKeyPair: jest.fn(),
 }));
 jest.mock('../../crypto/backup', () => ({
   getKeyBackupStatus: jest.fn(),
@@ -39,6 +44,9 @@ jest.mock('../../crypto/keyStorage', () => ({
   loadIdentityPrivateKey: jest.fn(),
   saveIdentityPrivateKey: jest.fn(),
   deleteIdentityPrivateKey: jest.fn(),
+  loadPendingIdentityPrivateKey: jest.fn(),
+  savePendingIdentityPrivateKey: jest.fn(),
+  deletePendingIdentityPrivateKey: jest.fn(),
 }));
 
 const mockExportLocalIdentityKey = e3kit.exportLocalIdentityKey as jest.MockedFunction<
@@ -73,6 +81,8 @@ const KEY_PAIR = { privateKey: 'PRIV_B64', publicKey: 'PUB_B64' };
 const NEW_KEY_PAIR = { privateKey: 'NEW_PRIV_B64', publicKey: 'NEW_PUB_B64' };
 // テストでは秘密鍵文字列の PRIV→PUB 置換を公開鍵の導出とみなす
 const derivePublicKey = (privateKey: string) => Promise.resolve(privateKey.replace('PRIV', 'PUB'));
+// 8月のシーディングで台帳に入っている、まだ移行していない利用者
+const SEEDED_LEDGER = { publicKey: 'PUB_B64', keyVersion: 1 } as Awaited<ReturnType<typeof publicKeys.getPublicKeyFromLedger>>;
 // createdAt は判定に使わないため空のダミーで足りる
 const ledgerOf = (publicKey: string, keyVersion: number): publicKeys.LedgerPublicKey => ({
   publicKey,
@@ -105,14 +115,30 @@ describe('getKeyMigrationState', () => {
     mockLoadKey.mockResolvedValue(undefined);
     mockGetStatus.mockResolvedValue({ isOK: true, status: { exists: false } });
     mockExportLocalIdentityKey.mockResolvedValue(undefined);
+    mockGetLedger.mockResolvedValue(SEEDED_LEDGER);
     const result = await getKeyMigrationState(UID);
     expect(result.state).toBe('needs-migration');
     expect(mockGetStatus).toHaveBeenCalled();
   });
 
-  it('サーバー未移行: needs-migration', async () => {
+  it('サーバー未移行（台帳にはいる＝旧方式で登録済み）: needs-migration', async () => {
     mockLoadKey.mockResolvedValue(undefined);
     mockGetStatus.mockResolvedValue({ isOK: true, status: { exists: false } });
+    mockGetLedger.mockResolvedValue(SEEDED_LEDGER);
+    const result = await getKeyMigrationState(UID);
+    expect(result.state).toBe('needs-migration');
+  });
+
+  it('KMSバックアップも台帳の公開鍵も無ければ not-registered', async () => {
+    mockGetStatus.mockResolvedValue({ isOK: true, status: { exists: false } });
+    mockGetLedger.mockResolvedValue(undefined);
+    const result = await getKeyMigrationState(UID);
+    expect(result.state).toBe('not-registered');
+  });
+
+  it('台帳を読めなかったときは未登録と決めつけず needs-migration', async () => {
+    mockGetStatus.mockResolvedValue({ isOK: true, status: { exists: false } });
+    mockGetLedger.mockRejectedValue(new Error('offline'));
     const result = await getKeyMigrationState(UID);
     expect(result.state).toBe('needs-migration');
   });
@@ -586,23 +612,193 @@ describe('restoreIdentityKeyV2', () => {
   });
 });
 
-describe('registerIdentityV2', () => {
-  it('e3kit登録失敗で中断する', async () => {
-    mockRegistEncrypt.mockResolvedValue({ isOK: false });
-    const result = await registerIdentityV2(UID, '123789');
-    expect(result.isOK).toBe(false);
-    expect(mockExportLocalIdentityKey).not.toHaveBeenCalled();
+describe('端末内での鍵生成（新規登録・鍵リセット）', () => {
+  const mockLoadPending = keyStorage.loadPendingIdentityPrivateKey as jest.MockedFunction<
+    typeof keyStorage.loadPendingIdentityPrivateKey
+  >;
+  const mockSavePending = keyStorage.savePendingIdentityPrivateKey as jest.MockedFunction<
+    typeof keyStorage.savePendingIdentityPrivateKey
+  >;
+  const mockDeletePending = keyStorage.deletePendingIdentityPrivateKey as jest.MockedFunction<
+    typeof keyStorage.deletePendingIdentityPrivateKey
+  >;
+  const mockDeleteKey = keyStorage.deleteIdentityPrivateKey as jest.MockedFunction<
+    typeof keyStorage.deleteIdentityPrivateKey
+  >;
+  const mockGenerate = identityMock.generateIdentityKeyPair as jest.Mock;
+
+  beforeEach(() => {
+    // 作りかけの鍵の置き場を、保存したものがそのまま読めるようにする
+    let pending: string | undefined;
+    mockSavePending.mockImplementation(async (_uid, key) => {
+      pending = key;
+    });
+    mockLoadPending.mockImplementation(async () => pending);
+    mockDeletePending.mockImplementation(async () => {
+      pending = undefined;
+    });
+    mockGenerate.mockResolvedValue(NEW_KEY_PAIR);
+    mockCreateBackup.mockResolvedValue({ isOK: true, message: '' });
+    // e3kit は使えない（Virgil に届かない）前提で通ることを確かめる
+    mockIsInitialized.mockReturnValue(false);
   });
 
-  it('e3kit登録成功後は移行処理（バックアップ+台帳publish）に続く', async () => {
-    mockRegistEncrypt.mockResolvedValue({ isOK: true });
-    mockExportLocalIdentityKey.mockResolvedValue(KEY_PAIR);
-    mockExportOwnCard.mockResolvedValue('CARD_STR');
-    mockPublish.mockResolvedValue({ isOK: true, message: '', keyVersion: 1 });
-    mockCreateBackup.mockResolvedValue({ isOK: true, message: '' });
-    const result = await registerIdentityV2(UID, '123789');
-    expect(result.isOK).toBe(true);
-    expect(mockCreateBackup).toHaveBeenCalledWith('123789', 'PRIV_B64', 1);
+  describe('beginNewIdentityKey', () => {
+    it('鍵を端末内で作って作りかけに置き、現行の鍵とマーカーを捨て、リセット中の印を立てる', async () => {
+      await markMigrated(UID);
+      expect(await beginNewIdentityKey(UID)).toEqual({ isOK: true });
+      expect(mockSavePending).toHaveBeenCalledWith(UID, 'NEW_PRIV_B64');
+      expect(mockDeleteKey).toHaveBeenCalledWith(UID);
+      expect(await AsyncStorage.getItem(`keyMigrated:${UID}`)).toBeNull();
+      expect(await isKeyResetPending(UID)).toBe(true);
+      expect(await hasPendingNewKey(UID)).toBe(true);
+    });
+
+    it('鍵を置けなければ、印だけを残さない', async () => {
+      mockSavePending.mockRejectedValue(new Error('keychain'));
+      expect(await beginNewIdentityKey(UID)).toEqual({ isOK: false });
+      expect(await isKeyResetPending(UID)).toBe(false);
+    });
+  });
+
+  describe('registerIdentityV2', () => {
+    it('Virgil を使わず、端末内で作った鍵を世代1でKMSへバックアップして台帳へ載せる', async () => {
+      mockPublish.mockResolvedValue({ isOK: true, message: '', keyVersion: 1 });
+      const result = await registerIdentityV2(UID, '123789');
+      expect(result.isOK).toBe(true);
+      expect(mockRegistEncrypt).not.toHaveBeenCalled();
+      expect(mockCreateBackup).toHaveBeenCalledWith('123789', 'NEW_PRIV_B64', 1);
+      // 端末内で作った鍵には Card が無いので照会しない
+      expect(mockExportOwnCard).not.toHaveBeenCalled();
+      expect(mockPublish).toHaveBeenCalledWith(UID, 'NEW_PUB_B64', undefined);
+      expect(mockSaveKey).toHaveBeenCalledWith(UID, 'NEW_PRIV_B64');
+      expect(await isKeyResetPending(UID)).toBe(false);
+      expect(await hasPendingNewKey(UID)).toBe(false);
+    });
+
+    it('鍵を作れなければ中断する', async () => {
+      mockGenerate.mockRejectedValue(new Error('crypto'));
+      const result = await registerIdentityV2(UID, '123789');
+      expect(result).toEqual({ isOK: false, message: 'regist-failed' });
+      expect(mockCreateBackup).not.toHaveBeenCalled();
+    });
+
+    it('前回の登録が途中で止まっていれば、鍵を作り直さずその鍵で続ける', async () => {
+      mockPublish.mockResolvedValueOnce({ isOK: false, message: 'failPublishPublicKey' });
+      expect((await registerIdentityV2(UID, '123789')).isOK).toBe(false);
+      expect(await isKeyResetPending(UID)).toBe(true);
+
+      mockPublish.mockResolvedValue({ isOK: true, message: '', keyVersion: 1 });
+      expect((await registerIdentityV2(UID, '123789')).isOK).toBe(true);
+      expect(mockGenerate).toHaveBeenCalledTimes(1);
+      expect(mockSaveKey).toHaveBeenCalledWith(UID, 'NEW_PRIV_B64');
+    });
+  });
+
+  describe('鍵リセット', () => {
+    it('作りかけの新鍵を、台帳の次の世代としてバックアップして載せる（旧世代は台帳側で退避される）', async () => {
+      mockGetLedger.mockResolvedValue({ publicKey: 'PUB_B64', keyVersion: 2 } as Awaited<
+        ReturnType<typeof publicKeys.getPublicKeyFromLedger>
+      >);
+      mockPublish.mockResolvedValue({ isOK: true, message: '', keyVersion: 3 });
+      await beginNewIdentityKey(UID);
+      const result = await migrateIdentityKey(UID, '123789');
+      expect(result.isOK).toBe(true);
+      expect(mockCreateBackup).toHaveBeenCalledWith('123789', 'NEW_PRIV_B64', 3);
+      expect(mockExportLocalIdentityKey).not.toHaveBeenCalled();
+      expect(await hasPendingNewKey(UID)).toBe(false);
+    });
+
+    it('バックアップの前に中断したら、次回は e3kit なしでバックアップのやり直しへ誘導する', async () => {
+      mockGetLedger.mockResolvedValue({ publicKey: 'PUB_B64', keyVersion: 2 } as Awaited<
+        ReturnType<typeof publicKeys.getPublicKeyFromLedger>
+      >);
+      await beginNewIdentityKey(UID);
+      const state = await getKeyMigrationState(UID);
+      expect(state).toEqual({ state: 'needs-backup', reason: 'reset-pending' });
+      expect(mockExportLocalIdentityKey).not.toHaveBeenCalled();
+    });
+
+    describe('中断したあと、別の端末（Web版など）でやり直した場合', () => {
+      const ledgerOfKey = (publicKey: string, keyVersion: number) =>
+        ({ publicKey, keyVersion } as Awaited<ReturnType<typeof publicKeys.getPublicKeyFromLedger>>);
+
+      it('別の端末がリセットを完了していたら、こちらの作りかけを捨てて、そのPINでの復元へ回す', async () => {
+        mockGetLedger.mockResolvedValue(ledgerOfKey('PUB_B64', 2));
+        await beginNewIdentityKey(UID);
+        // 別の端末が、別の新しい鍵で世代3へ進めた
+        mockGetLedger.mockResolvedValue(ledgerOfKey('OTHER_PUB_B64', 3));
+        mockGetStatus.mockResolvedValue({ isOK: true, status: { exists: true, keyVersion: 3 } });
+        const state = await getKeyMigrationState(UID);
+        expect(state.state).toBe('migrated-need-restore');
+        expect(await isKeyResetPending(UID)).toBe(false);
+        expect(await hasPendingNewKey(UID)).toBe(false);
+      });
+
+      it('PINの入力まで進んでいても、追い越されていたら台帳を上書きしない', async () => {
+        mockGetLedger.mockResolvedValue(ledgerOfKey('PUB_B64', 2));
+        await beginNewIdentityKey(UID);
+        mockGetLedger.mockResolvedValue(ledgerOfKey('OTHER_PUB_B64', 3));
+        const result = await migrateIdentityKey(UID, '123789');
+        expect(result).toEqual({ isOK: false, message: 'key-reset-superseded' });
+        expect(mockCreateBackup).not.toHaveBeenCalled();
+        expect(mockPublish).not.toHaveBeenCalled();
+        expect(await hasPendingNewKey(UID)).toBe(false);
+      });
+
+      it('登録の途中で止まり、別の端末で登録を済ませた場合も、こちらの作りかけを捨てる', async () => {
+        mockGetLedger.mockResolvedValue(undefined);
+        await beginNewIdentityKey(UID);
+        mockGetLedger.mockResolvedValue(ledgerOfKey('OTHER_PUB_B64', 1));
+        mockGetStatus.mockResolvedValue({ isOK: true, status: { exists: true, keyVersion: 1 } });
+        const state = await getKeyMigrationState(UID);
+        expect(state.state).toBe('migrated-need-restore');
+        expect(await hasPendingNewKey(UID)).toBe(false);
+      });
+
+      it('台帳が進んでいなければ（誰もやり直していない）、作りかけを捨てずに続きから再開する', async () => {
+        mockGetLedger.mockResolvedValue(ledgerOfKey('PUB_B64', 2));
+        await beginNewIdentityKey(UID);
+        const state = await getKeyMigrationState(UID);
+        expect(state).toEqual({ state: 'needs-backup', reason: 'reset-pending' });
+        expect(await hasPendingNewKey(UID)).toBe(true);
+      });
+
+      it('KMSへ載せたあと中断し、別の端末でのPIN復元が台帳への登録を完了させていたら、PINを聞き直さず採用する', async () => {
+        mockGetLedger.mockResolvedValue(ledgerOfKey('PUB_B64', 2));
+        await beginNewIdentityKey(UID);
+        // 別の端末が、こちらと同じ新しい鍵を世代3として台帳へ載せた
+        mockGetLedger.mockResolvedValue(ledgerOfKey('NEW_PUB_B64', 3));
+        mockGetStatus.mockResolvedValue({ isOK: true, status: { exists: true, keyVersion: 3 } });
+        mockLoadKey.mockImplementation(async () =>
+          mockSaveKey.mock.calls.length > 0 ? (mockSaveKey.mock.calls[0][1] as string) : undefined
+        );
+        const state = await getKeyMigrationState(UID);
+        expect(state.state).toBe('migrated');
+        expect(mockSaveKey).toHaveBeenCalledWith(UID, 'NEW_PRIV_B64');
+      });
+
+      it('鍵を作った時点で台帳を読めなかったときは、追い越しを判定せず続きから再開する', async () => {
+        mockGetLedger.mockRejectedValueOnce(new Error('offline'));
+        await beginNewIdentityKey(UID);
+        mockGetLedger.mockResolvedValue(ledgerOfKey('OTHER_PUB_B64', 3));
+        const state = await getKeyMigrationState(UID);
+        expect(state).toEqual({ state: 'needs-backup', reason: 'reset-pending' });
+      });
+    });
+
+    it('台帳・KMSとも新鍵で済んでいれば、印と作りかけの鍵を片付けて通常判定へ', async () => {
+      await beginNewIdentityKey(UID);
+      mockGetLedger.mockResolvedValue({ publicKey: 'NEW_PUB_B64', keyVersion: 3 } as Awaited<
+        ReturnType<typeof publicKeys.getPublicKeyFromLedger>
+      >);
+      mockGetStatus.mockResolvedValue({ isOK: true, status: { exists: true, keyVersion: 3 } });
+      mockLoadKey.mockResolvedValue('NEW_PRIV_B64');
+      const state = await getKeyMigrationState(UID);
+      expect(state.state).toBe('migrated');
+      expect(await isKeyResetPending(UID)).toBe(false);
+      expect(await hasPendingNewKey(UID)).toBe(false);
+    });
   });
 });
 

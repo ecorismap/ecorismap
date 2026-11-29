@@ -38,6 +38,8 @@ export type KeyGuidanceType = {
 export const resolveKeyGuidance = (migrationState: KeyMigrationState): KeyGuidanceType | undefined => {
   switch (migrationState.state) {
     case 'needs-migration':
+    // 台帳に無いのに鍵の確認を通ってここへ来た＝旧バージョンで登録した鍵が e3kit 側にある。同じく移行へ
+    case 'not-registered':
       return { accountFormState: 'migrateEncryptPassword', message: t('hooks.message.migrateEncryptPassword') };
     case 'needs-backup':
       return migrationState.reason === 'reset-pending'
@@ -211,7 +213,7 @@ export const useProjects = (): UseProjectsReturnType => {
       let keyGuidance: KeyGuidanceType | undefined;
       if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION) {
         const migrationState = await getKeyMigrationState(user.uid);
-        needsKeyMigration = migrationState.state === 'needs-migration';
+        needsKeyMigration = migrationState.state === 'needs-migration' || migrationState.state === 'not-registered';
         const guidance = resolveKeyGuidance(migrationState);
         if (guidance !== undefined && (await isGuidanceReachable(migrationState))) keyGuidance = guidance;
       }

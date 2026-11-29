@@ -38,10 +38,12 @@ jest.mock('../../lib/virgilsecurity/e3kit', () => ({
   clearPublicKeyCache: jest.fn(),
 }));
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
-jest.mock('../../lib/crypto/migration', () => ({ clearMigratedMarker: jest.fn() }));
+jest.mock('../../lib/crypto/migration', () => ({ clearMigratedMarker: jest.fn(), clearKeyResetPending: jest.fn() }));
 jest.mock('../../lib/crypto/backup', () => ({ deleteKeyData: jest.fn() }));
+jest.mock('../../lib/crypto/readiness', () => ({ initializeLegacyOrUnregistered: jest.fn() }));
 jest.mock('../../lib/crypto/keyStorage', () => ({
   deleteIdentityPrivateKey: jest.fn(),
+  deletePendingIdentityPrivateKey: jest.fn(),
   saveIdentityPrivateKey: jest.fn(),
 }));
 jest.mock('../../lib/firebase/firestore', () => ({

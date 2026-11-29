@@ -145,9 +145,19 @@ const enc = async (data: any, userId: string, projectId: string): Promise<string
 };
 
 /** 方式分岐つき復号（従来 dec と同シグネチャ。復号できなければ undefined）。 */
-const dec = async (encryptedAt: Date, encdata: string[], userId: string, projectId: string): Promise<any> => {
+const dec = async (
+  encryptedAt: Date,
+  encdata: string[],
+  userId: string,
+  projectId: string,
+  // dekOnly: DEK方式のプロジェクトで、必ずDEKで暗号化されているもの（プロジェクト本体）を読むとき。
+  // グループ暗号へのフォールバックをしない。鍵の再共有待ちなどでDEKが無いときにフォールバックすると、
+  // 開けないうえに Virgil へ問い合わせることになり、Virgil が遅いと一覧の取得まで止まる
+  { dekOnly = false }: { dekOnly?: boolean } = {}
+): Promise<any> => {
   const crypto = await getProjectCrypto(projectId);
   if (crypto.scheme === 'dek') {
+    if (dekOnly && !crypto.dekPrivateKey) return undefined;
     if (crypto.dekPrivateKey) {
       try {
         // try内でawaitしないと復号エラーをcatchできない（rejectされたPromiseをそのまま返してしまう）。
@@ -155,6 +165,7 @@ const dec = async (encryptedAt: Date, encdata: string[], userId: string, project
       } catch (e) {
         // 移行(Phase ii)プロジェクトでは一部データ(PRIVATE/PUBLIC等)が旧グループ暗号のまま残る。
         // DEKで復号できない場合はグループ暗号へフォールバックする(dual-read)。
+        if (dekOnly) return undefined;
       }
     }
     return decGroup(encryptedAt, encdata, userId, projectId, crypto.ownerUid);
@@ -378,7 +389,8 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
         // 二重移行したり、グループ暗号で書き込んだりするため捨てる（dec が dek として読み直す）。
         projectCryptoCache.delete(docSnapshot.id);
       }
-      const data = await dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id);
+      // プロジェクト本体は、DEK方式なら必ずDEKで暗号化されている（作成時も移行時も、方式の確定と同じ書き込みで載せる）
+      const data = await dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id, { dekOnly: cryptoScheme === 'dek' });
       if (data === undefined) {
         return undefined;
       } else {

@@ -39,10 +39,12 @@ jest.mock('../../lib/virgilsecurity/e3kit', () => ({
   clearPublicKeyCache: jest.fn(),
 }));
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
-jest.mock('../../lib/crypto/migration', () => ({ clearMigratedMarker: jest.fn() }));
+jest.mock('../../lib/crypto/migration', () => ({ clearMigratedMarker: jest.fn(), clearKeyResetPending: jest.fn() }));
 jest.mock('../../lib/crypto/backup', () => ({ deleteKeyData: jest.fn() }));
+jest.mock('../../lib/crypto/readiness', () => ({ initializeLegacyOrUnregistered: jest.fn() }));
 jest.mock('../../lib/crypto/keyStorage', () => ({
   deleteIdentityPrivateKey: jest.fn(),
+  deletePendingIdentityPrivateKey: jest.fn(),
   saveIdentityPrivateKey: jest.fn(),
 }));
 jest.mock('../../lib/firebase/firestore', () => ({
@@ -273,6 +275,18 @@ describe('deleteUserAccount の順序（A-M4）', () => {
       'deleteKeyData',
       'deleteAccount',
     ]);
+  });
+
+  test('Virgil 側の鍵を消せなくても（Card の無い利用者・Virgil 障害）、退会は最後まで進む', async () => {
+    mocked(e3kit.deleteEncryptKey).mockImplementation(async () => {
+      mockCallOrder.push('deleteEncryptKey');
+      return { isOK: false };
+    });
+    const { result } = renderHook(() => useAccount());
+    await act(async () => {
+      expect((await result.current.deleteUserAccount('pw')).isOK).toBe(true);
+    });
+    expect(mockCallOrder.slice(-3)).toEqual(['deleteEncryptKey', 'deleteKeyData', 'deleteAccount']);
   });
 
   test('プロジェクトの削除に失敗したら鍵に触れずに中止する', async () => {

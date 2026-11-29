@@ -513,6 +513,41 @@ describe('group キャッシュの寿命', () => {
   });
 });
 
+describe('getAllProjects: 鍵の再共有待ちのプロジェクト', () => {
+  it('DEK方式でプロジェクトの鍵を開けないとき、グループ暗号（Virgil）へ回さず読めないものとして返す', async () => {
+    mockedGetDocsFromServer.mockImplementation(async (q: string) => {
+      if (q.startsWith('projects|')) {
+        return {
+          docs: [
+            {
+              id: PID,
+              data: () => ({
+                ownerUid: OWNER,
+                adminsUid: [OWNER],
+                membersUid: [OWNER, MEMBER],
+                encdata: ['DEK_ENC'],
+                encryptedAt: OLD_TS,
+                cryptoScheme: 'dek',
+                dekPublicKey: 'DEK_PUB',
+              }),
+            },
+          ],
+        };
+      }
+      return { docs: [], empty: true };
+    });
+    serverProject = { ...serverProject, cryptoScheme: 'dek', dekPublicKey: 'DEK_PUB' };
+    // 自分宛てのラップが今の鍵では開けない（鍵をリセットし、まだ再共有を受けていない）
+    mockedUnwrapDEK.mockResolvedValue(undefined);
+
+    const res = await getAllProjects(OWNER);
+
+    expect(res.projects).toHaveLength(0);
+    expect(res.message).toBe('common.message.cannotLoadProject');
+    expect(mockedDecGroup).not.toHaveBeenCalled();
+  });
+});
+
 describe('addMemberKey: 在籍確認', () => {
   beforeEach(() => {
     serverProject = { ...serverProject, cryptoScheme: 'dek', dekPublicKey: 'DEK_PUB' };

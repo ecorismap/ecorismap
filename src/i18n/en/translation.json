@@ -825,6 +825,7 @@
       "rebackupStaleKey": "The backup of your encryption key is out of date. Please enter your encryption key (PIN) to update the backup.",
       "backupKeyVersionMismatch": "Could not update the encryption key backup because the encryption key on this device does not match the latest registered one. Please back up again on a device that has the latest encryption key, or reset the encryption key.",
       "backupEmailNotVerified": "Your email address has not been verified, so the encryption key cannot be backed up. Please open the link in the verification email and try again.",
+      "keyResetSuperseded": "The encryption key setup was completed on another device. Please log in again and enter the PIN you set there.",
       "keyResetInProgressElsewhere": "The PIN cannot be changed because an encryption key reset on another device has not been completed. Please finish the backup on that device and try again. If you cannot use that device, please reset the encryption key.",
       "backupPinMismatchAfterReset": "This does not match the PIN set during the previous reset. Please enter that PIN. If you cannot remember it, please reset the encryption key again using the link below.",
       "backupLocked": "Too many PIN attempts. Please try again later.",
