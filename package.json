@@ -17,6 +17,7 @@
       "src/lib/__tests__/firebase/.*",
       "maplibre-native/.*",
       "e2e/.*",
+      "connector/.*",
       "\\.claude/"
     ],
     "moduleFileExtensions": [
