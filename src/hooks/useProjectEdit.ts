@@ -7,7 +7,7 @@ import { editSettingsAction } from '../modules/settings';
 import { clearDataSyncProjectAction } from '../modules/dataSync';
 import { ProjectType, RegionType, UserType, VerifiedType } from '../types';
 import { checkDuplicateMember, checkEmails, hasDuplicateMemberUid, normalizeMemberEmail } from '../utils/Project';
-import { hasRegisterdUser, initializeUser, isInitialized } from '../lib/virgilsecurity/e3kit';
+import { ensureEncryptionReady, isRegisteredUser } from '../lib/crypto/readiness';
 import { t } from '../i18n/config';
 import { isLoggedIn } from '../utils/Account';
 import { ConfirmAsync } from '../components/molecules/AlertAsync';
@@ -38,18 +38,6 @@ export type UseProjectEditReturnType = {
   deleteMember: (idx: number) => void;
   /** 保存前にこの画面で追加した行か。管理者でも打ち間違いを直したり消したりできるようにする */
   isAddedMember: (idx: number) => boolean;
-};
-
-/**
- * メンバーの登録確認（Virgil Cards の照会）は E3Kit の初期化が前提。プロジェクト一覧は永続化から表示されるため、
- * 起動し直したあとプロジェクトを開かず一覧の「更新」もしないと未初期化のままここへ来て、
- * 「Cannot read property 'findUsers' of undefined」で保存できなかった。照会の前に済ませておく。
- */
-const ensureEncryptionReady = async (uid: string | undefined): Promise<boolean> => {
-  if (isInitialized()) return true;
-  if (!uid) return false;
-  const { isOK } = await initializeUser(uid);
-  return isOK;
 };
 
 export const useProjectEdit = (initialProject: ProjectType, isNew: boolean): UseProjectEditReturnType => {
@@ -177,13 +165,13 @@ export const useProjectEdit = (initialProject: ProjectType, isNew: boolean): Use
       try {
         const uids = await getUidsByEmails(pendingEmails);
         if (cancelled || uids === undefined) return;
-        if (!(await ensureEncryptionReady(user.uid)) || cancelled) return;
-        // 保存時は暗号化キー（Virgil）の登録まで確かめて未登録なら保留に戻すので、ここでも同じ基準で判定する。
+        if (cancelled) return;
+        // 保存時は暗号化キーの登録（公開鍵台帳）まで確かめて未登録なら保留に戻すので、ここでも同じ基準で判定する。
         // Firebase だけで判定すると、キー未登録の人が開くたびにオレンジになり保存しても赤に戻る
         const registered = await Promise.all(
           pendingEmails.map(async (_email, idx) => {
             const uid = uids[idx];
-            return uid ? hasRegisterdUser(uid) : false;
+            return uid ? isRegisteredUser(uid) : false;
           })
         );
         if (cancelled) return;
@@ -212,7 +200,7 @@ export const useProjectEdit = (initialProject: ProjectType, isNew: boolean): Use
   }, [isNew, initialProject, user.uid]);
 
   const checkRegisterdUser = useCallback(async (uids: (string | null)[]) => {
-    const registerd = await Promise.all(uids.map(async (uid) => hasRegisterdUser(uid)));
+    const registerd = await Promise.all(uids.map(async (uid) => isRegisteredUser(uid)));
     const hasInvalidAccount = !registerd.every((v) => v === true);
     return { registerd, hasInvalidAccount };
   }, []);
@@ -248,7 +236,7 @@ export const useProjectEdit = (initialProject: ProjectType, isNew: boolean): Use
     if (uids === undefined) {
       return { isOK: false, message: t('hooks.message.failUserCheck'), project: undefined };
     }
-    if (!(await ensureEncryptionReady(user.uid))) {
+    if (!(await ensureEncryptionReady()).isOK) {
       return { isOK: false, message: t('hooks.message.failedInitializeEncrypt'), project: undefined };
     }
     const { registerd, hasInvalidAccount } = await checkRegisterdUser(uids);
@@ -286,7 +274,7 @@ export const useProjectEdit = (initialProject: ProjectType, isNew: boolean): Use
       message: '',
       project: updatedProject,
     };
-  }, [checkRegisterdUser, originalProject.name, projects, targetProject, updateProjectMembers, user.uid]);
+  }, [checkRegisterdUser, originalProject.name, projects, targetProject, updateProjectMembers]);
 
   const saveProject = useCallback((updatedProject: ProjectType) => {
     setIsEdited(false);

@@ -7,7 +7,6 @@ import {
   createGroup,
   deleteGroup,
   deleteGroupMembers,
-  initializeUser,
   loadGroup,
 } from '../lib/virgilsecurity/e3kit';
 import {
@@ -18,6 +17,7 @@ import {
   StaleMemberKey,
 } from '../lib/firebase/firestore';
 import { clearPublicKeyLedgerCache } from '../lib/crypto';
+import { ensureEncryptionReady } from '../lib/crypto/readiness';
 import { FUNC_ENCRYPTION, CREATE_DEK_PROJECTS, ENABLE_DEK_MIGRATION } from '../constants/AppConstants';
 import { ProjectType, VerifiedType } from '../types';
 
@@ -78,10 +78,10 @@ export const useE3kitGroup = (): UseE3kitGroupReturnType => {
     // プロジェクトを開くたびにDEKキャッシュをクリアして keys/{uid} を再unwrapさせる。
     // （鍵の再共有を受けた後、開き直すだけで復号が回復するようにするため）
     clearProjectCryptoCache();
-    // まずE3Kitが初期化されているか確認
-    const initResult = await initializeUser(project.ownerUid);
+    // 端末に現行の暗号化キーがあるか（Virgil には問い合わせない）
+    const initResult = await ensureEncryptionReady();
     if (!initResult.isOK) {
-      console.error('[loadE3kitGroup] E3Kit initialization failed:', initResult.message);
+      console.error('[loadE3kitGroup] encryption is not ready:', initResult.message);
       return { isOK: false, message: initResult.message };
     }
 
@@ -156,7 +156,8 @@ export const useE3kitGroup = (): UseE3kitGroupReturnType => {
       !isDek(project) &&
       (addedMembers.length > 0 || deletedMembers.length > 0)
     ) {
-      const initResult = await initializeUser(project.ownerUid);
+      // 旧グループ暗号の復号が要る。必要な初期化は復号の入口（e3kit.ensureGroupCrypto）で行われる
+      const initResult = await ensureEncryptionReady();
       if (!initResult.isOK) {
         return { isOK: false, message: initResult.message, project };
       }
@@ -170,8 +171,8 @@ export const useE3kitGroup = (): UseE3kitGroupReturnType => {
 
     if (isDek(project)) {
       // DEK方式: 任意の管理者が新メンバーの公開鍵でDEKをラップする（オーナー不要）。
-      // unwrap/wrap に eThree を使うため初期化を保証する。
-      const initResult = await initializeUser(project.ownerUid);
+      // unwrap/wrap は台帳の公開鍵と端末の鍵で行う（台帳に無い相手だけ e3kit が必要になってから初期化する）。
+      const initResult = await ensureEncryptionReady();
       if (!initResult.isOK) {
         return { isOK: false, message: initResult.message, project };
       }
@@ -219,8 +220,7 @@ export const useE3kitGroup = (): UseE3kitGroupReturnType => {
     if (!isDek(project)) {
       return { isOK: false, message: t('hooks.message.failReshareKey') };
     }
-    // unwrap/wrap に eThree を使うため初期化を保証する。
-    const initResult = await initializeUser(project.ownerUid);
+    const initResult = await ensureEncryptionReady();
     if (!initResult.isOK) {
       return { isOK: false, message: initResult.message };
     }
@@ -256,7 +256,7 @@ export const useE3kitGroup = (): UseE3kitGroupReturnType => {
       const succeeded: StaleMemberKey[] = [];
       const failed: StaleMemberKey[] = [];
       if (!FUNC_ENCRYPTION || targets.length === 0) return { isOK: true, message: '', succeeded, failed };
-      const initResult = await initializeUser(targets[0].ownerUid);
+      const initResult = await ensureEncryptionReady();
       if (!initResult.isOK) return { isOK: false, message: initResult.message, succeeded, failed };
       clearPublicKeyCache();
       clearPublicKeyLedgerCache();

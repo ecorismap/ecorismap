@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react-hooks';
 import { useE3kitGroup } from '../useE3kitGroup';
+import { ensureEncryptionReady as initializeUser } from '../../lib/crypto/readiness';
 import {
-  initializeUser,
   clearPublicKeyCache,
   addGroupMembers,
   deleteGroupMembers,
@@ -10,8 +10,9 @@ import { addMemberKey, clearProjectCryptoCache, removeMemberKey } from '../../li
 import { clearPublicKeyLedgerCache } from '../../lib/crypto';
 import { ProjectType } from '../../types';
 
+jest.mock('../../lib/crypto/readiness', () => ({ ensureEncryptionReady: jest.fn() }));
+
 jest.mock('../../lib/virgilsecurity/e3kit', () => ({
-  initializeUser: jest.fn(),
   clearPublicKeyCache: jest.fn(),
   addGroupMembers: jest.fn(),
   createGroup: jest.fn(),
@@ -70,15 +71,15 @@ describe('useE3kitGroup.reshareMemberKey', () => {
     mockAddMemberKey.mockResolvedValue({ isOK: true, message: '' });
   });
 
-  it('正常系: initializeUser → clearPublicKeyCache → addMemberKey の順で呼ばれ成功する', async () => {
+  it('正常系: 鍵の確認 → clearPublicKeyCache → addMemberKey の順で呼ばれ成功する', async () => {
     const { result } = renderHook(() => useE3kitGroup());
     const res = await result.current.reshareMemberKey(dekProject, 'member-uid');
 
     expect(res).toEqual({ isOK: true, message: '' });
-    expect(mockInitializeUser).toHaveBeenCalledWith('owner-uid');
+    expect(mockInitializeUser).toHaveBeenCalled();
     expect(mockAddMemberKey).toHaveBeenCalledWith('project-1', 'member-uid', { requireCurrentMember: true });
     expect(mockAddMemberKey).toHaveBeenCalledTimes(1);
-    // 呼び出し順: initializeUser → clearPublicKeyCache → addMemberKey
+    // 呼び出し順: 鍵の確認(ensureEncryptionReady) → clearPublicKeyCache → addMemberKey
     const initOrder = mockInitializeUser.mock.invocationCallOrder[0];
     const clearOrder = mockClearPublicKeyCache.mock.invocationCallOrder[0];
     const addOrder = mockAddMemberKey.mock.invocationCallOrder[0];
@@ -86,7 +87,7 @@ describe('useE3kitGroup.reshareMemberKey', () => {
     expect(clearOrder).toBeLessThan(addOrder);
   });
 
-  it('initializeUser 失敗時はそのメッセージで失敗し、後続は呼ばれない', async () => {
+  it('鍵の確認に失敗したらそのメッセージで失敗し、後続は呼ばれない', async () => {
     mockInitializeUser.mockResolvedValue({ isOK: false, message: 'not-backup' });
     const { result } = renderHook(() => useE3kitGroup());
     const res = await result.current.reshareMemberKey(dekProject, 'member-uid');

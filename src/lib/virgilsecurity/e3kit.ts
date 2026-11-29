@@ -10,6 +10,7 @@ import { splitStringsIntoChunksOfLen } from '../../utils/General';
 import { FUNC_ENCRYPTION } from '../../constants/AppConstants';
 import { compressFileToTempUri, decompressFileToTempUri, gzip, unzip } from '../../utils/Zip';
 import { auth, functions, httpsCallable, firebaseReady } from '../firebase/firebase';
+import { loadIdentityPrivateKey } from '../crypto/keyStorage';
 
 let eThree: EThree;
 
@@ -36,6 +37,94 @@ const findUsersWithCache = async (userId: string): Promise<any> => {
     if (publicKeyCache.get(userId) === promise) publicKeyCache.delete(userId);
   });
   return promise;
+};
+
+// ---------------------------------------------------------------------------
+// 必要になったときだけの初期化（脱Virgil）
+// 鍵の状態（登録済みか・端末に鍵があるか・バックアップがあるか）は台帳とKMSで判定するので
+//（src/lib/crypto/readiness.ts）、移行済みの利用者は initializeUser を通らない。
+// eThree が要るのは旧グループ暗号と、台帳に無い相手のCard照会だけ。その入口でここを呼ぶ。
+// initializeUser と違い、Virgil への登録・バックアップの照会はしない。
+// ---------------------------------------------------------------------------
+
+// 端末に鍵があることまで確かめたインスタンス。別のインスタンスに替わったら確かめ直す
+let groupReadyInstance: EThree | undefined;
+let instancePromise: Promise<boolean> | undefined;
+let instanceFailedAt = 0;
+// 作れなかった直後に、チャンクごと・メンバーごとに作り直しを試みて待たせないための間隔
+const INSTANCE_RETRY_MS = 60000;
+
+const createEThree = async (): Promise<EThree> => {
+  await firebaseReady;
+  const getToken = httpsCallable(functions, 'getVirgilJwt');
+  //@ts-ignore
+  const initializeFunction = () => getToken().then((result) => result.data.token);
+  // タイムアウトを設定（30秒）
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('E3Kit initialization timeout')), 30000)
+  );
+  //@ts-ignore
+  return (await Promise.race([EThree.initialize(initializeFunction, { AsyncStorage }), timeoutPromise])) as EThree;
+};
+
+/**
+ * 現在のユーザーの eThree を用意する（端末の鍵は問わない）。Virgil への照会はしない。
+ * Card照会の前と、e3kit 側に残っている鍵を取り出す前（exportLocalIdentityKey）に使う。
+ */
+export const ensureEThreeInstance = async (): Promise<boolean> => {
+  const uid = auth?.currentUser?.uid;
+  if (!uid) return false;
+  if (eThree !== undefined && eThree.identity === uid) return true;
+  if (instancePromise) return instancePromise;
+  if (Date.now() - instanceFailedAt < INSTANCE_RETRY_MS) return false;
+  instancePromise = (async () => {
+    try {
+      const created = await createEThree();
+      clearPublicKeyCache();
+      eThree = created;
+      return true;
+    } catch (e) {
+      console.log('[ensureEThreeInstance] error', e);
+      instanceFailedAt = Date.now();
+      return false;
+    }
+  })().finally(() => {
+    instancePromise = undefined;
+  });
+  return instancePromise;
+};
+
+/**
+ * 旧グループ暗号を使える状態にする（eThree があり、端末に識別鍵がある）。
+ * 移行済みの端末で e3kit 側に鍵が無ければ、新しい保管領域の鍵を書き写す（同じ鍵。形式も同じ）。
+ */
+export const ensureGroupCrypto = async (): Promise<boolean> => {
+  if (!FUNC_ENCRYPTION) return true;
+  if (eThree !== undefined && groupReadyInstance === eThree) return true;
+  if (!(await ensureEThreeInstance())) return false;
+  try {
+    const instance = eThree;
+    if (!(await instance.hasLocalPrivateKey())) {
+      const stored = await loadIdentityPrivateKey(instance.identity);
+      if (stored === undefined) return false;
+      await instance.keyEntryStorage.save({ name: instance.identity, value: stored });
+    }
+    groupReadyInstance = instance;
+    return true;
+  } catch (e) {
+    console.log('[ensureGroupCrypto] error', e);
+    return false;
+  }
+};
+
+/**
+ * eThree があり、端末に識別鍵があることまで確かめてあるか。
+ * isInitialized() はインスタンスの有無しか見ないので、Card照会のためだけに作ったインスタンス
+ *（鍵なし）でも true になる。「鍵があるので先へ進んでよい」の判定にはこちらを使う。
+ */
+export const isKeyReady = (): boolean => {
+  if (!FUNC_ENCRYPTION) return true;
+  return eThree !== undefined && groupReadyInstance === eThree;
 };
 
 export const isInitialized = (): boolean => {
@@ -70,7 +159,10 @@ export const initializeUser = async (userId: string) => {
       // ローカル鍵の有無まで確認する（呼び出し成功だけで正常と判定すると、
       // 鍵なしセッションでisOK:trueを返してしまい後続の復号が全滅する）
       const hasKey = await eThree.hasLocalPrivateKey();
-      if (hasKey) return { isOK: true, message: '' };
+      if (hasKey) {
+        groupReadyInstance = eThree;
+        return { isOK: true, message: '' };
+      }
       // 鍵がない場合はフル初期化パスで正確な状態(not-localkey等)を判定させる
       eThree = undefined as any;
     } catch (e) {
@@ -79,19 +171,8 @@ export const initializeUser = async (userId: string) => {
       eThree = undefined as any;
     }
   }
-  await firebaseReady;
-  const getToken = httpsCallable(functions, 'getVirgilJwt');
-  //@ts-ignore
-  const initializeFunction = () => getToken().then((result) => result.data.token);
-
   try {
-    // タイムアウトを設定（30秒）
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('E3Kit initialization timeout')), 30000)
-    );
-
-    //@ts-ignore
-    eThree = (await Promise.race([EThree.initialize(initializeFunction, { AsyncStorage }), timeoutPromise])) as EThree;
+    eThree = await createEThree();
 
     const hasRegistered = await hasRegisterdUser(userId);
     if (!hasRegistered) {
@@ -108,6 +189,7 @@ export const initializeUser = async (userId: string) => {
       return { isOK: false, message: 'not-backup' };
     }
 
+    groupReadyInstance = eThree;
     return { isOK: true, message: '' };
   } catch (e: any) {
     console.log('[initializeUser] Error:', e);
@@ -120,6 +202,7 @@ export const initializeUser = async (userId: string) => {
 export const registEncrypt = async (backupPassword: string) => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     await eThree.register();
     await eThree.backupPrivateKey(backupPassword);
     return { isOK: true };
@@ -132,6 +215,7 @@ export const registEncrypt = async (backupPassword: string) => {
 export const backupEncryptKey = async (backupPassword: string) => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     await eThree.backupPrivateKey(backupPassword);
     return { isOK: true };
   } catch (e) {
@@ -184,6 +268,7 @@ export const purgeLocalKeys = async (): Promise<void> => {
 export const deleteEncryptKey = async () => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     await eThree.resetPrivateKeyBackup();
     await eThree.unregister();
     return { isOK: true };
@@ -196,6 +281,7 @@ export const deleteEncryptKey = async () => {
 export const resetEncryptKey = async () => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     await eThree.resetPrivateKeyBackup();
     await eThree.cleanup();
     await eThree.rotatePrivateKey();
@@ -209,6 +295,7 @@ export const resetEncryptKey = async () => {
 export const restoreEncryptKey = async (backupPassword: string): Promise<{ isOK: boolean; message: string }> => {
   if (!FUNC_ENCRYPTION) return { isOK: true, message: '' };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     await eThree.restorePrivateKey(backupPassword);
     return { isOK: true, message: '' };
   } catch (e: any) {
@@ -221,6 +308,7 @@ export const restoreEncryptKey = async (backupPassword: string): Promise<{ isOK:
 export const changeEncryptPassword = async (oldPassword: string, newPassword: string) => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     await eThree.changePassword(oldPassword, newPassword);
     return { isOK: true };
   } catch (e) {
@@ -232,6 +320,7 @@ export const changeEncryptPassword = async (oldPassword: string, newPassword: st
 export const verifyEncryptPassword = async (password: string): Promise<{ isOK: boolean; message: string }> => {
   if (!FUNC_ENCRYPTION) return { isOK: true, message: '' };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     // 同一パスワードのchangePasswordはkeyknoxのpull(=検証)+再pushになるため、PINの検証として使える
     await eThree.changePassword(password, password);
     return { isOK: true, message: '' };
@@ -248,8 +337,7 @@ export const encryptEThree = async (data: any, userId: string, groupId: string, 
       return [gzip(JSON.stringify(data))];
     }
 
-    // eThreeが初期化されていない場合はエラーを投げる
-    if (!eThree) {
+    if (!(await ensureGroupCrypto())) {
       throw new Error('E3Kit not initialized');
     }
 
@@ -282,8 +370,8 @@ export const decryptEThree = async (
       return JSON.parse(unzip(dataString[0]));
     }
 
-    // eThreeが初期化されていない場合はundefinedを返す
-    if (!eThree) {
+    // eThreeを用意できない場合（Virgilに届かない・端末に鍵が無い）はundefinedを返す
+    if (!(await ensureGroupCrypto())) {
       console.log('[decryptEThree] E3Kit not initialized');
       return undefined;
     }
@@ -330,7 +418,7 @@ export const decryptEThree = async (
  */
 export const wrapDEKForMember = async (dekPrivateKeyB64: string, memberUid: string): Promise<string> => {
   if (!FUNC_ENCRYPTION) return dekPrivateKeyB64;
-  if (!eThree) throw new Error('E3Kit not initialized');
+  if (!(await ensureGroupCrypto())) throw new Error('E3Kit not initialized');
   const memberCard = await findUsersWithCache(memberUid);
   const wrapped = await eThree.authEncrypt(dekPrivateKeyB64, memberCard);
   return wrapped as string;
@@ -349,7 +437,7 @@ export const unwrapDEK = async (
   encryptedAt?: Date
 ): Promise<string | undefined> => {
   if (!FUNC_ENCRYPTION) return wrapped;
-  if (!eThree) {
+  if (!(await ensureGroupCrypto())) {
     console.log('[unwrapDEK] E3Kit not initialized');
     return undefined;
   }
@@ -457,6 +545,7 @@ export const decryptFileEThreeRN = async (uri: string, key: string) => {
 export const createGroup = async (groupId: string, members: ProjectType['membersUid']) => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     const participants = await eThree.findUsers(members);
     await eThree.createGroup(groupId, participants);
     return { isOK: true };
@@ -468,6 +557,7 @@ export const createGroup = async (groupId: string, members: ProjectType['members
 export const deleteGroup = async (groupId: string) => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     await eThree.deleteGroup(groupId);
     return { isOK: true };
   } catch (e) {
@@ -478,6 +568,7 @@ export const deleteGroup = async (groupId: string) => {
 export const addGroupMembers = async (groupId: string, ownerUid: string, membersUid: string[]) => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     const newParticipant = await eThree.findUsers(membersUid);
     const { isOK, group } = await loadGroup(groupId, ownerUid);
     if (!isOK || group === undefined) {
@@ -495,6 +586,7 @@ export const addGroupMembers = async (groupId: string, ownerUid: string, members
 export const reAddGroupMember = async (groupId: string, ownerUid: string, memberUid: string) => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     const newParticipant = await eThree.findUsers(memberUid);
     const { isOK, group } = await loadGroup(groupId, ownerUid);
     if (!isOK || group === undefined) {
@@ -512,6 +604,7 @@ export const reAddGroupMember = async (groupId: string, ownerUid: string, member
 export const deleteGroupMembers = async (groupId: string, ownerUid: string, membersUid: string[]) => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     const existingParticipant = await eThree.findUsers(membersUid);
     const { isOK, group } = await loadGroup(groupId, ownerUid);
     if (!isOK || group === undefined) {
@@ -540,6 +633,7 @@ const loadGroupInternal = async (
 ): Promise<{ isOK: boolean; group?: any }> => {
   if (!FUNC_ENCRYPTION) return { isOK: true };
   try {
+    if (!(await ensureGroupCrypto())) return { isOK: false, group: undefined };
     //console.log(groupId, owner);
     let group = await eThree.getGroup(groupId);
     if (group === null) {
@@ -661,6 +755,7 @@ export const hasRegisterdUser = async (userId: string | null) => {
     //ToDo 登録ユーザーのチェックはできるはず。
     return true;
   } else {
+    if (!(await ensureEThreeInstance())) throw new Error('E3Kit not initialized');
     return eThree
       .findUsers(userId)
       .then(() => true)

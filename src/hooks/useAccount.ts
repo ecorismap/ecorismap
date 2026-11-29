@@ -130,8 +130,8 @@ export const useAccount = (): UseAccountReturnType => {
       if (resetPending) await e3kit.initializeUser(authUser.uid);
       const migrationState = await migration.getKeyMigrationState(authUser.uid);
       if (migrationState.state === 'migrated') {
-        // 旧グループ暗号のdual-read用にe3kitも初期化しておく（失敗しても続行=Virgil障害時もDEKは動く）
-        await e3kit.initializeUser(authUser.uid);
+        // e3kit は初期化しない。旧グループ暗号を読むときに必要になってから用意する（e3kit.ensureGroupCrypto）。
+        // ここで待つと、Virgil が遅いときにログインがその分だけ止まる
         setIsLoading(false);
         return { isOK: true };
       }
@@ -140,8 +140,13 @@ export const useAccount = (): UseAccountReturnType => {
         setAccountMessage(t('hooks.message.errorInitEncrypt'));
         return { isOK: false };
       }
-      // 未移行 or この端末に鍵なし: 移行元鍵の取得・従来フォールバックのためにe3kitを初期化
-      const { isOK: initE3kitOK, message: initE3kitMessage } = await e3kit.initializeUser(authUser.uid);
+      // 未移行・鍵リセットの途中: 移行元の鍵が e3kit 側にあるので、従来どおり Virgil へ照会して初期化する。
+      // 移行済みでこの端末に鍵が無いだけのとき（新しい端末など）は照会しない。e3kit 側に残る鍵を
+      // 取り出せるようインスタンスだけ用意する（Virgil が遅い・止まっていてもPINでの復元へ進める）
+      const { isOK: initE3kitOK, message: initE3kitMessage } =
+        migrationState.state === 'migrated-need-restore'
+          ? { isOK: await e3kit.ensureEThreeInstance(), message: '' }
+          : await e3kit.initializeUser(authUser.uid);
       if (migrationState.state === 'needs-backup') {
         setIsLoading(false);
         if (migrationState.reason === 'reset-pending') {
