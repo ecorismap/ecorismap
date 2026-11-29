@@ -29,6 +29,9 @@ export interface MeasureProfile {
   horizontalM: number;
   /** 起伏に沿った距離[m] */
   surfaceM: number;
+  /** 起点・終点の標高[m]（取れないときnull） */
+  elevationAM: number | null;
+  elevationBM: number | null;
   /** 標高差[m]（B−A。Bが高ければ正） */
   elevationDiffM: number | null;
 }
@@ -77,7 +80,7 @@ const sampleBilinear = (covering: CoveringDemTile, lon: number, lat: number): nu
 };
 
 /**
- * 2点間の水平距離・沿面距離・標高差を求める。
+ * 2点間の水平距離・沿面距離と、端点の標高・標高差を求める。
  * 標高タイルが取れない（通信エラー等）ときはnullを返す。
  */
 export const getMeasureProfile = async (a: LocationType, b: LocationType): Promise<MeasureProfile | null> => {
@@ -122,9 +125,12 @@ export const getMeasureProfile = async (a: LocationType, b: LocationType): Promi
     return covering ? sampleBilinear(covering, lon, lat) : 0;
   });
 
+  const elevationDiffM = elevA !== null && elevB !== null ? elevB - elevA : null;
   return {
     horizontalM,
     surfaceM: surfaceDistanceFromElevations(elevations, horizontalM),
-    elevationDiffM: elevA !== null && elevB !== null ? elevB - elevA : null,
+    elevationAM: elevA,
+    elevationBM: elevB,
+    elevationDiffM,
   };
 };

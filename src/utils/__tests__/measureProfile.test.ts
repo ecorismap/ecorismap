@@ -23,6 +23,18 @@ const eastSlopeTile = (slope: number) => (z: number, x: number, y: number) => {
   return Promise.resolve({ z, x, y, size: 512, elev, min: 0, max: 0 });
 };
 
+/** 東西に波長200m・振幅50mで波打つ地形のタイル */
+const wavyTile = () => (z: number, x: number, y: number) => {
+  const elev = new Float32Array(512 * 512);
+  const mpp = metersPerPx(z);
+  for (let row = 0; row < 512; row++) {
+    for (let col = 0; col < 512; col++) {
+      elev[row * 512 + col] = 100 + 50 * Math.sin((2 * Math.PI * (x * 512 + col + 0.5) * mpp) / 200);
+    }
+  }
+  return Promise.resolve({ z, x, y, size: 512, elev, min: 0, max: 0 });
+};
+
 beforeEach(() => {
   mockGetDemTile.mockReset();
 });
@@ -67,6 +79,14 @@ describe('getMeasureProfile', () => {
     expect(profile!.surfaceM).toBeCloseTo(h * Math.sqrt(1 + 0.25), -1);
     // 端点は最近傍画素で読むので1画素分（z15で約4m×勾配）の誤差を許す
     expect(Math.abs(profile!.elevationDiffM! - h * 0.5)).toBeLessThan(5);
+    // 端点の標高は 終点−起点 = 標高差
+    expect(profile!.elevationBM! - profile!.elevationAM!).toBeCloseTo(profile!.elevationDiffM!);
+  });
+
+  it('起伏があると、沿面距離は2点を直線で結んだ距離より長い', async () => {
+    mockGetDemTile.mockImplementation(wavyTile());
+    const profile = await getMeasureProfile({ latitude: LAT, longitude: 138.5 }, { latitude: LAT, longitude: 138.51 });
+    expect(profile!.surfaceM).toBeGreaterThan(Math.hypot(profile!.horizontalM, profile!.elevationDiffM!) + 1);
   });
 
   it('西へ測ると標高差は負になる', async () => {
@@ -86,5 +106,6 @@ describe('getMeasureProfile', () => {
     const profile = await getMeasureProfile({ latitude: 30, longitude: 150 }, { latitude: 30, longitude: 150.01 });
     expect(profile!.surfaceM).toBeCloseTo(profile!.horizontalM);
     expect(profile!.elevationDiffM).toBe(0);
+    expect(profile!.elevationAM).toBe(0);
   });
 });
