@@ -11,7 +11,6 @@ import { BottomSheetHeader } from '../molecules/BottomSheetHeader';
 export default function Settings() {
   const {
     isLoading,
-    //pressMapListURLOpen,
     pressFileOpen,
     pressFileSave,
     pressClearData,

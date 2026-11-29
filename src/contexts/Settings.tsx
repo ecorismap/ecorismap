@@ -2,7 +2,6 @@ import { createContext } from 'react';
 
 interface SettingsContextType {
   isLoading: boolean;
-  pressMapListURLOpen: () => void;
   pressFileOpen: () => void;
   pressFileSave: () => void;
   pressClearData: () => void;

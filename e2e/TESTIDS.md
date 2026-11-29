@@ -388,8 +388,6 @@ react-native-web では `testID` が `data-testid` になる。
 | `settings-filesave-ok` / `settings-filesave-cancel` | OK / Cancel | organisms/SettingsModalFileSave.tsx |
 | `settings-language-option-${value}` | 言語の選択肢（value=言語コード、システム既定は `system`） | organisms/SettingsModalLanguageSelect.tsx |
 | `settings-language-cancel` | Cancel | organisms/SettingsModalLanguageSelect.tsx |
-| `settings-maplisturl-input` | 地図リストURL入力 | organisms/SettingsModalMapListURL.tsx |
-| `settings-maplisturl-ok` / `-cancel` / `-reset` | OK / Cancel / リセット | organisms/SettingsModalMapListURL.tsx |
 | `settings-proximity-enabled` | 接近通知の有効スイッチ | organisms/SettingsModalProximityAlert.tsx |
 | `settings-proximity-distance-${distance}` | 通知距離の選択肢（メートル値） | organisms/SettingsModalProximityAlert.tsx |
 | `settings-proximity-layer-${i}` | 対象レイヤのチェック | organisms/SettingsModalProximityAlert.tsx |

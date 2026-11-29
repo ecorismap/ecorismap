@@ -38,7 +38,7 @@ jest.mock('react-redux', () => ({
 }));
 jest.mock('../../modules/selectors', () => ({ selectNonDeletedDataSet: () => [] }));
 jest.mock('../../hooks/useMaps', () => ({
-  useMaps: () => ({ mapListURL: '', saveMapListURL: jest.fn(), clearTileCache: mockClearTileCache }),
+  useMaps: () => ({ clearTileCache: mockClearTileCache }),
 }));
 jest.mock('../../hooks/useProjectBackup', () => ({
   useProjectBackup: () => ({
@@ -78,7 +78,6 @@ jest.mock('../../utils/persistFlush', () => ({
 jest.mock('../../utils/trackingLeaveGuard', () => ({ replaceDataWithTrackingGuard: jest.fn() }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('../../components/organisms/SettingsModalBackupSelect', () => ({ SettingsModalBackupSelect: () => null }));
-jest.mock('../../components/organisms/SettingsModalMapListURL', () => ({ SettingsModalMapListURL: () => null }));
 jest.mock('../../components/organisms/SettingsModalProximityAlert', () => ({
   SettingsModalProximityAlert: () => null,
 }));
