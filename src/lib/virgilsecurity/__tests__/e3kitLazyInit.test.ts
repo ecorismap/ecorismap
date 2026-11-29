@@ -38,7 +38,6 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockInitialize.mockResolvedValue(mockEThree);
   mockEThree.hasLocalPrivateKey.mockResolvedValue(true);
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
   e3kit = require('../e3kit');
 });
 
