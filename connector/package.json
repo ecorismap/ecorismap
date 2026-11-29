@@ -1,0 +1,28 @@
+{
+  "name": "ecorismap-claude-connector",
+  "version": "0.0.1",
+  "private": true,
+  "description": "EcorisMapの共有プロジェクトをClaudeデスクトップから読むローカルMCPサーバー（試作・エミュレータ専用）",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "seed": "tsx scripts/seed-emulator.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "emu:smoke": "cd .. && firebase emulators:exec --project demo-ecorismap-connector --only auth,firestore 'cd connector && npm run seed && npm run smoke'",
+    "emu:start": "cd .. && firebase emulators:start --project demo-ecorismap-connector --only auth,firestore",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "firebase": "^13.4.0",
+    "virgil-crypto": "4.2.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "firebase-admin": "^14.5.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
