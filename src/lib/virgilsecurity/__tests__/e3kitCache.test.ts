@@ -1,4 +1,5 @@
 const mockEThree = {
+  identity: 'me',
   encrypt: jest.fn(),
   findUsers: jest.fn(),
   hasLocalPrivateKey: jest.fn(),
@@ -12,7 +13,13 @@ jest.mock('@virgilsecurity/e3kit-native', () => ({
 }));
 jest.mock('react-native-virgil-crypto', () => ({ virgilCrypto: {} }));
 jest.mock('react-native-keychain', () => ({}));
-jest.mock('../../firebase/firebase', () => ({ functions: {}, httpsCallable: jest.fn(), firebaseReady: Promise.resolve() }));
+jest.mock('../../firebase/firebase', () => ({
+  auth: { currentUser: { uid: 'me' } },
+  functions: {},
+  httpsCallable: jest.fn(),
+  firebaseReady: Promise.resolve(),
+}));
+jest.mock('../../crypto/keyStorage', () => ({ loadIdentityPrivateKey: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({ cacheDirectory: 'file:///cache/' }));
 
 import { clearPublicKeyCache, decryptFileEThree, encryptFileEThree, initializeUser, loadGroup } from '../e3kit';

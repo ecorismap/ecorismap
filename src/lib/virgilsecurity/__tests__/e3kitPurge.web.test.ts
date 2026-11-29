@@ -1,4 +1,5 @@
 const mockEThree = {
+  identity: 'me',
   encrypt: jest.fn(),
   cleanup: jest.fn(),
 };
@@ -7,7 +8,12 @@ const mockInitialize = jest.fn();
 jest.mock('@virgilsecurity/e3kit-browser', () => ({ EThree: { initialize: (...args: unknown[]) => mockInitialize(...args) } }));
 jest.mock('../e3kit-browser', () => ({ decryptSharedFile: jest.fn(), encryptSharedFile: jest.fn() }));
 jest.mock('../../../utils/Zip', () => ({ gzip: jest.fn(), unzip: jest.fn(), gzipFile: jest.fn(), unzipFile: jest.fn() }));
-jest.mock('../../firebase/firebase', () => ({ functions: {}, httpsCallable: jest.fn(() => jest.fn()) }));
+jest.mock('../../firebase/firebase', () => ({
+  auth: { currentUser: { uid: 'me' } },
+  functions: {},
+  httpsCallable: jest.fn(() => jest.fn()),
+}));
+jest.mock('../../crypto/keyStorage', () => ({ loadIdentityPrivateKey: jest.fn() }));
 
 import { initializeUser, isInitialized, purgeLocalKeys } from '../e3kit.web';
 

@@ -4,7 +4,7 @@
 import { renderHook, act } from '@testing-library/react-hooks';
 import { useProjectEdit } from '../useProjectEdit';
 import { getUidsByEmails } from '../../lib/firebase/firestore';
-import { hasRegisterdUser } from '../../lib/virgilsecurity/e3kit';
+import { isRegisteredUser as hasRegisterdUser } from '../../lib/crypto/readiness';
 import { ProjectType } from '../../types';
 
 const mockDispatch = jest.fn();
@@ -16,10 +16,9 @@ jest.mock('react-redux', () => ({
   shallowEqual: jest.fn(),
 }));
 jest.mock('../../lib/firebase/firestore', () => ({ getUidsByEmails: jest.fn() }));
-jest.mock('../../lib/virgilsecurity/e3kit', () => ({
-  hasRegisterdUser: jest.fn(),
-  isInitialized: jest.fn(() => true),
-  initializeUser: jest.fn(),
+jest.mock('../../lib/crypto/readiness', () => ({
+  ensureEncryptionReady: jest.fn(async () => ({ isOK: true, message: '' })),
+  isRegisteredUser: jest.fn(),
 }));
 jest.mock('../../components/molecules/AlertAsync', () => ({ ConfirmAsync: jest.fn() }));
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));

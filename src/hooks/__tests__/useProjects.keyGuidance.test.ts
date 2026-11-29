@@ -3,7 +3,7 @@ import { resolveKeyGuidance, resolveKeyRestoreMessage, useProjects } from '../us
 import { getKeyMigrationState, KeyMigrationState } from '../../lib/crypto/migration';
 import { getKeyBackupStatus } from '../../lib/crypto/backup';
 import { getAllProjects } from '../../lib/firebase/firestore';
-import { initializeUser, isInitialized } from '../../lib/virgilsecurity/e3kit';
+import { ensureEncryptionReady } from '../../lib/crypto/readiness';
 
 const mockUser = { uid: 'user-uid', email: 'user@example.com', displayName: 'user', photoURL: null };
 const mockState = {
@@ -22,7 +22,7 @@ jest.mock('react-redux', () => ({
 jest.mock('../../lib/crypto/migration', () => ({ getKeyMigrationState: jest.fn() }));
 jest.mock('../../lib/crypto/backup', () => ({ getKeyBackupStatus: jest.fn() }));
 jest.mock('../../lib/firebase/firestore', () => ({ getAllProjects: jest.fn() }));
-jest.mock('../../lib/virgilsecurity/e3kit', () => ({ isInitialized: jest.fn(), initializeUser: jest.fn() }));
+jest.mock('../../lib/crypto/readiness', () => ({ ensureEncryptionReady: jest.fn() }));
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
 jest.mock('../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: true,
@@ -33,8 +33,7 @@ jest.mock('../../constants/AppConstants', () => ({
 const mockGetKeyMigrationState = getKeyMigrationState as jest.MockedFunction<typeof getKeyMigrationState>;
 const mockGetKeyBackupStatus = getKeyBackupStatus as jest.MockedFunction<typeof getKeyBackupStatus>;
 const mockGetAllProjects = getAllProjects as jest.MockedFunction<typeof getAllProjects>;
-const mockIsInitialized = isInitialized as jest.MockedFunction<typeof isInitialized>;
-const mockInitializeUser = initializeUser as jest.MockedFunction<typeof initializeUser>;
+const mockEnsureReady = ensureEncryptionReady as jest.MockedFunction<typeof ensureEncryptionReady>;
 
 describe('resolveKeyGuidance', () => {
   it.each<[string, KeyMigrationState, ReturnType<typeof resolveKeyGuidance>]>([
@@ -80,7 +79,7 @@ describe('resolveKeyRestoreMessage', () => {
 describe('useProjects.fetchProjects の鍵誘導', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockIsInitialized.mockReturnValue(true);
+    mockEnsureReady.mockResolvedValue({ isOK: true, message: '' });
     mockGetAllProjects.mockResolvedValue({ isOK: true, message: '', projects: [] });
   });
 
@@ -141,8 +140,7 @@ describe('useProjects.fetchProjects の鍵誘導', () => {
   });
 
   it('端末に鍵がない復帰セッションは古い鍵の文言で復元フォームへ', async () => {
-    mockIsInitialized.mockReturnValue(false);
-    mockInitializeUser.mockResolvedValue({ isOK: false, message: 'not-localkey' });
+    mockEnsureReady.mockResolvedValue({ isOK: false, message: 'not-localkey' });
     mockGetKeyMigrationState.mockResolvedValue({ state: 'migrated-need-restore', reason: 'stale-local-key' });
     const { result } = renderHook(() => useProjects());
     const res = await result.current.fetchProjects(false);

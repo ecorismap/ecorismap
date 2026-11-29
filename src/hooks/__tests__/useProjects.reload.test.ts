@@ -5,7 +5,7 @@
 import { renderHook } from '@testing-library/react-hooks';
 import { useProjects } from '../useProjects';
 import { getAllProjects } from '../../lib/firebase/firestore';
-import { isInitialized } from '../../lib/virgilsecurity/e3kit';
+import { ensureEncryptionReady } from '../../lib/crypto/readiness';
 import { ProjectType } from '../../types';
 
 const mockDispatch = jest.fn();
@@ -25,7 +25,7 @@ jest.mock('react-redux', () => ({
 jest.mock('../../lib/crypto/migration', () => ({ getKeyMigrationState: jest.fn() }));
 jest.mock('../../lib/crypto/backup', () => ({ getKeyBackupStatus: jest.fn() }));
 jest.mock('../../lib/firebase/firestore', () => ({ getAllProjects: jest.fn() }));
-jest.mock('../../lib/virgilsecurity/e3kit', () => ({ isInitialized: jest.fn(), initializeUser: jest.fn() }));
+jest.mock('../../lib/crypto/readiness', () => ({ ensureEncryptionReady: jest.fn() }));
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
 jest.mock('../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: false,
@@ -34,7 +34,7 @@ jest.mock('../../constants/AppConstants', () => ({
 }));
 
 const mockGetAllProjects = getAllProjects as jest.MockedFunction<typeof getAllProjects>;
-const mockIsInitialized = isInitialized as jest.MockedFunction<typeof isInitialized>;
+const mockEnsureReady = ensureEncryptionReady as jest.MockedFunction<typeof ensureEncryptionReady>;
 
 const setProjectsPayloads = () =>
   mockDispatch.mock.calls
@@ -44,7 +44,7 @@ const setProjectsPayloads = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockIsInitialized.mockReturnValue(true);
+  mockEnsureReady.mockResolvedValue({ isOK: true, message: '' });
 });
 
 describe('A-M2: fetchProjects は取得前に一覧を空にしない', () => {

@@ -108,7 +108,7 @@ import { DataSelectionContext } from '../contexts/DataSelection';
 import { InfoToolContext } from '../contexts/InfoTool';
 import { AppStateContext } from '../contexts/AppState';
 import { useGeoFile } from '../hooks/useGeoFile';
-import * as e3kit from '../lib/virgilsecurity/e3kit';
+import { ensureEncryptionReady } from '../lib/crypto/readiness';
 import { hasAuthSession } from '../lib/firebase/sign-in';
 import { reloginRequiredMessage, useAuthSessionLost } from '../hooks/useAuthSessionLost';
 import { getReceivedFiles, deleteReceivedFiles, exportFileFromData, exportFileFromUri } from '../utils/File';
@@ -654,8 +654,8 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
         throw new Error(reloginRequiredMessage(user.uid));
       }
       // e3kitの初期化チェック
-      if (!e3kit.isInitialized() && user.uid) {
-        const { isOK: initE3kitOK, message: initE3kitMessage } = await e3kit.initializeUser(user.uid);
+      if (user.uid) {
+        const { isOK: initE3kitOK, message: initE3kitMessage } = await ensureEncryptionReady();
         if (!initE3kitOK) {
           throw new Error(
             `${t('hooks.message.failedInitializeEncrypt')}${initE3kitMessage ? `: ${initE3kitMessage}` : ''}`
@@ -2117,8 +2117,8 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       if (project === undefined) return { isOK: false, message: t('hooks.message.unknownError') };
       if (isConnected === false) return { isOK: false, message: t('Home.alert.noInternet') };
       if (user.uid && !hasAuthSession()) return { isOK: false, message: reloginRequiredMessage(user.uid) };
-      if (!e3kit.isInitialized() && user.uid) {
-        const { isOK: initE3kitOK, message: initE3kitMessage } = await e3kit.initializeUser(user.uid);
+      if (user.uid) {
+        const { isOK: initE3kitOK, message: initE3kitMessage } = await ensureEncryptionReady();
         if (!initE3kitOK) {
           return {
             isOK: false,
@@ -2366,8 +2366,8 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
         return;
       }
       // e3kitの初期化チェック
-      if (!e3kit.isInitialized() && user.uid) {
-        const { isOK: initE3kitOK, message: initE3kitMessage } = await e3kit.initializeUser(user.uid);
+      if (user.uid) {
+        const { isOK: initE3kitOK, message: initE3kitMessage } = await ensureEncryptionReady();
         if (!initE3kitOK) {
           await AlertAsync(
             `${t('hooks.message.failedInitializeEncrypt')}${initE3kitMessage ? `: ${initE3kitMessage}` : ''}`

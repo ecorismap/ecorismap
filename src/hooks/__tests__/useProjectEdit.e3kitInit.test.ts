@@ -2,12 +2,13 @@
  * 起動し直したあと、プロジェクトを開かず一覧の「更新」もしないままプロジェクト設定を保存すると、
  * 暗号化（E3Kit）が未初期化のままメンバーの登録確認に入り
  * 「Cannot read property 'findUsers' of undefined」で保存できなかった（2026-11-24 Pixel 実機 3611）。
- * 一覧は永続化から表示されるので取得（＝初期化）が走らない。登録確認の前に初期化を済ませる。
+ * いまは登録確認を公開鍵台帳で行い（isRegisteredUser）、E3Kit の初期化を前提にしない。
+ * 保存の前には、端末に自分の暗号化キーがあることだけを確かめる（ensureEncryptionReady。Virgil には問い合わせない）。
  */
 import { renderHook, act } from '@testing-library/react-hooks';
 import { useProjectEdit } from '../useProjectEdit';
 import { getUidsByEmails } from '../../lib/firebase/firestore';
-import { hasRegisterdUser, initializeUser, isInitialized } from '../../lib/virgilsecurity/e3kit';
+import { ensureEncryptionReady, isRegisteredUser } from '../../lib/crypto/readiness';
 import { ConfirmAsync } from '../../components/molecules/AlertAsync';
 import { ProjectType } from '../../types';
 
@@ -19,18 +20,13 @@ jest.mock('react-redux', () => ({
   shallowEqual: jest.fn(),
 }));
 jest.mock('../../lib/firebase/firestore', () => ({ getUidsByEmails: jest.fn() }));
-jest.mock('../../lib/virgilsecurity/e3kit', () => ({
-  hasRegisterdUser: jest.fn(),
-  isInitialized: jest.fn(),
-  initializeUser: jest.fn(),
-}));
+jest.mock('../../lib/crypto/readiness', () => ({ ensureEncryptionReady: jest.fn(), isRegisteredUser: jest.fn() }));
 jest.mock('../../components/molecules/AlertAsync', () => ({ ConfirmAsync: jest.fn() }));
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
 
 const mockGetUidsByEmails = getUidsByEmails as jest.MockedFunction<typeof getUidsByEmails>;
-const mockHasRegisterdUser = hasRegisterdUser as jest.MockedFunction<typeof hasRegisterdUser>;
-const mockIsInitialized = isInitialized as jest.MockedFunction<typeof isInitialized>;
-const mockInitializeUser = initializeUser as jest.MockedFunction<typeof initializeUser>;
+const mockIsRegisteredUser = isRegisteredUser as jest.MockedFunction<typeof isRegisteredUser>;
+const mockEnsureReady = ensureEncryptionReady as jest.MockedFunction<typeof ensureEncryptionReady>;
 const mockConfirmAsync = ConfirmAsync as jest.MockedFunction<typeof ConfirmAsync>;
 
 const OWNER = { uid: 'owner', email: 'owner@example.com', verified: 'OK', role: 'OWNER' } as const;
@@ -59,7 +55,8 @@ beforeEach(() => {
     projects: [],
   };
   mockGetUidsByEmails.mockResolvedValue(['owner', 'new-uid']);
-  mockHasRegisterdUser.mockResolvedValue(true);
+  mockIsRegisteredUser.mockResolvedValue(true);
+  mockEnsureReady.mockResolvedValue({ isOK: true, message: '' });
   mockConfirmAsync.mockResolvedValue(true);
 });
 
@@ -73,59 +70,37 @@ const addAndCheck = async () => {
   return checked!;
 };
 
-describe('保存前のメンバー確認で暗号化を初期化する', () => {
-  it('未初期化なら現ユーザーで初期化してから登録確認する', async () => {
-    mockIsInitialized.mockReturnValue(false);
-    mockInitializeUser.mockImplementation(async () => {
-      mockIsInitialized.mockReturnValue(true);
-      return { isOK: true, message: '' };
-    });
+describe('保存前のメンバー確認', () => {
+  it('自分の鍵を確かめてから、相手の登録を確かめる', async () => {
     const checked = await addAndCheck();
-    expect(mockInitializeUser).toHaveBeenCalledWith('owner');
-    expect(mockInitializeUser.mock.invocationCallOrder[0]).toBeLessThan(
-      mockHasRegisterdUser.mock.invocationCallOrder[0]
-    );
+    expect(mockEnsureReady.mock.invocationCallOrder[0]).toBeLessThan(mockIsRegisteredUser.mock.invocationCallOrder[0]);
     expect(checked.isOK).toBe(true);
   });
 
-  it('初期化済みなら初期化し直さない', async () => {
-    mockIsInitialized.mockReturnValue(true);
+  it('自分の鍵が無ければ登録確認に進まず、例外ではなくメッセージで返す', async () => {
+    mockEnsureReady.mockResolvedValue({ isOK: false, message: 'not-localkey' });
     const checked = await addAndCheck();
-    expect(mockInitializeUser).not.toHaveBeenCalled();
-    expect(checked.isOK).toBe(true);
-  });
-
-  it('初期化に失敗したら登録確認に進まず、例外ではなくメッセージで返す', async () => {
-    mockIsInitialized.mockReturnValue(false);
-    mockInitializeUser.mockResolvedValue({ isOK: false, message: 'E3Kit initialization timeout' });
-    const checked = await addAndCheck();
-    expect(mockHasRegisterdUser).not.toHaveBeenCalled();
+    expect(mockIsRegisteredUser).not.toHaveBeenCalled();
     expect(checked).toMatchObject({ isOK: false, message: 'hooks.message.failedInitializeEncrypt' });
   });
 });
 
 describe('画面表示時の保留メンバー再チェック', () => {
-  it('未初期化なら初期化してから確認する', async () => {
-    mockIsInitialized.mockReturnValue(false);
-    mockInitializeUser.mockImplementation(async () => {
-      mockIsInitialized.mockReturnValue(true);
-      return { isOK: true, message: '' };
-    });
+  it('自分の鍵の状態に関係なく、相手の登録を確かめて保留を解く', async () => {
+    mockEnsureReady.mockResolvedValue({ isOK: false, message: 'not-localkey' });
     mockGetUidsByEmails.mockResolvedValue(['pending-uid']);
     const { result } = renderHook(() => useProjectEdit(projectWithPending, false));
     await act(flush);
-    expect(mockInitializeUser).toHaveBeenCalledWith('owner');
+    expect(mockEnsureReady).not.toHaveBeenCalled();
     const pending = result.current.targetProject.members.find((m) => m.email === PENDING.email);
     expect(pending).toMatchObject({ uid: 'pending-uid', verified: 'HOLD' });
   });
 
-  it('初期化に失敗したら保留表示のまま（登録確認しない）', async () => {
-    mockIsInitialized.mockReturnValue(false);
-    mockInitializeUser.mockResolvedValue({ isOK: false, message: 'x' });
+  it('相手が未登録なら保留表示のまま', async () => {
+    mockIsRegisteredUser.mockResolvedValue(false);
     mockGetUidsByEmails.mockResolvedValue(['pending-uid']);
     const { result } = renderHook(() => useProjectEdit(projectWithPending, false));
     await act(flush);
-    expect(mockHasRegisterdUser).not.toHaveBeenCalled();
     const pending = result.current.targetProject.members.find((m) => m.email === PENDING.email);
     expect(pending).toMatchObject({ uid: null, verified: 'NO_ACCOUNT' });
   });

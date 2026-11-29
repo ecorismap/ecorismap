@@ -21,7 +21,7 @@ import { RootState } from '../store';
 import { ulid } from 'ulid';
 import { isLoggedIn } from '../utils/Account';
 import { t } from '../i18n/config';
-import * as e3kit from '../lib/virgilsecurity/e3kit';
+import { ensureEncryptionReady } from '../lib/crypto/readiness';
 
 /** 鍵の状態に応じて誘導する暗号化キーのフォームと、そこで表示するメッセージ */
 export type KeyGuidanceType = {
@@ -156,8 +156,8 @@ export const useProjects = (): UseProjectsReturnType => {
     try {
       // e3kitの初期化チェック
       // const e3kitInitStart = performance.now();
-      if (!e3kit.isInitialized()) {
-        const { isOK: initE3kitOK, message: initE3kitMessage } = await e3kit.initializeUser(user.uid);
+      {
+        const { isOK: initE3kitOK, message: initE3kitMessage } = await ensureEncryptionReady();
         if (!initE3kitOK) {
           if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION && initE3kitMessage === 'not-localkey') {
             // 端末に鍵がない復帰セッション（機種変更でアプリデータだけ引き継がれた場合等）:
@@ -181,10 +181,6 @@ export const useProjects = (): UseProjectsReturnType => {
           }
           throw new Error(initE3kitMessage || t('hooks.message.failedInitializeEncrypt'));
         }
-        // const e3kitInitEnd = performance.now();
-        // console.log(`[PERF] e3kit.initializeUser: ${(e3kitInitEnd - e3kitInitStart).toFixed(0)}ms`);
-      } else {
-        // console.log(`[PERF] e3kit already initialized`);
       }
 
       // 取得の前に一覧を空にしない。圏外などで取得に失敗すると空のまま残り（永続化される）、開いている
@@ -278,8 +274,8 @@ export const useProjects = (): UseProjectsReturnType => {
       if (!isLoggedIn(user)) {
         return { isOK: false, message: t('hooks.message.pleaseLogin'), migratedCount: 0, failedNames: [] };
       }
-      if (!e3kit.isInitialized()) {
-        const { isOK: initOK, message: initMessage } = await e3kit.initializeUser(user.uid);
+      {
+        const { isOK: initOK, message: initMessage } = await ensureEncryptionReady();
         if (!initOK) {
           return {
             isOK: false,
@@ -328,9 +324,9 @@ export const useProjects = (): UseProjectsReturnType => {
       const shared = { converted: 0, alreadyDek: 0, undecryptable: 0 };
       const empty = { convertedCount: 0, shared, failedNames: [] as string[] };
       if (!isLoggedIn(user)) return { isOK: false, message: t('hooks.message.pleaseLogin'), ...empty };
-      // 旧方式のデータの復号にVirgilのグループ鍵を使う
-      if (!e3kit.isInitialized()) {
-        const { isOK: initOK, message: initMessage } = await e3kit.initializeUser(user.uid);
+      // 旧方式のデータの復号に要るVirgilの初期化は、復号の入口（e3kit.ensureGroupCrypto）で行われる
+      {
+        const { isOK: initOK, message: initMessage } = await ensureEncryptionReady();
         if (!initOK) {
           return { isOK: false, message: initMessage || t('hooks.message.failedInitializeEncrypt'), ...empty };
         }
