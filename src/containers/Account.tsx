@@ -263,11 +263,10 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
         return;
       }
       setAccountMessage('');
-      // 何が起きたか分かるように結果を通知し、プロジェクト系画面から来た場合は一覧へ戻して開き直しを促す
+      // ログインの流れでは何も出さない（利用者には「PINを入れてログインした」だけで、復元と言われても伝わらない）。
+      // プロジェクト系画面から来た場合だけ、一覧へ戻して開き直しを促す
       if (route.params?.previous === 'Projects') {
         await AlertAsync(t('Account.alert.restoreEncryptKeySuccessOpenProject'));
-      } else {
-        await AlertAsync(t('Account.alert.restoreEncryptKeySuccess'));
       }
       navigateToPrevious();
     },

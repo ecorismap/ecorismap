@@ -22,6 +22,7 @@ const mockDispatch = jest.fn();
 const mockClearProject = jest.fn();
 const mockLogoutAccount = jest.fn(async () => undefined);
 const mockLogin = jest.fn();
+const mockRestoreEncryptKey = jest.fn();
 const mockAlertAsync = jest.fn(async (_message: string) => undefined);
 const mockConfirmAsync = jest.fn(async (_message: string) => true);
 const mockBackupBeforeReplace = jest.fn(async (_state: unknown, _trigger: string) => true);
@@ -87,7 +88,7 @@ jest.mock('../../hooks/useAccount', () => ({
     registEncryptPassword: jest.fn(),
     backupEncryptPassword: jest.fn(),
     migrateEncryptKey: jest.fn(),
-    restoreEncryptKey: jest.fn(),
+    restoreEncryptKey: mockRestoreEncryptKey,
     resetEncryptKey: jest.fn(),
     deleteAllProjects: jest.fn(),
   }),
@@ -95,8 +96,8 @@ jest.mock('../../hooks/useAccount', () => ({
 
 const navigation = { navigate: jest.fn(), setParams: jest.fn() };
 
-const renderAccount = async () => {
-  const props = { navigation, route: { params: {} } } as unknown as Props_Account;
+const renderAccount = async (params: Record<string, unknown> = {}) => {
+  const props = { navigation, route: { params } } as unknown as Props_Account;
   render(<AccountContainer {...props} />);
   await waitFor(() => expect(mockAccountCtx.ctx).toBeDefined());
 };
@@ -231,5 +232,29 @@ describe('A-L1: プロジェクトを開いたままのアカウント削除', (
     });
     expect(mockConfirmAsync).toHaveBeenCalledWith('AccountSettings.confirm.deleteUserAccount');
     expect(navigation.navigate).toHaveBeenCalledWith('Account', expect.objectContaining({ accountFormState: 'deleteUserAccount' }));
+  });
+});
+
+describe('暗号化キーの入力が通ったあとの案内', () => {
+  beforeEach(() => {
+    mockRestoreEncryptKey.mockResolvedValue({ isOK: true });
+  });
+
+  it('ログインの流れでは何も出さずに元の画面へ戻る', async () => {
+    await renderAccount();
+    await act(async () => {
+      await mockAccountCtx.ctx?.pressRestoreEncryptKey('123456');
+    });
+    expect(mockAlertAsync).not.toHaveBeenCalled();
+    expect(navigation.navigate).toHaveBeenCalledWith('Home');
+  });
+
+  it('プロジェクト一覧から来た場合は、開き直すよう案内してから一覧へ戻る', async () => {
+    await renderAccount({ previous: 'Projects' });
+    await act(async () => {
+      await mockAccountCtx.ctx?.pressRestoreEncryptKey('123456');
+    });
+    expect(mockAlertAsync).toHaveBeenCalledWith('Account.alert.restoreEncryptKeySuccessOpenProject');
+    expect(navigation.navigate).toHaveBeenCalledWith('Projects');
   });
 });
