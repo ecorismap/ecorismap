@@ -5,6 +5,7 @@ import { t } from '../../i18n/config';
 import { NtripMountpoint } from '../../lib/gnss/sourceTable';
 import { NtripSettingsType } from '../../types';
 import { Pressable } from '../atoms/Pressable';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 
 interface Props {
   visible: boolean;
@@ -195,14 +196,15 @@ export const GpsSettingsModalNtrip = React.memo((props: Props) => {
               </>
             )}
           </ScrollView>
-          <View style={styles.buttons}>
-            <Pressable testID="gpssettings-ntrip-ok" style={styles.button} onPress={() => pressOK(current(), pass)}>
-              <Text>{`${t('common.ok')}`}</Text>
-            </Pressable>
-            <Pressable testID="gpssettings-ntrip-cancel" style={styles.button} onPress={pressCancel}>
-              <Text>{`${t('common.cancel')}`}</Text>
-            </Pressable>
-          </View>
+          <DialogButtonRow style={styles.buttons}>
+            <DialogButton
+              testID="gpssettings-ntrip-cancel"
+              label={t('common.cancel')}
+              variant="cancel"
+              onPress={pressCancel}
+            />
+            <DialogButton testID="gpssettings-ntrip-ok" label={t('common.ok')} onPress={() => pressOK(current(), pass)} />
+          </DialogButtonRow>
         </View>
       </View>
     </Modal>
@@ -210,17 +212,7 @@ export const GpsSettingsModalNtrip = React.memo((props: Props) => {
 });
 
 const styles = StyleSheet.create({
-  button: {
-    alignItems: 'center',
-    backgroundColor: COLOR.GRAY1,
-    borderRadius: 5,
-    height: 44,
-    justifyContent: 'center',
-    width: 100,
-  },
   buttons: {
-    flexDirection: 'row',
-    justifyContent: 'space-evenly',
     marginTop: 12,
   },
   centeredView: {

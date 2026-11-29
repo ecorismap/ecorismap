@@ -5,6 +5,7 @@ import { COLOR } from '../../constants/AppConstants';
 import { useWindow } from '../../hooks/useWindow';
 import { t } from '../../i18n/config';
 import { CheckBox } from '../molecules/CheckBox';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { ProximityAlertSettingsType, LayerType } from '../../types';
 
 // 選択可能な距離オプション
@@ -143,22 +144,6 @@ export const SettingsModalProximityAlert = React.memo((props: Props) => {
       color: COLOR.BLUE,
       fontWeight: 'bold',
     },
-    modalButtonContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-evenly',
-      marginTop: 20,
-      width: '100%',
-    },
-    modalOKCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 100,
-    },
     noLayerText: {
       fontSize: 14,
       color: COLOR.GRAY4,
@@ -232,18 +217,15 @@ export const SettingsModalProximityAlert = React.memo((props: Props) => {
             </ScrollView>
 
             {/* ボタン */}
-            <View style={styles.modalButtonContainer}>
-              <Pressable testID="settings-proximity-ok" style={styles.modalOKCancelButton} onPress={handleOK}>
-                <Text>OK</Text>
-              </Pressable>
-              <Pressable
+            <DialogButtonRow>
+              <DialogButton
                 testID="settings-proximity-cancel"
-                style={[styles.modalOKCancelButton, { backgroundColor: COLOR.GRAY1 }]}
+                label={t('common.cancel')}
+                variant="cancel"
                 onPress={pressCancel}
-              >
-                <Text>Cancel</Text>
-              </Pressable>
-            </View>
+              />
+              <DialogButton testID="settings-proximity-ok" label="OK" variant="primary" onPress={handleOK} />
+            </DialogButtonRow>
           </View>
         </View>
       </View>

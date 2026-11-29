@@ -5,6 +5,7 @@ import { COLOR } from '../../constants/AppConstants';
 import { useWindow } from '../../hooks/useWindow';
 import { t } from '../../i18n/config';
 import { TextInput } from '../atoms';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { FILTER_BLANK, FILTER_NOT_BLANK, narrowFilterCandidates } from '../../utils/Data';
 
 interface Props {
@@ -93,12 +94,6 @@ export const DataModalFilter = React.memo((props: Props) => {
       paddingHorizontal: 12,
       width: windowWidth * modalWidthScale,
     },
-    modalButtonContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-evenly',
-      marginTop: 10,
-      width: windowWidth * modalWidthScale,
-    },
     modalCenteredView: {
       alignItems: 'center',
       flex: 1,
@@ -123,16 +118,6 @@ export const DataModalFilter = React.memo((props: Props) => {
       },
       shadowOpacity: 0.25,
       shadowRadius: 3.84,
-    },
-    modalOKCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 80,
     },
     modalTitle: {
       fontSize: 20,
@@ -209,14 +194,10 @@ export const DataModalFilter = React.memo((props: Props) => {
               />
             )}
 
-            <View style={styles.modalButtonContainer}>
-              <Pressable testID="data-filter-ok" style={styles.modalOKCancelButton} onPress={() => pressOK(value, fieldName)}>
-                <Text>OK</Text>
-              </Pressable>
-              <Pressable testID="data-filter-cancel" style={styles.modalOKCancelButton} onPress={pressCancel}>
-                <Text>Cancel</Text>
-              </Pressable>
-            </View>
+            <DialogButtonRow>
+              <DialogButton testID="data-filter-cancel" label={t('common.cancel')} variant="cancel" onPress={pressCancel} />
+              <DialogButton testID="data-filter-ok" label="OK" onPress={() => pressOK(value, fieldName)} />
+            </DialogButtonRow>
           </View>
         </View>
       </View>

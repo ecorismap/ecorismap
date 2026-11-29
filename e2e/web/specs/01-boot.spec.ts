@@ -30,7 +30,7 @@ test.describe('1. 起動・共通', () => {
 
   test('BOOT-1b 利用規約をCancelすると、確認が出たままになる', async ({ page }) => {
     await openApp(page, { acceptTerms: false });
-    await dialogButton(page, 'Cancel').click();
+    await page.getByTestId('home-terms-cancel').click();
     await page.waitForTimeout(1000);
     await expect(text(page, TERMS_TEXT)).toBeVisible();
     await acceptTerms(page);

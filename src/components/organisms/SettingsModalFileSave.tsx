@@ -1,11 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { View, Modal, Text, StyleSheet, TextInput } from 'react-native';
-import { Pressable } from '../atoms/Pressable';
 import { COLOR } from '../../constants/AppConstants';
 import { useWindow } from '../../hooks/useWindow';
 import { t } from '../../i18n/config';
 
 import { CheckBox } from '../molecules/CheckBox';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 
 interface Props {
   visible: boolean;
@@ -37,12 +37,6 @@ export const SettingsModalFileSave = React.memo((props: Props) => {
       height: 40,
       paddingHorizontal: 12,
     },
-    modalButtonContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-evenly',
-      marginTop: 10,
-      width: windowWidth * modalWidthScale,
-    },
     modalCenteredView: {
       alignItems: 'center',
       flex: 1,
@@ -72,16 +66,6 @@ export const SettingsModalFileSave = React.memo((props: Props) => {
       },
       shadowOpacity: 0.25,
       shadowRadius: 3.84,
-    },
-    modalOKCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 80,
     },
     modalTextInput: {
       backgroundColor: COLOR.GRAY1,
@@ -134,14 +118,10 @@ export const SettingsModalFileSave = React.memo((props: Props) => {
                 onCheck={(checked) => setIncludePhoto(checked)}
               />
             </View>
-            <View style={styles.modalButtonContainer}>
-              <Pressable testID="settings-filesave-ok" style={styles.modalOKCancelButton} onPress={() => pressOK(value, includePhoto)}>
-                <Text>OK</Text>
-              </Pressable>
-              <Pressable testID="settings-filesave-cancel" style={[styles.modalOKCancelButton, { backgroundColor: COLOR.GRAY1 }]} onPress={pressCancel}>
-                <Text>Cancel</Text>
-              </Pressable>
-            </View>
+            <DialogButtonRow style={{ marginTop: 10 }}>
+              <DialogButton testID="settings-filesave-cancel" label={t('common.cancel')} variant="cancel" onPress={pressCancel} />
+              <DialogButton testID="settings-filesave-ok" label="OK" variant="primary" onPress={() => pressOK(value, includePhoto)} />
+            </DialogButtonRow>
           </View>
         </View>
       </View>

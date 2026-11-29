@@ -5,6 +5,7 @@ import { Pressable } from '../atoms/Pressable';
 import ColorPicker, { Panel1, HueSlider, OpacitySlider, Swatches, colorKit } from 'reanimated-color-picker';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ConfirmAsync } from '../molecules/AlertAsync';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { t } from '../../i18n/config';
 import { ToolPaletteItemType } from '../../types';
 import { hsv2rgbaString } from '../../utils/Color';
@@ -270,31 +271,34 @@ export const HomeModalCategoryPicker = React.memo((props: Props) => {
               </Pressable>
             )
           )}
-          <View style={styles.footerRow}>
-            <Pressable testID="home-categorypicker-cancel" style={styles.secondaryButton} onPress={close}>
-              <Text style={styles.secondaryButtonText}>Cancel</Text>
-            </Pressable>
+          <DialogButtonRow style={styles.footerRow}>
+            <DialogButton
+              testID="home-categorypicker-cancel"
+              label={t('common.cancel')}
+              variant="cancel"
+              style={styles.footerButton}
+              onPress={close}
+            />
             {isEditing && editingValue !== undefined && (
-              <Pressable
+              <DialogButton
                 testID="home-categorypicker-delete"
-                style={styles.deleteButton}
+                label={t('common.delete')}
+                variant="destructive"
+                style={styles.footerButton}
                 onPress={pressDelete}
-                disablePressedAnimation
-              >
-                <Text style={styles.deleteButtonText}>{t('common.delete')}</Text>
-              </Pressable>
+              />
             )}
             {isEditing && (
-              <Pressable
+              <DialogButton
                 testID="home-categorypicker-ok"
-                style={[styles.primaryButton, !canApply && styles.primaryButtonDisabled]}
+                label="OK"
+                variant="primary"
+                disabled={!canApply}
+                style={styles.footerButton}
                 onPress={pressApply}
-                disablePressedAnimation
-              >
-                <Text style={styles.primaryButtonText}>OK</Text>
-              </Pressable>
+              />
             )}
-          </View>
+          </DialogButtonRow>
         </Pressable>
       </Pressable>
       </View>
@@ -351,11 +355,12 @@ const styles = StyleSheet.create({
     marginTop: 4,
     paddingHorizontal: 4,
   },
+  //狭いカードに3つ並んでも「キャンセル」が折り返さないよう、左右の余白を詰める
+  footerButton: {
+    paddingHorizontal: 4,
+  },
   footerRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginTop: 8,
+    marginTop: 12,
   },
   list: {
     flexDirection: 'row',
@@ -455,34 +460,6 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
     marginTop: 4,
   },
-  primaryButton: {
-    alignItems: 'center',
-    backgroundColor: COLOR.BLUE,
-    borderRadius: 10,
-    justifyContent: 'center',
-    marginLeft: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-  },
-  primaryButtonDisabled: {
-    backgroundColor: COLOR.GRAY1,
-  },
-  primaryButtonText: {
-    color: COLOR.WHITE,
-    fontSize: 14,
-  },
-  deleteButton: {
-    alignItems: 'center',
-    borderRadius: 10,
-    justifyContent: 'center',
-    marginLeft: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  deleteButtonText: {
-    color: COLOR.DARKRED,
-    fontSize: 14,
-  },
   editButton: {
     paddingHorizontal: 4,
     paddingVertical: 2,
@@ -510,17 +487,6 @@ const styles = StyleSheet.create({
   segmentLabelActive: {
     color: COLOR.WHITE,
     fontWeight: 'bold',
-  },
-  secondaryButton: {
-    alignItems: 'center',
-    borderRadius: 10,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  secondaryButtonText: {
-    color: COLOR.GRAY4,
-    fontSize: 14,
   },
   swatch: {
     borderColor: COLOR.GRAY2,

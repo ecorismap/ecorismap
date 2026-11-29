@@ -6,7 +6,7 @@ import { t } from '../../i18n/config';
 import { PaperOrientationType, PaperSizeType, ScaleType } from '../../types';
 import Picker from '../atoms/Picker';
 import { CheckBox } from '../molecules/CheckBox';
-import { Pressable } from '../atoms/Pressable';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 
 interface Props {
   visible: boolean;
@@ -66,12 +66,6 @@ export const HomeModalPDFSettings = React.memo((props: Props) => {
       paddingHorizontal: 12,
       width: Platform.OS === 'web' ? 300 : windowWidth * modalWidthScale,
     },
-    modalButtonContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-evenly',
-      marginTop: 10,
-      width: Platform.OS === 'web' ? 300 : windowWidth * modalWidthScale,
-    },
     modalCenteredView: {
       alignItems: 'center',
       flex: 1,
@@ -101,16 +95,6 @@ export const HomeModalPDFSettings = React.memo((props: Props) => {
       position: 'absolute',
       right: -20,
       top: -10,
-    },
-    modalOKCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 80,
     },
     modalTextInput: {
       backgroundColor: COLOR.GRAY1,
@@ -213,11 +197,9 @@ export const HomeModalPDFSettings = React.memo((props: Props) => {
               </View>
             </View>
 
-            <View style={styles.modalButtonContainer}>
-              <Pressable testID="home-pdfsettings-ok" style={styles.modalOKCancelButton} onPress={() => pressOK()}>
-                <Text>OK</Text>
-              </Pressable>
-            </View>
+            <DialogButtonRow>
+              <DialogButton testID="home-pdfsettings-ok" label="OK" variant="primary" onPress={() => pressOK()} />
+            </DialogButtonRow>
           </View>
         </View>
       </View>

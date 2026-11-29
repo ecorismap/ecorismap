@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Modal, Text, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Pressable } from '../atoms/Pressable';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { COLOR } from '../../constants/AppConstants';
 import { useWindow } from '../../hooks/useWindow';
 import { t } from '../../i18n/config';
@@ -26,16 +27,8 @@ export const SettingsModalLanguageSelect = React.memo((props: Props) => {
   const modalWidthScale = 0.7;
 
   const styles = StyleSheet.create({
-    modalCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
+    modalButtonRow: {
       marginTop: 10,
-      padding: 10,
-      width: 80,
     },
     modalCenteredView: {
       alignItems: 'center',
@@ -108,9 +101,14 @@ export const SettingsModalLanguageSelect = React.memo((props: Props) => {
               </Pressable>
             ))}
 
-            <Pressable testID="settings-language-cancel" style={styles.modalCancelButton} onPress={pressCancel}>
-              <Text>Cancel</Text>
-            </Pressable>
+            <DialogButtonRow style={styles.modalButtonRow}>
+              <DialogButton
+                testID="settings-language-cancel"
+                label={t('common.cancel')}
+                variant="cancel"
+                onPress={pressCancel}
+              />
+            </DialogButtonRow>
           </View>
         </View>
       </View>

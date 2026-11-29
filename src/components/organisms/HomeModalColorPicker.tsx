@@ -4,6 +4,7 @@ import { Pressable } from '../atoms/Pressable';
 import { COLOR } from '../../constants/AppConstants';
 import ColorPicker, { Panel1, HueSlider, Swatches, OpacitySlider, colorKit } from 'reanimated-color-picker';
 import { t } from '../../i18n/config';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 
 const customSwatches = [
   '#000000b3',
@@ -113,22 +114,20 @@ export const HomeModalColorPicker = React.memo((props: Props) => {
               />
             </ColorPicker>
 
-            <View style={[styles.modalButtonContainer, { width: 230 }]}>
-              <Pressable
-                testID="home-colorpicker-ok"
-                style={styles.modalOKCancelButton}
-                onPress={() => pressSelectColorOK(hue, sat, val, alpha)}
-              >
-                <Text>OK</Text>
-              </Pressable>
-              <Pressable
+            <DialogButtonRow style={styles.buttonRow}>
+              <DialogButton
                 testID="home-colorpicker-cancel"
-                style={[styles.modalOKCancelButton, { backgroundColor: COLOR.GRAY1 }]}
+                label={t('common.cancel')}
+                variant="cancel"
                 onPress={() => pressSelectColorCancel()}
-              >
-                <Text>Cancel</Text>
-              </Pressable>
-            </View>
+              />
+              <DialogButton
+                testID="home-colorpicker-ok"
+                label="OK"
+                variant="primary"
+                onPress={() => pressSelectColorOK(hue, sat, val, alpha)}
+              />
+            </DialogButtonRow>
           </View>
         </Pressable>
       </Pressable>
@@ -137,10 +136,9 @@ export const HomeModalColorPicker = React.memo((props: Props) => {
 });
 
 const styles = StyleSheet.create({
-  modalButtonContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-evenly',
+  buttonRow: {
     marginTop: 10,
+    width: 230,
   },
   modalCenteredView: {
     alignItems: 'center',
@@ -165,16 +163,6 @@ const styles = StyleSheet.create({
     },
     shadowOpacity: 0.25,
     shadowRadius: 3.84,
-  },
-  modalOKCancelButton: {
-    alignItems: 'center',
-    backgroundColor: COLOR.GRAY1,
-    borderRadius: 5,
-    elevation: 2,
-    height: 48,
-    justifyContent: 'center',
-    padding: 10,
-    width: 80,
   },
   modalTitle: {
     fontSize: 20,

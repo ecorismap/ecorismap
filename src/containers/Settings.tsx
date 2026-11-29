@@ -2,7 +2,6 @@ import React, { useCallback, useMemo, useState } from 'react';
 import Settings from '../components/pages/Settings';
 import { useBottomSheetNavigation } from '../contexts/BottomSheetNavigationContext';
 import { AlertAsync, ConfirmAsync, waitForModalTransition } from '../components/molecules/AlertAsync';
-import { DEFAULT_MAP_LIST_URL } from '../constants/AppConstants';
 import { Linking, Platform } from 'react-native';
 import { t } from '../i18n/config';
 import { useMaps } from '../hooks/useMaps';
@@ -17,7 +16,6 @@ import { useEcorisMapFile } from '../hooks/useEcorismapFile';
 import { getExt } from '../utils/General';
 import { clearPickerInbox, exportGeoFile } from '../utils/File';
 import { usePermission } from '../hooks/usePermission';
-import { SettingsModalMapListURL } from '../components/organisms/SettingsModalMapListURL';
 import { SettingsModalProximityAlert } from '../components/organisms/SettingsModalProximityAlert';
 import { SettingsModalStorageSelect, StorageSelectChoice } from '../components/organisms/SettingsModalStorageSelect';
 import { SettingsModalLanguageSelect } from '../components/organisms/SettingsModalLanguageSelect';
@@ -49,12 +47,11 @@ export default function SettingsContainers() {
     distanceThreshold: 10,
   });
   const { clearEcorisMap, generateEcorisMapData, openEcorisMapFile, createExportSettings } = useEcorisMapFile();
-  const { mapListURL, saveMapListURL, clearTileCache } = useMaps();
+  const { clearTileCache } = useMaps();
   const store = useStore<RootState>();
   const { backupList, refreshBackupList, canRestoreBackup, restoreBackup, deleteBackup, clearAllBackups } =
     useProjectBackup();
 
-  const [isMapListURLOpen, setIsMapListURLOpen] = useState(false);
   const [isProximityAlertSettingsOpen, setIsProximityAlertSettingsOpen] = useState(false);
   const [isLanguageSettingsOpen, setIsLanguageSettingsOpen] = useState(false);
   const [isBackupSelectOpen, setIsBackupSelectOpen] = useState(false);
@@ -315,27 +312,6 @@ export default function SettingsContainers() {
     }
   }, [clearTileCache]);
 
-  const pressMapListURLOK = useCallback(
-    (url: string) => {
-      saveMapListURL(url);
-      setIsMapListURLOpen(false);
-    },
-    [saveMapListURL]
-  );
-
-  const pressMapListURLCancel = useCallback(() => {
-    setIsMapListURLOpen(false);
-  }, []);
-
-  const pressMapListURLReset = useCallback(() => {
-    saveMapListURL(DEFAULT_MAP_LIST_URL);
-    setIsMapListURLOpen(false);
-  }, [saveMapListURL]);
-
-  const pressMapListURLOpen = useCallback(() => {
-    setIsMapListURLOpen(true);
-  }, []);
-
   const pressGPSSettingsOpen = useCallback(() => {
     navigate('GpsSettings', { previous: 'Settings' });
   }, [navigate]);
@@ -400,7 +376,6 @@ export default function SettingsContainers() {
     <SettingsContext.Provider
       value={{
         isLoading,
-        pressMapListURLOpen,
         pressFileOpen,
         pressFileSave,
         pressClearData,
@@ -417,13 +392,6 @@ export default function SettingsContainers() {
       }}
     >
       <Settings />
-      <SettingsModalMapListURL
-        visible={isMapListURLOpen}
-        mapListURL={mapListURL}
-        pressOK={pressMapListURLOK}
-        pressCancel={pressMapListURLCancel}
-        pressReset={pressMapListURLReset}
-      />
       <SettingsModalProximityAlert
         visible={isProximityAlertSettingsOpen}
         proximityAlert={proximityAlert}

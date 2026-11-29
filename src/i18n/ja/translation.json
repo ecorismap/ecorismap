@@ -109,7 +109,6 @@
     "admin": "管理者",
     "email": "メール",
     "role": "ロール",
-    "mapListURL": "地図の設定リストURL",
     "name": "名称",
     "sourceName": "出典表記",
     "minZoom": "最小ズーム",
@@ -498,10 +497,6 @@
   "Settings": {
     "navigation": {
       "title": "設定"
-    },
-    "maplisturl": {
-      "text": "地図設定リストURL",
-      "info": "地図の設定リストのURLを指定します。地図の設定リスト画面では、ここで指定したURLのデータを読み込みます。"
     },
     "file_save": {
       "text": "データの保存"

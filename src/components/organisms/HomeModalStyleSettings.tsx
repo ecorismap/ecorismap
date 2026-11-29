@@ -6,6 +6,7 @@ import { t } from '../../i18n/config';
 import { ArrowStyleType, PenWidthType } from '../../types';
 import Button from '../atoms/Button';
 import { Pressable } from '../atoms/Pressable';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 
 const customSwatches = [
   '#000000b3',
@@ -190,14 +191,10 @@ export const HomeModalStyleSettings = React.memo((props: Props) => {
               </View>
             )}
           </View>
-          <View style={styles.footerRow}>
-            <Pressable testID="home-stylesettings-cancel" style={styles.secondaryButton} onPress={close}>
-              <Text style={styles.secondaryButtonText}>Cancel</Text>
-            </Pressable>
-            <Pressable testID="home-stylesettings-ok" style={styles.primaryButton} onPress={handleOK}>
-              <Text style={styles.primaryButtonText}>OK</Text>
-            </Pressable>
-          </View>
+          <DialogButtonRow style={styles.footerRow}>
+            <DialogButton testID="home-stylesettings-cancel" label={t('common.cancel')} variant="cancel" onPress={close} />
+            <DialogButton testID="home-stylesettings-ok" label="OK" variant="primary" onPress={handleOK} />
+          </DialogButtonRow>
         </Pressable>
       </Pressable>
     </Modal>
@@ -233,8 +230,6 @@ const styles = StyleSheet.create({
     height: CONTENT_HEIGHT,
   },
   footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-evenly',
     marginTop: 12,
   },
   opacitySlider: {
@@ -268,29 +263,6 @@ const styles = StyleSheet.create({
     flexWrap: 'nowrap',
     marginBottom: 20,
     marginTop: 15,
-  },
-  primaryButton: {
-    alignItems: 'center',
-    backgroundColor: COLOR.BLUE,
-    borderRadius: 10,
-    height: 44,
-    justifyContent: 'center',
-    width: 110,
-  },
-  primaryButtonText: {
-    color: COLOR.WHITE,
-    fontWeight: 'bold',
-  },
-  secondaryButton: {
-    alignItems: 'center',
-    backgroundColor: COLOR.GRAY1,
-    borderRadius: 10,
-    height: 44,
-    justifyContent: 'center',
-    width: 110,
-  },
-  secondaryButtonText: {
-    color: COLOR.BLACK,
   },
   segment: {
     alignItems: 'center',

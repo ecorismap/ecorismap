@@ -4,7 +4,7 @@ import { COLOR } from '../../constants/AppConstants';
 import { useWindow } from '../../hooks/useWindow';
 import { t } from '../../i18n/config';
 import { useModalYieldingToDialog } from '../molecules/StyledDialog';
-import { Pressable } from '../atoms/Pressable';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { CheckBox } from '../molecules/CheckBox';
 
 interface Props {
@@ -51,12 +51,6 @@ export const HomeModalViewshedSettings = React.memo((props: Props) => {
       paddingHorizontal: 12,
       width: 100,
     },
-    modalButtonContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-evenly',
-      marginTop: 20,
-      width: Platform.OS === 'web' ? 300 : windowWidth * modalWidthScale,
-    },
     modalCenteredView: {
       alignItems: 'center',
       flex: 1,
@@ -81,16 +75,6 @@ export const HomeModalViewshedSettings = React.memo((props: Props) => {
       },
       shadowOpacity: 0.25,
       shadowRadius: 3.84,
-    },
-    modalOKCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 80,
     },
     modalTitle: {
       fontSize: 20,
@@ -149,18 +133,15 @@ export const HomeModalViewshedSettings = React.memo((props: Props) => {
               )}
             </View>
 
-            <View style={styles.modalButtonContainer}>
-              <Pressable testID="home-viewshedsettings-ok" style={styles.modalOKCancelButton} onPress={pressOK}>
-                <Text>OK</Text>
-              </Pressable>
-              <Pressable
+            <DialogButtonRow>
+              <DialogButton
                 testID="home-viewshedsettings-cancel"
-                style={[styles.modalOKCancelButton, { backgroundColor: COLOR.GRAY1 }]}
+                label={t('common.cancel')}
+                variant="cancel"
                 onPress={pressCancel}
-              >
-                <Text>Cancel</Text>
-              </Pressable>
-            </View>
+              />
+              <DialogButton testID="home-viewshedsettings-ok" label="OK" onPress={pressOK} />
+            </DialogButtonRow>
           </View>
         </View>
       </View>

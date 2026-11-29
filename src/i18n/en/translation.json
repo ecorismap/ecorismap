@@ -181,7 +181,6 @@
     "admin": "Administrator",
     "email": "Email",
     "role": "Role",
-    "mapListURL": "Map list URL",
     "name": "name",
     "sourceName": "source notation",
     "minZoom": "minimum zoom",
@@ -298,10 +297,6 @@
     }
   },
   "Settings": {
-    "maplisturl": {
-      "text": "Map list URL",
-      "info": "Input the URL of the map settings list."
-    },
     "file_save": {
       "text": "Save data"
     },

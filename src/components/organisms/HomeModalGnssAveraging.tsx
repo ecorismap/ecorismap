@@ -5,6 +5,7 @@ import { useGnssAveraging } from '../../hooks/useGnssAveraging';
 import { t } from '../../i18n/config';
 import { estimateHorizontalAccuracy, fixQualityColor, fixQualityLabel, formatAccuracy } from '../../lib/gnss/toLocation';
 import { Pressable } from '../atoms/Pressable';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 
 const TARGET_COUNTS = [5, 10, 30, 60];
 
@@ -90,31 +91,43 @@ export const HomeModalGnssAveraging = React.memo(() => {
             </Text>
           )}
 
-          <View style={styles.buttons}>
+          <DialogButtonRow>
+            <DialogButton
+              testID="home-averaging-cancel"
+              label={`${t('common.cancel')}`}
+              variant="cancel"
+              onPress={cancel}
+            />
             {phase === 'idle' && (
-              <Pressable testID="home-averaging-start" style={[styles.button, styles.primaryButton]} onPress={start}>
-                <Text style={styles.primaryButtonText}>{`${t('GpsSettings.externalGnss.averaging.start')}`}</Text>
-              </Pressable>
+              <DialogButton
+                testID="home-averaging-start"
+                label={`${t('GpsSettings.externalGnss.averaging.start')}`}
+                onPress={start}
+              />
             )}
             {phase === 'collecting' && (
-              <Pressable testID="home-averaging-stop" style={styles.button} onPress={stop}>
-                <Text>{`${t('GpsSettings.externalGnss.averaging.stop')}`}</Text>
-              </Pressable>
+              <DialogButton
+                testID="home-averaging-stop"
+                label={`${t('GpsSettings.externalGnss.averaging.stop')}`}
+                onPress={stop}
+              />
             )}
             {phase === 'done' && (
               <>
-                <Pressable testID="home-averaging-record" style={[styles.button, styles.primaryButton]} onPress={finish}>
-                  <Text style={styles.primaryButtonText}>{`${t('GpsSettings.externalGnss.averaging.record')}`}</Text>
-                </Pressable>
-                <Pressable testID="home-averaging-restart" style={styles.button} onPress={start}>
-                  <Text>{`${t('GpsSettings.externalGnss.averaging.restart')}`}</Text>
-                </Pressable>
+                <DialogButton
+                  testID="home-averaging-restart"
+                  label={`${t('GpsSettings.externalGnss.averaging.restart')}`}
+                  variant="secondary"
+                  onPress={start}
+                />
+                <DialogButton
+                  testID="home-averaging-record"
+                  label={`${t('GpsSettings.externalGnss.averaging.record')}`}
+                  onPress={finish}
+                />
               </>
             )}
-            <Pressable testID="home-averaging-cancel" style={styles.button} onPress={cancel}>
-              <Text>{`${t('common.cancel')}`}</Text>
-            </Pressable>
-          </View>
+          </DialogButtonRow>
         </View>
       </View>
     </Modal>
@@ -132,20 +145,6 @@ const styles = StyleSheet.create({
     color: COLOR.WHITE,
     fontSize: 12,
     fontWeight: '700',
-  },
-  button: {
-    alignItems: 'center',
-    backgroundColor: COLOR.GRAY1,
-    borderRadius: 5,
-    height: 44,
-    justifyContent: 'center',
-    minWidth: 80,
-    paddingHorizontal: 8,
-  },
-  buttons: {
-    flexDirection: 'row',
-    justifyContent: 'space-evenly',
-    marginTop: 16,
   },
   centeredView: {
     alignItems: 'center',
@@ -176,12 +175,6 @@ const styles = StyleSheet.create({
   note: {
     color: COLOR.GRAY4,
     fontSize: 13,
-  },
-  primaryButton: {
-    backgroundColor: COLOR.BLUE,
-  },
-  primaryButtonText: {
-    color: COLOR.WHITE,
   },
   progressBar: {
     backgroundColor: COLOR.BLUE,

@@ -6,6 +6,7 @@ import { Pressable } from '../atoms/Pressable';
 import { COLOR } from '../../constants/AppConstants';
 import { useWindow } from '../../hooks/useWindow';
 import { useModalYieldingToDialog } from '../molecules/StyledDialog';
+import { DialogButton, DialogButtonRow } from '../molecules/DialogButton';
 import { t } from '../../i18n/config';
 import dayjs from '../../i18n/dayjs';
 import { BackupMetaType, BackupTriggerType } from '../../utils/projectBackup';
@@ -44,35 +45,6 @@ export const SettingsModalBackupSelect = React.memo((props: Props) => {
   const modalWidthScale = 0.7;
 
   const styles = StyleSheet.create({
-    modalButtonContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-evenly',
-      marginTop: 10,
-      width: windowWidth * modalWidthScale,
-    },
-    modalCancelButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.GRAY1,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 100,
-    },
-    modalClearAllButton: {
-      alignItems: 'center',
-      backgroundColor: COLOR.DARKRED,
-      borderRadius: 5,
-      elevation: 2,
-      height: 48,
-      justifyContent: 'center',
-      padding: 10,
-      width: 100,
-    },
-    modalClearAllButtonText: {
-      color: COLOR.WHITE,
-    },
     modalDeleteButton: {
       alignItems: 'center',
       justifyContent: 'center',
@@ -169,16 +141,17 @@ export const SettingsModalBackupSelect = React.memo((props: Props) => {
                 </Pressable>
               ))}
             </ScrollView>
-            <View style={styles.modalButtonContainer}>
+            <DialogButtonRow>
+              <DialogButton testID="settings-backup-cancel" label={t('common.cancel')} variant="cancel" onPress={pressCancel} />
               {backupList.length > 0 && (
-                <Pressable testID="settings-backup-delete-all" style={styles.modalClearAllButton} onPress={pressClearAll}>
-                  <Text style={styles.modalClearAllButtonText}>{`${t('Settings.backup.deleteAll')}`}</Text>
-                </Pressable>
+                <DialogButton
+                  testID="settings-backup-delete-all"
+                  label={`${t('Settings.backup.deleteAll')}`}
+                  variant="destructive"
+                  onPress={pressClearAll}
+                />
               )}
-              <Pressable testID="settings-backup-cancel" style={styles.modalCancelButton} onPress={pressCancel}>
-                <Text>Cancel</Text>
-              </Pressable>
-            </View>
+            </DialogButtonRow>
           </View>
         </View>
       </View>
