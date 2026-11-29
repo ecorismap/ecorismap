@@ -24,6 +24,7 @@
 # 環境変数:
 #   DEVICE              対象のシミュレーター（UDID）
 #   E2E_EMU_METRO_PORT  エミュレータ接続用のMetroのポート（既定 8083）
+#   MAESTRO_KEEP_LOGS   ~/.maestro/tests に残すMaestroの実行記録の数（既定 50。古いものは流す前に消す）
 set -euo pipefail
 
 PLATFORM="${1:-}"
@@ -79,6 +80,8 @@ else
 fi
 
 export MAESTRO_CLI_NO_ANALYTICS=1
+# Maestro が ~/.maestro/tests に残す実行記録が溜まり続けないよう、古いものを消す
+"$SUPPORT/prune-maestro-logs.sh"
 # ログ・スクリーンショットはリポジトリの外へ出す（リポジトリ内に書くとMetroが変更として拾う）
 OUT="${SMOKE_OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"

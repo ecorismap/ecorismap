@@ -25,6 +25,8 @@ fi
 
 # 利用統計の送信はしない
 export MAESTRO_CLI_NO_ANALYTICS=1
+# Maestro が ~/.maestro/tests に残す実行記録が溜まり続けないよう、古いものを消す
+"$(dirname "$FLOWS")/support/prune-maestro-logs.sh"
 # スクリーンショットはリポジトリの外へ出す（リポジトリ内に書くとMetroが変更として拾う）
 OUT="${SMOKE_OUT:-$(mktemp -d)}"
 cd "$OUT"
