@@ -6,6 +6,7 @@ import { t } from '../../i18n/config';
 import { TextButton } from '../molecules/TextButton';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { AccountSettingsClaudeConnector } from '../organisms/AccountSettingsClaudeConnector';
 
 export default function AccountSettings() {
   const {
@@ -16,7 +17,12 @@ export default function AccountSettings() {
     pressDeleteUserAccount,
     pressDeleteAllProjects,
     claudeConnectorAllowed,
-    pressToggleClaudeConnector,
+    claudeConnectorVisible,
+    pressOpenClaudeConnector,
+    pressCloseClaudeConnector,
+    pressOpenClaudeDownload,
+    pressDownloadClaudeExtension,
+    pressRevokeClaudeConnector,
     pressGotoHome,
   } = useContext(AccountSettingsContext);
 
@@ -36,6 +42,28 @@ export default function AccountSettings() {
       paddingTop: insets.top,
     },
   });
+
+  if (claudeConnectorVisible) {
+    return (
+      <>
+        <View style={styles.header}>
+          <TouchableOpacity testID="claude-connector-back" style={{ padding: 5 }} onPress={pressCloseClaudeConnector}>
+            <MaterialCommunityIcons name="chevron-left" size={28} color={COLOR.BLACK} />
+          </TouchableOpacity>
+          <Text style={{ fontSize: 16 }}>{t('AccountSettings.claude_connector.setup.title')}</Text>
+          <View style={{ width: 40 }} />
+        </View>
+        <View style={styles.container}>
+          <AccountSettingsClaudeConnector
+            allowed={claudeConnectorAllowed}
+            onOpenClaudeDownload={pressOpenClaudeDownload}
+            onDownloadExtension={pressDownloadClaudeExtension}
+            onRevoke={pressRevokeClaudeConnector}
+          />
+        </View>
+      </>
+    );
+  }
 
   return (
     <>
@@ -85,13 +113,9 @@ export default function AccountSettings() {
             <TextButton
               testID="accountsettings-claude-connector"
               name={ACCOUNT_SETTINGS_BTN.CLAUDE_CONNECTOR}
-              text={
-                claudeConnectorAllowed
-                  ? t('AccountSettings.claude_connector.textAllowed')
-                  : t('AccountSettings.claude_connector.textDisallowed')
-              }
+              text={t('AccountSettings.claude_connector.text')}
               info={t('AccountSettings.claude_connector.info')}
-              onPress={pressToggleClaudeConnector}
+              onPress={pressOpenClaudeConnector}
             />
           )}
           <TextButton

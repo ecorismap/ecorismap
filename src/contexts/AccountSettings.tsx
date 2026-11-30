@@ -9,7 +9,13 @@ interface AccountSettingsContextType {
   pressDeleteAllProjects: () => void;
   /** Claudeデスクトップからの接続を許可しているか（Web版のみ） */
   claudeConnectorAllowed: boolean;
-  pressToggleClaudeConnector: () => void;
+  /** 「Claudeデスクトップと接続」の手順画面を出しているか */
+  claudeConnectorVisible: boolean;
+  pressOpenClaudeConnector: () => void;
+  pressCloseClaudeConnector: () => void;
+  pressOpenClaudeDownload: () => void;
+  pressDownloadClaudeExtension: () => void;
+  pressRevokeClaudeConnector: () => void;
   pressGotoHome: () => void;
 }
 export const AccountSettingsContext = createContext({} as AccountSettingsContextType);

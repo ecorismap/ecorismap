@@ -48,3 +48,21 @@ for (const [rel, name] of assets) {
     console.warn(`copy-web-assets: could not copy ${rel}: ${e.message}`);
   }
 }
+
+// Claudeデスクトップの拡張機能（.mcpb）。アカウント設定の「Claudeデスクトップと接続」からダウンロードさせる。
+// connector/ で `npm run build:mcpb` を済ませておくと、その版を public/connector/EcorisMap.mcpb として同梱する
+// （いつも同じURLで最新版を配るため、ファイル名に版は付けない）。無ければ警告だけ出す。
+// 中にコネクタ専用のAPIキーが入るので、public/connector/ は .gitignore 済み。
+try {
+  const connectorVersion = JSON.parse(fs.readFileSync(path.join(root, 'connector', 'package.json'), 'utf8')).version;
+  const mcpb = path.join(root, 'connector', 'dist', `ecorismap-claude-connector-${connectorVersion}.mcpb`);
+  const connectorDir = path.join(root, 'public', 'connector');
+  if (fs.existsSync(mcpb)) {
+    fs.mkdirSync(connectorDir, { recursive: true });
+    fs.copyFileSync(mcpb, path.join(connectorDir, 'EcorisMap.mcpb'));
+  } else {
+    console.warn(`copy-web-assets: Claude拡張機能が未ビルドです（cd connector && npm run build:mcpb）: ${path.relative(root, mcpb)}`);
+  }
+} catch (e) {
+  console.warn(`copy-web-assets: could not copy the Claude extension: ${e.message}`);
+}
