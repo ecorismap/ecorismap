@@ -582,11 +582,31 @@ describe('getAllProjects: 旧グループ方式のプロジェクトが読めな
       mockedDecGroup.mockReturnValue(new Promise(() => undefined));
 
       const pending = getAllProjects(OWNER);
-      await jest.advanceTimersByTimeAsync(15000);
+      await jest.advanceTimersByTimeAsync(90000);
       const res = await pending;
 
       expect(res.isOK).toBe(true);
       expect(res.unreadableGroupIds).toEqual(['g1']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('Virgil が60秒止まってから応答しても、読めたものとして一覧に入れる（2026-11-30 実測の遅さ）', async () => {
+    jest.useFakeTimers();
+    try {
+      serveProjects([groupProjectDoc('g1')]);
+      mockedDecGroup.mockReturnValue(
+        new Promise((resolve) => setTimeout(() => resolve({ name: 'Slow', members: [] }), 61000))
+      );
+
+      const pending = getAllProjects(OWNER);
+      await jest.advanceTimersByTimeAsync(61000);
+      const res = await pending;
+
+      expect(res.isOK).toBe(true);
+      expect(res.unreadableGroupIds ?? []).toEqual([]);
+      expect(res.projects?.map((p) => p.id)).toEqual(['g1']);
     } finally {
       jest.useRealTimers();
     }
