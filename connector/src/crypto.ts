@@ -98,3 +98,10 @@ export const decryptWithDEK = async <T = unknown>(encdata: string[], dekPrivateK
   const parts = encdata.map((chunk) => vc.decrypt(Buffer.from(chunk, 'base64'), privateKey).toString('utf8'));
   return JSON.parse(parts.join('')) as T;
 };
+
+/** 秘密鍵から公開鍵（base64）を求める。受け取った鍵が公開鍵台帳の現行鍵と対かを確かめるのに使う。 */
+export const extractPublicKeyB64 = async (privateKeyB64: string): Promise<string> => {
+  const vc = await getCrypto();
+  const privateKey = vc.importPrivateKey(Buffer.from(privateKeyB64, 'base64'));
+  return vc.exportPublicKey(vc.extractPublicKey(privateKey)).toString('base64');
+};

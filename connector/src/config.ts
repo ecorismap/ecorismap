@@ -1,44 +1,100 @@
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * 試作の設定。エミュレータ専用で、本番にはつながない。
- * projectId は demo- で始まるものだけ受け付ける（demo- のIDは実在のプロジェクトに届かない）。
+ * コネクタの接続先。
+ * - production（既定）: 本番の EcorisMap。接続はWeb版からの受け渡し（設計書3章）、App Check は関数で発行（4章）
+ * - emulator: 手元のFirebaseエミュレータ。テストと検証データ用。projectId は demo- で始まるものだけ
  */
-
-export const PROJECT_ID = process.env.ECORISMAP_CONNECTOR_PROJECT_ID ?? 'demo-ecorismap-connector';
-export const EMULATOR_HOST = '127.0.0.1';
-export const AUTH_EMULATOR_PORT = 9099;
-export const FIRESTORE_EMULATOR_PORT = 8080;
-
-export const assertEmulatorOnly = (): void => {
-  if (!PROJECT_ID.startsWith('demo-')) {
-    throw new Error(
-      `この試作はエミュレータ専用です。projectId は demo- で始まる必要があります（指定: ${PROJECT_ID}）`
-    );
-  }
-};
+export type Mode = 'production' | 'emulator';
 
 const connectorRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const DEFAULT_CREDENTIALS_PATH = resolve(connectorRoot, '.local', 'credentials.json');
+export const LOCAL_DIR = resolve(connectorRoot, '.local');
+
+const readMode = (): Mode => {
+  const value = process.env.ECORISMAP_CONNECTOR_MODE ?? 'production';
+  if (value !== 'production' && value !== 'emulator') {
+    throw new Error(`ECORISMAP_CONNECTOR_MODE は production か emulator です（指定: ${value}）`);
+  }
+  return value;
+};
 
 /**
- * ログイン情報と識別秘密鍵。試作では seed が書くローカルファイルから読む。
- * 本番では、ログイン済みのWeb版から受け取ってOSのキーチェーンに置く（設計書3章）。
+ * コネクタ専用のAPIキー。アプリのキーはWebページからの要求しか通さないので使えない。
+ * 秘密ではない（配布物に入る）が、リポジトリが公開なのでソースには書かず、環境変数かローカルのファイルから読む。
  */
-export type Credentials = { email: string; password: string; privateKey: string };
-
-export const loadCredentials = (): Credentials => {
-  const path = process.env.ECORISMAP_CONNECTOR_CREDENTIALS ?? DEFAULT_CREDENTIALS_PATH;
-  let parsed: Partial<Credentials>;
+const readApiKey = (mode: Mode): string => {
+  if (mode === 'emulator') return 'emulator-only';
+  const fromEnv = process.env.ECORISMAP_CONNECTOR_API_KEY?.trim();
+  if (fromEnv) return fromEnv;
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<Credentials>;
+    const fromFile = readFileSync(resolve(LOCAL_DIR, 'connector-api-key.txt'), 'utf8').trim();
+    if (fromFile) return fromFile;
   } catch {
-    throw new Error(`ログイン情報のファイルを読めません: ${path}（先に npm run seed を実行）`);
+    // 下で案内する
   }
-  if (typeof parsed.email !== 'string' || typeof parsed.password !== 'string' || typeof parsed.privateKey !== 'string') {
-    throw new Error(`ログイン情報のファイルの形式が違います: ${path}`);
+  throw new Error('コネクタ専用のAPIキーがありません（ECORISMAP_CONNECTOR_API_KEY か connector/.local/connector-api-key.txt）');
+};
+
+export type Config = {
+  mode: Mode;
+  projectId: string;
+  apiKey: string;
+  /** 接続ページを開くWeb版のURL。受け渡しの要求は、このURLのオリジンからだけ受け付ける */
+  webUrl: string;
+  webOrigin: string;
+  /** IDトークンの更新（securetoken） */
+  tokenEndpoint: string;
+  /** コネクタ用 App Check トークンを発行する関数。エミュレータでは使わない（App Check を検査しないため） */
+  appCheckEndpoint?: string;
+  emulator?: { host: string; authPort: number; firestorePort: number };
+  /** ログイン情報と鍵の保存先。production は macOS ならキーチェーン、それ以外はホーム下のファイル */
+  credentialFile: string;
+  useKeychain: boolean;
+};
+
+const PRODUCTION_PROJECT_ID = 'ecorismap';
+const REGION = 'asia-northeast1';
+
+export const loadConfig = (): Config => {
+  const mode = readMode();
+  const apiKey = readApiKey(mode);
+  if (mode === 'emulator') {
+    const projectId = process.env.ECORISMAP_CONNECTOR_PROJECT_ID ?? 'demo-ecorismap-connector';
+    if (!projectId.startsWith('demo-')) {
+      throw new Error(`エミュレータでは projectId は demo- で始まる必要があります（指定: ${projectId}）`);
+    }
+    const host = '127.0.0.1';
+    const webUrl = process.env.ECORISMAP_CONNECTOR_WEB_URL ?? 'http://localhost:8082/';
+    return {
+      mode,
+      projectId,
+      apiKey,
+      webUrl,
+      webOrigin: new URL(webUrl).origin,
+      tokenEndpoint: `http://${host}:9099/securetoken.googleapis.com/v1/token?key=${apiKey}`,
+      emulator: { host, authPort: 9099, firestorePort: 8080 },
+      credentialFile: resolve(LOCAL_DIR, `credentials-${projectId}.json`),
+      useKeychain: false,
+    };
   }
-  return { email: parsed.email, password: parsed.password, privateKey: parsed.privateKey };
+  const webUrl = process.env.ECORISMAP_CONNECTOR_WEB_URL ?? 'https://ecorismap.web.app/app/';
+  const webOrigin = new URL(webUrl).origin;
+  // 開発中に手元のWeb版（http://localhost）で受け渡すことはあるが、それ以外の http は受け付けない
+  if (!webUrl.startsWith('https://') && new URL(webUrl).hostname !== 'localhost') {
+    throw new Error(`Web版のURLは https で指定してください（指定: ${webUrl}）`);
+  }
+  return {
+    mode,
+    projectId: PRODUCTION_PROJECT_ID,
+    apiKey,
+    webUrl,
+    webOrigin,
+    tokenEndpoint: `https://securetoken.googleapis.com/v1/token?key=${apiKey}`,
+    appCheckEndpoint: `https://${REGION}-${PRODUCTION_PROJECT_ID}.cloudfunctions.net/getConnectorAppCheckToken`,
+    credentialFile: resolve(homedir(), '.ecorismap-connector', `credentials-${PRODUCTION_PROJECT_ID}.json`),
+    useKeychain: process.platform === 'darwin' && process.env.ECORISMAP_CONNECTOR_NO_KEYCHAIN !== '1',
+  };
 };

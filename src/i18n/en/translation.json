@@ -506,6 +506,15 @@
       "info": "Erase all data in your own project.",
       "text": "Delete all projects"
     },
+    "claude_connector": {
+      "textDisallowed": "Connections from Claude desktop: not allowed",
+      "textAllowed": "Connections from Claude desktop: allowed",
+      "info": "When allowed, this browser can pass your encryption key and sign-in to the Claude desktop extension (you are asked to confirm each time). Turning this off does not disconnect a computer that is already connected. Ask Claude on that computer to \"disconnect from EcorisMap\".",
+      "confirmAllow": "Allow connections from Claude desktop?\n\nWhen allowed, this browser asks you to confirm when a connection is started from Claude. If you press \"Connect\", Claude on that computer can read the projects you can see in the app (it cannot write). Whatever Claude reads is processed by Anthropic's services.",
+      "allow": "Allow",
+      "allowed": "Connections from Claude desktop are now allowed.",
+      "disallowed": "Connections from Claude desktop are no longer allowed. A computer that is already connected stays connected. Ask Claude on that computer to \"disconnect from EcorisMap\"."
+    },
     "confirm": {
       "deleteUserAccount": "Do you really want to delete your account?",
       "deleteAllProjects": "Do you want to delete all projects?"
@@ -1488,5 +1497,15 @@
     "notFound": "Track data not found",
     "limitedAccess": "Access is limited to selected photos",
     "selectMorePhotos": "Select more photos"
+  },
+  "Connector": {
+    "confirm": "Connect to Claude desktop\n\nYour sign-in and encryption key for {{email}} will be passed to the Claude extension on this computer.\n\n- Claude will be able to read the projects you can see in the app (it cannot write)\n- Whatever Claude reads is processed by Anthropic's services\n- No plaintext is sent to the EcorisMap servers\n\nPress \"Connect\" only if you started this connection from Claude yourself.",
+    "connect": "Connect",
+    "notAllowed": "Connections from Claude desktop are not allowed for this account. Allow them in Account settings (\"Connections from Claude desktop\"), then connect again from Claude.",
+    "connected": "Connected. Return to Claude to continue.",
+    "cancelled": "The connection was cancelled.",
+    "unreachable": "Could not reach the Claude extension on this computer. Make sure Claude desktop is running, then connect again from Claude.",
+    "rejected": "Could not connect.",
+    "expired": "The connection page has expired (10 minutes). Connect again from Claude."
   }
 }

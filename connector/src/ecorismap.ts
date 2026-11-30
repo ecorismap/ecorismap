@@ -1,7 +1,8 @@
 import { collection, doc, getDoc, getDocs, query, where, type Firestore, type Query } from 'firebase/firestore';
 import { assembleChunkGroups } from './chunks.js';
 import { authDecryptWithKeys, decryptWithDEK, isDEKKeyPair } from './crypto.js';
-import type { Session } from './firebase.js';
+import type { Account } from './account.js';
+import type { Connection } from './firebase.js';
 import { intersectsBBox, matchesWhere, recordToFeature, type BBox, type Feature, type GeometryMode } from './geojson.js';
 import type {
   DataFS,
@@ -43,18 +44,25 @@ const publicKeysOf = async (firestore: Firestore, uid: string): Promise<{ curren
 };
 
 export class EcorisMapReader {
-  // プロジェクトごとのDEK。開けたものだけ持つ（開けなかった結果は残さない＝再共有後に読めるように）
+  // プロジェクトごとのDEK（利用者ごと）。開けたものだけ持つ（開けなかった結果は残さない＝再共有後に読めるように）
   private dekCache = new Map<string, string>();
 
-  constructor(private session: Session) {}
+  constructor(private account: Account) {}
+
+  /** 読み取りのたびに、有効なトークンの Firestore を用意する（期限が近ければ取り直す）。 */
+  private async session(): Promise<{ firestore: Firestore; uid: string; privateKey: string }> {
+    const connection: Connection = await this.account.getConnection();
+    return { firestore: await connection.getFirestore(), uid: connection.uid, privateKey: connection.privateKey };
+  }
 
   /** 自分宛ての keys/{uid} を開け、プロジェクトのDEK公開鍵と対であることを確かめてDEK秘密鍵を返す。 */
   private async unwrapDEK(projectId: string, fs: ProjectFS): Promise<string | UnreadableReason> {
     if (fs.cryptoScheme !== 'dek' || !fs.dekPublicKey) return 'legacy-scheme';
-    const cached = this.dekCache.get(projectId);
+    const { firestore, uid, privateKey } = await this.session();
+    const cacheKey = `${uid}/${projectId}`;
+    const cached = this.dekCache.get(cacheKey);
     if (cached) return cached;
 
-    const { firestore, uid, privateKey } = this.session;
     const keySnap = await getDoc(doc(firestore, 'projects', projectId, 'keys', uid));
     const keyData = keySnap.data() as ProjectKeyFS | undefined;
     if (!keyData) return 'no-key';
@@ -74,19 +82,21 @@ export class EcorisMapReader {
     if (dekPrivateKey === undefined) return 'no-key';
     if (!(await isDEKKeyPair(dekPrivateKey, fs.dekPublicKey))) return 'key-mismatch';
 
-    this.dekCache.set(projectId, dekPrivateKey);
+    this.dekCache.set(cacheKey, dekPrivateKey);
     return dekPrivateKey;
   }
 
   private async openProject(projectId: string): Promise<OpenedProject> {
+    const { firestore, uid } = await this.session();
     let fs: ProjectFS | undefined;
     try {
-      fs = (await getDoc(doc(this.session.firestore, 'projects', projectId))).data() as ProjectFS | undefined;
-    } catch {
+      fs = (await getDoc(doc(firestore, 'projects', projectId))).data() as ProjectFS | undefined;
+    } catch (e) {
       // メンバーでないプロジェクトはRulesで拒否される。存在の有無は区別して返さない
+      if ((e as { code?: string }).code !== 'permission-denied') throw e;
       fs = undefined;
     }
-    if (!fs || !fs.membersUid?.includes(this.session.uid)) {
+    if (!fs || !fs.membersUid?.includes(uid)) {
       throw new ConnectorError('プロジェクトが見つからないか、メンバーではありません');
     }
     const dek = await this.unwrapDEK(projectId, fs);
@@ -94,14 +104,13 @@ export class EcorisMapReader {
     return { fs, dekPrivateKey: dek };
   }
 
-  private roleOf(fs: ProjectFS): 'OWNER' | 'ADMIN' | 'MEMBER' {
-    const { uid } = this.session;
+  private roleOf(fs: ProjectFS, uid: string): 'OWNER' | 'ADMIN' | 'MEMBER' {
     if (fs.ownerUid === uid) return 'OWNER';
     return fs.adminsUid?.includes(uid) ? 'ADMIN' : 'MEMBER';
   }
 
   async listProjects(includeArchived = false) {
-    const { firestore, uid } = this.session;
+    const { firestore, uid } = await this.session();
     const snap = await getDocs(query(collection(firestore, 'projects'), where('membersUid', 'array-contains', uid)));
     const results = await Promise.all(
       snap.docs.map(async (docSnap) => {
@@ -109,7 +118,7 @@ export class EcorisMapReader {
         if (fs.archived === true && !includeArchived) return undefined;
         const base = {
           projectId: docSnap.id,
-          role: this.roleOf(fs),
+          role: this.roleOf(fs, uid),
           memberCount: fs.membersUid?.length ?? 0,
           archived: fs.archived === true,
         };
@@ -129,7 +138,8 @@ export class EcorisMapReader {
   }
 
   private async loadLayers(projectId: string, dekPrivateKey: string): Promise<LayerType[]> {
-    const snap = await getDoc(doc(this.session.firestore, 'projects', projectId, 'settings', 'default'));
+    const { firestore } = await this.session();
+    const snap = await getDoc(doc(firestore, 'projects', projectId, 'settings', 'default'));
     const settings = snap.data() as ProjectSettingsFS | undefined;
     if (!settings) return [];
     try {
@@ -163,11 +173,11 @@ export class EcorisMapReader {
    * 管理者はレイヤ全体、メンバーは「公開・共通」と「自分の分」。テンプレートは対象外。
    */
   private async fetchLayerDocs(projectId: string, layerId: string, fs: ProjectFS): Promise<DataFS[]> {
-    const { firestore, uid } = this.session;
+    const { firestore, uid } = await this.session();
     const dataCol = collection(firestore, 'projects', projectId, 'data');
     const byLayer = where('layerId', '==', layerId);
     const queries: Query[] =
-      this.roleOf(fs) === 'MEMBER'
+      this.roleOf(fs, uid) === 'MEMBER'
         ? [
             query(dataCol, byLayer, where('permission', '==', 'PUBLIC')),
             query(dataCol, byLayer, where('permission', '==', 'COMMON')),

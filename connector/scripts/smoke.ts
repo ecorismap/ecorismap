@@ -5,7 +5,26 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-const transport = new StdioClientTransport({ command: 'npx', args: ['tsx', 'src/index.ts'], stderr: 'inherit' });
+import { readFileSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+process.env.ECORISMAP_CONNECTOR_MODE = 'emulator';
+const { loadConfig, LOCAL_DIR } = await import('../src/config.js');
+const config = loadConfig();
+rmSync(config.credentialFile, { force: true }); // 未接続から始める
+const handoffData = JSON.parse(readFileSync(resolve(LOCAL_DIR, 'emulator-handoff.json'), 'utf8')) as Record<'member' | 'staleKey', object>;
+
+const transport = new StdioClientTransport({
+  command: 'npx',
+  args: ['tsx', 'src/index.ts'],
+  stderr: 'inherit',
+  env: {
+    ...(process.env as Record<string, string>),
+    ECORISMAP_CONNECTOR_MODE: 'emulator',
+    ECORISMAP_CONNECTOR_OPEN_BROWSER: '0', // ブラウザの代わりにこのスクリプトが接続ページの役をする
+    ECORISMAP_CONNECTOR_CONNECT_WAIT_MS: '0',
+  },
+});
 const client = new Client({ name: 'smoke', version: '0.0.1' });
 await client.connect(transport);
 
@@ -19,11 +38,59 @@ type ToolResult = { isError?: boolean; content: { type: string; text: string }[]
 const call = async (name: string, args: object) => {
   const result = (await client.callTool({ name, arguments: args as Record<string, unknown> })) as ToolResult;
   const text = result.content[0]?.text ?? '';
-  return { isError: result.isError === true, text, json: result.isError ? undefined : JSON.parse(text) };
+  return { isError: result.isError === true, text, json: result.isError || !text.startsWith('[') && !text.startsWith('{') ? undefined : JSON.parse(text) };
 };
 
 const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-check('ツールは読み取りの3本だけ', tools.join() === 'get_layer_records,get_project_layers,list_projects', tools);
+check(
+  'ツールは接続2本＋読み取り3本',
+  tools.join() === 'connect_ecorismap,disconnect_ecorismap,get_layer_records,get_project_layers,list_projects',
+  tools
+);
+
+console.log('接続（Web版からの受け渡し）');
+const before = await call('list_projects', {});
+check('未接続では読まずに接続を案内する', before.isError && /connect_ecorismap/.test(before.text), before.text);
+
+/** connect_ecorismap を呼び、返ってきた接続ページのURLから受け口の場所を取り出す。 */
+const startHandoff = async () => {
+  const result = await call('connect_ecorismap', {});
+  const url = new URL(/https?:\/\/\S+/.exec(result.text)?.[0] ?? 'http://invalid/');
+  return { text: result.text, port: url.searchParams.get('port'), state: url.searchParams.get('state') ?? '', url };
+};
+const post = (port: string | null, body: object, origin = config.webOrigin) =>
+  fetch(`http://127.0.0.1:${port}/handoff`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify(body),
+  });
+
+const first = await startHandoff();
+check('接続ページのURLはWeb版のもので、ポートと確認コードが付く', first.url.origin === config.webOrigin && first.url.searchParams.get('connector') === '1' && /^\d+$/.test(first.port ?? '') && first.state.length >= 40, first.text);
+const preflight = await fetch(`http://127.0.0.1:${first.port}/handoff`, {
+  method: 'OPTIONS',
+  headers: { Origin: config.webOrigin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Private-Network': 'true' },
+});
+check(
+  '事前確認（CORS・ローカルネットワークの許可）に答える',
+  preflight.status === 204 &&
+    preflight.headers.get('access-control-allow-origin') === config.webOrigin &&
+    preflight.headers.get('access-control-allow-private-network') === 'true'
+);
+check('他のサイトからの送信は拒否', (await post(first.port, { ...handoffData.member, state: first.state }, 'https://evil.example')).status === 403);
+check('確認コードが違えば拒否（受け口は開いたまま）', (await post(first.port, { ...handoffData.member, state: 'x'.repeat(43) })).status === 403);
+check('中身が足りなければ拒否', (await post(first.port, { state: first.state })).status === 400);
+const stale = await post(first.port, { ...handoffData.staleKey, state: first.state });
+check('台帳の現行鍵と違う鍵は受け取らない', stale.status === 422 && /一致しません/.test(((await stale.json()) as { message?: string }).message ?? ''));
+check('受け口は1回で閉じる', await post(first.port, { ...handoffData.member, state: first.state }).then(() => false, () => true));
+check('受け取れなかったので未接続のまま', (await call('list_projects', {})).isError);
+
+const second = await startHandoff();
+const accepted = await post(second.port, { ...handoffData.member, state: second.state });
+check('正しい受け渡しで接続できる', accepted.status === 200, accepted.status);
+check('接続後は「接続済み」', /接続済み/.test((await call('connect_ecorismap', {})).text));
+const saved = JSON.parse(readFileSync(config.credentialFile, 'utf8')) as { uid?: string; refreshToken?: string };
+check('接続情報はPC内のファイルに保存される（エミュレータ）', saved.uid === 'member-uid' && typeof saved.refreshToken === 'string');
 
 console.log('list_projects');
 const projects = (await call('list_projects', {})).json as { projectId: string; readable: boolean; name?: string; reason?: string; role: string }[];
@@ -77,6 +144,11 @@ check('limit の上限を超える指定は拒否', (await call('get_layer_recor
 const mixed = await records({ layerId: 'layer-mixed' });
 check('開けない分は件数だけ返し、読める分は返す', mixed.unreadableGroups === 1 && mixed.features.map((f) => f.id).join() === 'x1', mixed);
 check('存在しないレイヤは拒否', (await call('get_layer_records', { projectId: 'p1', layerId: 'nope' })).isError);
+
+console.log('接続の解除');
+check('解除できる', /解除しました/.test((await call('disconnect_ecorismap', {})).text));
+check('解除後はPCの接続情報が消える', (() => { try { readFileSync(config.credentialFile); return false; } catch { return true; } })());
+check('解除後は読めない', (await call('list_projects', {})).isError);
 
 await client.close();
 console.log(failed === 0 ? '\nすべて通りました' : `\n${failed}件 失敗`);

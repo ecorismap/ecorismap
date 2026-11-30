@@ -1,23 +1,79 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import type { Account } from './account.js';
 import { ConnectorError, EcorisMapReader } from './ecorismap.js';
+import { NotConnectedError } from './firebase.js';
 
 const MAX_LIMIT = 2000;
+// connect_ecorismap で受け渡しを待つ時間。Claude側のツール呼び出しの待ち時間（既定60秒）に収める
+const CONNECT_WAIT_MS = Number(process.env.ECORISMAP_CONNECTOR_CONNECT_WAIT_MS ?? 40_000);
 
-/** ツールの結果をJSONの文字列で返す。想定内の失敗は isError で伝え、想定外は詳細を出さない。 */
-const run = async (fn: () => Promise<unknown>) => {
-  try {
-    return { content: [{ type: 'text' as const, text: JSON.stringify(await fn()) }] };
-  } catch (e) {
-    const message = e instanceof ConnectorError ? e.message : '読み取りに失敗しました';
-    if (!(e instanceof ConnectorError)) console.error('[ecorismap-connector]', e);
-    return { content: [{ type: 'text' as const, text: message }], isError: true };
-  }
-};
+type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
+const text = (value: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: value }], ...(isError ? { isError } : {}) });
 
-export const createServer = (reader: EcorisMapReader): McpServer => {
-  const server = new McpServer({ name: 'ecorismap', version: '0.0.1' });
+export const createServer = (account: Account): McpServer => {
+  const reader = new EcorisMapReader(account);
+  const server = new McpServer({ name: 'ecorismap', version: '0.1.0' });
   const readOnly = { readOnlyHint: true, openWorldHint: false };
+
+  /** ツールの結果をJSONの文字列で返す。想定内の失敗は isError で伝え、想定外は詳細を出さない。 */
+  const run = async (fn: () => Promise<unknown>): Promise<ToolResult> => {
+    try {
+      return text(JSON.stringify(await fn()));
+    } catch (e) {
+      if (e instanceof NotConnectedError) {
+        if (e.revoked) await account.forget();
+        return text(`${e.message}（connect_ecorismap で接続できます）`, true);
+      }
+      if (e instanceof ConnectorError) return text(e.message, true);
+      console.error('[ecorismap-connector]', e);
+      return text('読み取りに失敗しました', true);
+    }
+  };
+
+  server.registerTool(
+    'connect_ecorismap',
+    {
+      title: 'EcorisMapと接続',
+      description:
+        'EcorisMapと接続する。ブラウザでEcorisMapのWeb版の接続ページが開くので、利用者がそこでログインし、' +
+        '「接続する」を押すと接続が済む。PINやパスワードは会話で尋ねないこと（入力はすべてブラウザで行う）。' +
+        '他のツールが「接続していません」と返したときに呼ぶ。接続済みなら何もしない。',
+      inputSchema: {},
+      annotations: { readOnlyHint: false, openWorldHint: true },
+    },
+    async () => {
+      try {
+        const status = await account.status();
+        if (status.connected) return text(`接続済みです（${status.email}）`);
+        const { result, url } = await account.connect(CONNECT_WAIT_MS);
+        if (result?.ok) return text(`接続しました（${result.credentials.email}）。続けて読み取りができます`);
+        if (result && !result.ok) return text(`接続できませんでした: ${result.message}`, true);
+        return text(
+          'ブラウザでEcorisMapの接続ページを開きました。ログインして「接続する」を押してもらい、' +
+            '済んだら、もう一度依頼してもらってください（接続ページは10分間有効）。' +
+            `ブラウザが開かない場合は、このURLを開いてもらう: ${url}`
+        );
+      } catch (e) {
+        console.error('[ecorismap-connector]', e);
+        return text('接続を始められませんでした', true);
+      }
+    }
+  );
+
+  server.registerTool(
+    'disconnect_ecorismap',
+    {
+      title: 'EcorisMapとの接続を解除',
+      description: 'このPCに保存したEcorisMapのログイン情報と暗号化キーを消す。利用者が接続の解除を求めたときだけ呼ぶ。',
+      inputSchema: {},
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    },
+    async () => {
+      await account.disconnect();
+      return text('接続を解除しました。このPCに保存していたログイン情報と暗号化キーを消しました');
+    }
+  );
 
   server.registerTool(
     'list_projects',
