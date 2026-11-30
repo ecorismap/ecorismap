@@ -11,6 +11,7 @@ import { Loading } from '../molecules/Loading';
 import { t } from '../../i18n/config';
 import { ProjectEditContext } from '../../contexts/ProjectEdit';
 import { ProjectType } from '../../types';
+import { memberRowPermission } from '../../utils/projectMemberPermission';
 
 type MemberType = ProjectType['members'][number];
 
@@ -81,10 +82,18 @@ export default function ProjectEditScreen() {
 
   const renderMemberItem = useCallback(
     ({ item, index }: { item: MemberType; index: number }) => {
-      const canEditExisting = (isOwner && !isProjectOpen) || isNew;
-      // 保存前に追加した行はまだ誰にも権限を渡していないので、追加欄を使える管理者にも直す・消す手段を与える。
-      // 残すと打ち間違えたアドレスが保留のまま保存され、後でそのアドレスが登録されたときに鍵が配られうる（A-L17）
-      const canEditAdded = isOwnerAdmin && isAddedMember(index);
+      // 誰が何をしてよいかは memberRowPermission にまとめてある（管理者による削除の条件もそこ）
+      const { canEdit, canRemove } = memberRowPermission({
+        isOwner,
+        isOwnerAdmin,
+        isNew,
+        isProjectOpen,
+        isDek: project.cryptoScheme === 'dek',
+        userUid,
+        memberRole: item.role,
+        memberUid: item.uid,
+        isAdded: isAddedMember(index),
+      });
       return (
         <ProjectEditMembers
           key={index}
@@ -94,15 +103,15 @@ export default function ProjectEditScreen() {
           verified={item.verified}
           keyStale={!!item.uid && staleKeyUids.includes(item.uid)}
           role={item.role}
-          editable={(canEditExisting && index !== 0) || canEditAdded}
-          visibleMinus={item.role !== 'OWNER' && ((!isProjectOpen && (isOwner || isNew)) || canEditAdded)}
+          editable={canEdit && item.role !== 'OWNER'}
+          visibleMinus={canRemove}
           visibleReshareKey={showReshareKey}
           enableReshareKey={
             item.verified === 'OK' && !!item.uid && item.uid !== userUid && (isOwnerAdmin || item.role === 'OWNER')
           }
           onCheckAdmin={(checked) => changeAdmin(checked, index)}
           onChangeText={(value) => changeMemberText(value, index)}
-          pressDeleteMember={canEditExisting || canEditAdded ? () => pressDeleteMember(index) : () => null}
+          pressDeleteMember={canRemove ? () => pressDeleteMember(index) : () => null}
           pressReshareMemberKey={() => pressReshareMemberKey(index)}
         />
       );
@@ -115,6 +124,7 @@ export default function ProjectEditScreen() {
       isOwner,
       isOwnerAdmin,
       isProjectOpen,
+      project.cryptoScheme,
       pressDeleteMember,
       pressReshareMemberKey,
       showReshareKey,
