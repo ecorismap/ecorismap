@@ -366,6 +366,12 @@ describe('keys: 正当なクライアントフロー（回帰防止）', () => {
     await firebase.assertSucceeds(deleteDoc(doc(ctx(uid1, 'test1').firestore(), keyPath(uid6))));
   });
 
+  it('[L-KEY-06b] 管理者もメンバー削除時にその鍵を削除できる（管理者による削除の後始末）', async () => {
+    await seedProject();
+    await seedKey(uid6);
+    await firebase.assertSucceeds(deleteDoc(doc(ctx(uid2, 'test2').firestore(), keyPath(uid6))));
+  });
+
   it('[L-KEY-07] 管理者は鍵未作成メンバーの keys/{uid} を get できる（getMemberKeyFreshness の不存在判定）', async () => {
     await seedProject();
     await firebase.assertSucceeds(getDoc(doc(ctx(uid2, 'test2').firestore(), keyPath(uid6))));

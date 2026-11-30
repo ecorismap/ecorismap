@@ -437,6 +437,42 @@ describe('projects: クライアントが依存する正当な操作', () => {
     );
   });
 
+  it('[L-PRJ-04b] update: dek 方式の管理者が一般メンバーを外せる（画面の「管理者による削除」の前提）', async () => {
+    await seedDekProject();
+    await firebase.assertSucceeds(
+      updateDoc(projectRef(verified(uid2)), {
+        adminsUid: baseMembers.adminsUid,
+        membersUid: baseMembers.membersUid.filter((u) => u !== uid3),
+        encdata: ['reenc'],
+        encryptedAt: Timestamp.now(),
+      })
+    );
+  });
+
+  it('[L-PRJ-04c] update: dek 方式の管理者がほかの管理者を外せる（オーナーは残す）', async () => {
+    await seedDekProject();
+    await firebase.assertSucceeds(
+      updateDoc(projectRef(verified(uid2)), {
+        adminsUid: baseMembers.adminsUid.filter((u) => u !== uid6),
+        membersUid: baseMembers.membersUid.filter((u) => u !== uid6),
+        encdata: ['reenc'],
+        encryptedAt: Timestamp.now(),
+      })
+    );
+  });
+
+  it('[L-PRJ-04d] update: group 方式のままでは、管理者はメンバーを外せない', async () => {
+    await seedGroupProject();
+    await firebase.assertFails(
+      updateDoc(projectRef(verified(uid2)), {
+        adminsUid: baseMembers.adminsUid,
+        membersUid: baseMembers.membersUid.filter((u) => u !== uid3),
+        encdata: ['reenc'],
+        encryptedAt: Timestamp.now(),
+      })
+    );
+  });
+
   it('[L-PRJ-05] update: updateProject の構成で group 方式のオーナーが更新できる', async () => {
     await seedGroupProject();
     await firebase.assertSucceeds(
