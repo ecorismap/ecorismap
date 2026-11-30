@@ -276,11 +276,16 @@ export const useProjects = (): UseProjectsReturnType => {
     [dispatch, projects]
   );
 
-  // 一括DEK移行(Phase ii)の対象: 自分がオーナーで、まだグループ暗号のプロジェクト。
-  // Rules上は管理者でも移行可能だが、責任範囲を明確にするため一括移行はオーナーに限定する。
+  // 一括DEK移行(Phase ii)の対象: 自分がオーナーか管理者で、まだグループ暗号のプロジェクト。
+  // 当初はオーナーに限定していたが、オーナーが動かないと旧方式のまま残り、脱Virgilで全員が開けなくなる。
+  // Rules は管理者による移行を元々許可している（更新後が dek であること・オーナーを外さないこと）ので、
+  // 管理者にも出す（2026-11-30）。
   const dekMigratableProjects = useMemo(() => {
     if (!FUNC_ENCRYPTION || !ENABLE_DEK_MIGRATION || !isLoggedIn(user)) return [];
-    return projects.filter((p) => p.cryptoScheme !== 'dek' && p.ownerUid === user.uid);
+    const uid = user.uid;
+    return projects.filter(
+      (p) => p.cryptoScheme !== 'dek' && (p.ownerUid === uid || (p.adminsUid ?? []).includes(uid))
+    );
   }, [projects, user]);
 
   const migrateProjectsToDEK = useCallback(

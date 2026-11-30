@@ -605,7 +605,7 @@
     "confirm": {
       "archive": "Archive this project? Archived projects are hidden from the normal list.",
       "restore": "Restore this project?",
-      "migrateDek": "Migrate {{num}} projects you own to the new encryption scheme (admins can add members). Older app versions will no longer be able to open these projects. Continue?",
+      "migrateDek": "Migrate {{num}} projects you own or administer to the new encryption scheme (admins can add members). Older app versions will no longer be able to open these projects. Continue?",
       "convertOldData": "This checks your projects on the new encryption scheme (including archived ones) and converts any of your data still stored with the previous scheme (shared data too, for projects you own or administer). It may take several minutes. Continue?"
     },
     "alert": {
