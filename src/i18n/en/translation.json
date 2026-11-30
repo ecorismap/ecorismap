@@ -1504,6 +1504,7 @@
     "notAllowed": "Connections from Claude desktop are not allowed for this account. Allow them in Account settings (\"Connections from Claude desktop\"), then connect again from Claude.",
     "connected": "Connected. Return to Claude to continue.",
     "cancelled": "The connection was cancelled.",
+    "noOpener": "Open this page with \"Open EcorisMap and connect\" on the connection page that Claude opened. Please connect again from Claude.",
     "unreachable": "Could not reach the Claude extension on this computer. Make sure Claude desktop is running, then connect again from Claude.",
     "rejected": "Could not connect.",
     "expired": "The connection page has expired (10 minutes). Connect again from Claude."

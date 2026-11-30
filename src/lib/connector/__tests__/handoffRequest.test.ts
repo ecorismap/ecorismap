@@ -1,5 +1,6 @@
 import {
-  connectorHandoffUrl,
+  connectorLauncherOrigin,
+  HandoffWindow,
   parseConnectorHandoffRequest,
   sendConnectorHandoff,
   stripConnectorHandoffParams,
@@ -33,7 +34,7 @@ describe('parseConnectorHandoffRequest', () => {
   test('送り先を変える項目があっても無視し、送り先は必ず 127.0.0.1', () => {
     const request = parseConnectorHandoffRequest(`?connector=1&port=53123&state=${STATE}&host=evil.example&url=https://evil.example`);
     expect(request).toBeDefined();
-    expect(connectorHandoffUrl(request!)).toBe('http://127.0.0.1:53123/handoff');
+    expect(connectorLauncherOrigin(request!)).toBe('http://127.0.0.1:53123');
   });
 });
 
@@ -46,30 +47,50 @@ describe('stripConnectorHandoffParams', () => {
 
 describe('sendConnectorHandoff', () => {
   const request = { port: 53123, state: STATE };
+  const LAUNCHER = 'http://127.0.0.1:53123';
 
-  test('受け口へJSONで送り、成功を返す', async () => {
-    const fetchImpl = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
-    expect(await sendConnectorHandoff(request, payload, fetchImpl as unknown as typeof fetch)).toEqual({ ok: true });
-    const [url, init] = fetchImpl.mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:53123/handoff');
-    expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body)).toEqual(payload);
+  /** 開いた元（起点ページ）を模したウインドウ。onPost で返事を決める。 */
+  const makeWindow = (onPost?: (deliver: (event: Partial<MessageEvent>) => void, opener: object) => void) => {
+    const listeners = new Set<(event: MessageEvent) => void>();
+    const deliver = (event: Partial<MessageEvent>) => listeners.forEach((l) => l(event as MessageEvent));
+    const opener: { postMessage: jest.Mock<void, [unknown, string]> } = {
+      postMessage: jest.fn((_message: unknown, _origin: string): void => onPost?.(deliver, opener)),
+    };
+    const win: HandoffWindow = {
+      opener,
+      addEventListener: (_type, l) => listeners.add(l),
+      removeEventListener: (_type, l) => listeners.delete(l),
+    };
+    return { win, opener, listeners };
+  };
+
+  test('開いた元へ 127.0.0.1 宛てに渡し、成功の返事で ok', async () => {
+    const { win, opener, listeners } = makeWindow((deliver, source) =>
+      deliver({ source: source as MessageEventSource, origin: LAUNCHER, data: { type: 'ecorismap-connector-result', ok: true } })
+    );
+    expect(await sendConnectorHandoff(request, payload, win, 1000)).toEqual({ ok: true });
+    expect(opener.postMessage).toHaveBeenCalledWith({ type: 'ecorismap-connector-handoff', payload }, LAUNCHER);
+    expect(listeners.size).toBe(0);
   });
 
-  test('届かなければ unreachable', async () => {
-    const fetchImpl = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
-    expect(await sendConnectorHandoff(request, payload, fetchImpl as unknown as typeof fetch)).toEqual({
-      ok: false,
-      reason: 'unreachable',
-    });
+  test('開いた元が無ければ渡さずに noOpener', async () => {
+    const win: HandoffWindow = { opener: null, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+    expect(await sendConnectorHandoff(request, payload, win, 1000)).toEqual({ ok: false, reason: 'noOpener' });
   });
 
   test('断られたらコネクタの理由をそのまま返す', async () => {
-    const fetchImpl = jest.fn().mockResolvedValue({ ok: false, json: async () => ({ ok: false, message: '一致しません' }) });
-    expect(await sendConnectorHandoff(request, payload, fetchImpl as unknown as typeof fetch)).toEqual({
-      ok: false,
-      reason: 'rejected',
-      message: '一致しません',
+    const { win } = makeWindow((deliver, source) =>
+      deliver({ source: source as MessageEventSource, origin: LAUNCHER, data: { type: 'ecorismap-connector-result', ok: false, message: '一致しません' } })
+    );
+    expect(await sendConnectorHandoff(request, payload, win, 1000)).toEqual({ ok: false, reason: 'rejected', message: '一致しません' });
+  });
+
+  test('別のオリジン・別のウインドウ・別の種類の返事は無視し、返事が無ければ unreachable', async () => {
+    const { win } = makeWindow((deliver, source) => {
+      deliver({ source: source as MessageEventSource, origin: 'https://evil.example', data: { type: 'ecorismap-connector-result', ok: true } });
+      deliver({ source: {} as MessageEventSource, origin: LAUNCHER, data: { type: 'ecorismap-connector-result', ok: true } });
+      deliver({ source: source as MessageEventSource, origin: LAUNCHER, data: { type: 'other', ok: true } });
     });
+    expect(await sendConnectorHandoff(request, payload, win, 50)).toEqual({ ok: false, reason: 'unreachable' });
   });
 });

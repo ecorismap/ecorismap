@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 import { readFileSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { resolve } from 'node:path';
 
 process.env.ECORISMAP_CONNECTOR_MODE = 'emulator';
@@ -52,36 +53,51 @@ console.log('接続（Web版からの受け渡し）');
 const before = await call('list_projects', {});
 check('未接続では読まずに接続を案内する', before.isError && /connect_ecorismap/.test(before.text), before.text);
 
-/** connect_ecorismap を呼び、返ってきた接続ページのURLから受け口の場所を取り出す。 */
-const startHandoff = async () => {
-  const result = await call('connect_ecorismap', {});
-  const url = new URL(/https?:\/\/\S+/.exec(result.text)?.[0] ?? 'http://invalid/');
-  return { text: result.text, port: url.searchParams.get('port'), state: url.searchParams.get('state') ?? '', url };
-};
-const post = (port: string | null, body: object, origin = config.webOrigin) =>
-  fetch(`http://127.0.0.1:${port}/handoff`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: origin },
-    body: JSON.stringify(body),
+/** 受け口へ生のHTTPで送る（Host・Origin を自由に付けるため node:http を使う）。 */
+const raw = (port: string, method: string, path: string, headers: Record<string, string>, body?: string) =>
+  new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; text: string }>((resolvePromise, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port: Number(port), method, path, headers }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => (text += c));
+      res.on('end', () => resolvePromise({ status: res.statusCode ?? 0, headers: res.headers, text }));
+    });
+    req.on('error', reject);
+    req.end(body);
   });
 
+/** connect_ecorismap を呼び、返ってきた起点ページのURLから受け口の場所と、ページに埋め込まれた接続ページのURLを取り出す。 */
+const startHandoff = async () => {
+  const result = await call('connect_ecorismap', {});
+  const launcher = new URL(/http:\/\/127\.0\.0\.1:\d+\/\S*/.exec(result.text)?.[0] ?? 'http://invalid/');
+  const port = launcher.port;
+  const page = await raw(port, 'GET', '/', { Host: `127.0.0.1:${port}` });
+  const connectUrl = new URL(JSON.parse(/const connectUrl = ("[^"]+")/.exec(page.text)?.[1] ?? '"http://invalid/"') as string);
+  return { text: result.text, launcher, port, page, connectUrl, state: connectUrl.searchParams.get('state') ?? '' };
+};
+const post = (port: string, body: object, origin = `http://127.0.0.1:${port}`) =>
+  raw(port, 'POST', '/handoff', { Host: `127.0.0.1:${port}`, Origin: origin, 'Content-Type': 'application/json' }, JSON.stringify(body));
+
 const first = await startHandoff();
-check('接続ページのURLはWeb版のもので、ポートと確認コードが付く', first.url.origin === config.webOrigin && first.url.searchParams.get('connector') === '1' && /^\d+$/.test(first.port ?? '') && first.state.length >= 40, first.text);
-const preflight = await fetch(`http://127.0.0.1:${first.port}/handoff`, {
-  method: 'OPTIONS',
-  headers: { Origin: config.webOrigin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Private-Network': 'true' },
-});
+check('起点ページは 127.0.0.1 で開く', first.launcher.hostname === '127.0.0.1' && /^\d+$/.test(first.port), first.text);
 check(
-  '事前確認（CORS・ローカルネットワークの許可）に答える',
-  preflight.status === 204 &&
-    preflight.headers.get('access-control-allow-origin') === config.webOrigin &&
-    preflight.headers.get('access-control-allow-private-network') === 'true'
+  '起点ページは Web版の接続ページ（ポートと確認コード付き）を開く',
+  first.page.status === 200 &&
+    first.connectUrl.origin === config.webOrigin &&
+    first.connectUrl.searchParams.get('connector') === '1' &&
+    first.connectUrl.searchParams.get('port') === first.port &&
+    first.state.length >= 40,
+  first.connectUrl.toString()
 );
+check('起点ページはスクリプトを nonce で縛る', /script-src 'nonce-/.test(String(first.page.headers['content-security-policy'])));
+check('別名の Host（DNSリバインディング）は拒否', (await raw(first.port, 'GET', '/', { Host: `evil.example:${first.port}` })).status === 403);
+check('Web版のページから直接の送信は拒否（起点ページ経由のみ）', (await post(first.port, { ...handoffData.member, state: first.state }, config.webOrigin)).status === 403);
 check('他のサイトからの送信は拒否', (await post(first.port, { ...handoffData.member, state: first.state }, 'https://evil.example')).status === 403);
 check('確認コードが違えば拒否（受け口は開いたまま）', (await post(first.port, { ...handoffData.member, state: 'x'.repeat(43) })).status === 403);
 check('中身が足りなければ拒否', (await post(first.port, { state: first.state })).status === 400);
 const stale = await post(first.port, { ...handoffData.staleKey, state: first.state });
-check('台帳の現行鍵と違う鍵は受け取らない', stale.status === 422 && /一致しません/.test(((await stale.json()) as { message?: string }).message ?? ''));
+check('台帳の現行鍵と違う鍵は受け取らない', stale.status === 422 && /一致しません/.test((JSON.parse(stale.text) as { message?: string }).message ?? ''));
+await new Promise((r) => setTimeout(r, 300));
 check('受け口は1回で閉じる', await post(first.port, { ...handoffData.member, state: first.state }).then(() => false, () => true));
 check('受け取れなかったので未接続のまま', (await call('list_projects', {})).isError);
 

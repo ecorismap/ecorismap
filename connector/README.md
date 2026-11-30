@@ -19,21 +19,23 @@ EcorisMapの共有プロジェクトを、Claudeデスクトップから読む�
 ```
 
 2. チャットで「EcorisMapのプロジェクト一覧を見せて」などと頼む。未接続なら、Claudeが `connect_ecorismap` を呼び、
-   ブラウザでWeb版の接続ページが開く。ログイン（必要ならPINで暗号化キーを復元）して「接続する」を押す。
+   ブラウザで接続用のページ（`http://127.0.0.1:<port>/`）が開く。「EcorisMap を開いて接続」を押し、開いたWeb版で
+   ログイン（必要ならPINで暗号化キーを復元）して「接続する」を押す。
 3. 接続情報はmacOSのキーチェーン（それ以外のOSはホーム下の `.ecorismap-connector/`、本人だけが読める権限）に保存され、
    次からは頼むだけで読める。解除はチャットで「EcorisMapとの接続を解除して」（`disconnect_ecorismap`）。
 
 コネクタ専用のAPIキーが要る（アプリのキーはWebページからしか使えないため）。`ECORISMAP_CONNECTOR_API_KEY` か
 `connector/.local/connector-api-key.txt`（gitの管理対象外）に置く。
 
-接続ページはまだ本番のWeb版にデプロイしていない。手元のWeb版（`yarn web`）で試すときは
-`ECORISMAP_CONNECTOR_WEB_URL=http://localhost:8081/` を付ける（`scripts/handoff-live.ts` 参照）。
+接続ページはまだ本番のWeb版にデプロイしていない。開発サーバーや手元のWeb版で試すときは
+`ECORISMAP_CONNECTOR_WEB_URL=https://www.ecoris.co.jp/pukiwiki/map/ecorismap/`（または `http://localhost:8081/`）を付ける
+（`scripts/handoff-live.ts` 参照）。
 
 ## ツール
 
 | ツール | 内容 |
 |---|---|
-| `connect_ecorismap` | Web版の接続ページを開いて接続する（PINやパスワードは会話に出さない） |
+| `connect_ecorismap` | 接続用のページを開き、Web版から受け取って接続する（PINやパスワードは会話に出さない） |
 | `disconnect_ecorismap` | このPCに保存した接続情報を消す |
 | `list_projects` | 所属するプロジェクトの名前・概要・役割・メンバー数。読めないものは理由つき |
 | `get_project_layers` | レイヤ名・種別（点/線/面）・属性項目 |
@@ -58,7 +60,7 @@ projectId は `demo-` で始まるものだけ受け付ける。前提: Java 21�
 | `src/index.ts` | 起動（MCPサーバーをstdioで開始） |
 | `src/server.ts` | ツールの定義 |
 | `src/account.ts` | 接続の状態（未接続・接続待ち・接続済み） |
-| `src/handoff.ts` | Web版からの受け渡しの受け口（127.0.0.1・一度きり・10分） |
+| `src/handoff.ts` | Web版からの受け渡しの受け口と起点ページ（127.0.0.1・一度きり・10分・postMessage） |
 | `src/credentials.ts` | 接続情報の保存（キーチェーン／ファイル） |
 | `src/firebase.ts` | IDトークンの更新・App Checkトークンの取得・Firestore |
 | `src/config.ts` | 本番／エミュレータの切り替え |
