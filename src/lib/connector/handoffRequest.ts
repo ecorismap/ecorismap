@@ -1,13 +1,14 @@
 /**
  * Claudeコネクタへの受け渡しの依頼（Web版の接続ページ）。
  *
- * コネクタ（利用者のPCで動くローカルMCPサーバー）は、127.0.0.1 の一度きりの受け口を開き、
- * Web版を `?connector=1&port=…&state=…` 付きで開く。Web版はログインと暗号化キーがそろったら確認を出し、
- * 利用者が「接続する」を押したときだけ、受け口へログイン情報と識別秘密鍵を送る。
+ * コネクタ（利用者のPCで動くローカルMCPサーバー）は、127.0.0.1 の一度きりの受け口と「起点ページ」を開き、
+ * 起点ページからWeb版を `?connector=1&port=…&state=…` 付きの別ウインドウで開く。Web版はログインと暗号化キーが
+ * そろったら確認を出し、利用者が「接続する」を押したときだけ、開いた元（起点ページ）へ postMessage で渡す。
  * 設計: docs/CLAUDE_CONNECTOR_DESIGN.md 3章
  *
- * 送り先は必ず 127.0.0.1 の受け口。URLから受け取るのはポート番号と確認コードだけにして、
- * 送り先を外部のホストへ変えられないようにする。
+ * https のページから http://127.0.0.1 へ直接 fetch しないのは、Safari が混在コンテンツとして必ず止めるため。
+ * 渡す相手は必ず http://127.0.0.1:<port> のウインドウ（postMessage の targetOrigin で縛る）。URLから受け取るのは
+ * ポート番号と確認コードだけにして、渡す相手を外部のサイトへ変えられないようにする。
  */
 
 export type ConnectorHandoffRequest = { port: number; state: string };
@@ -35,8 +36,8 @@ export const stripConnectorHandoffParams = (search: string): string => {
   return rest ? `?${rest}` : '';
 };
 
-export const connectorHandoffUrl = (request: ConnectorHandoffRequest): string =>
-  `http://127.0.0.1:${request.port}/handoff`;
+/** 渡す相手（起点ページ）のオリジン。必ず 127.0.0.1。 */
+export const connectorLauncherOrigin = (request: ConnectorHandoffRequest): string => `http://127.0.0.1:${request.port}`;
 
 export type ConnectorHandoffPayload = {
   state: string;
@@ -49,30 +50,54 @@ export type ConnectorHandoffPayload = {
 
 export type ConnectorHandoffResult =
   | { ok: true }
-  | { ok: false; reason: 'unreachable' | 'rejected'; message?: string };
+  | { ok: false; reason: 'noOpener' | 'unreachable' | 'rejected'; message?: string };
 
-/** 受け口へ送る。コネクタが止まっている・閉じた受け口などで届かなければ unreachable。 */
-export const sendConnectorHandoff = async (
+type MessageListener = (event: MessageEvent) => void;
+/** 受け渡しに使うウインドウの部分（テストで差し替えるため）。 */
+export type HandoffWindow = {
+  opener: { postMessage: (message: unknown, targetOrigin: string) => void } | null;
+  addEventListener: (type: 'message', listener: MessageListener) => void;
+  removeEventListener: (type: 'message', listener: MessageListener) => void;
+};
+
+/** 起点ページが受け口に確かめて返すまでの待ち時間（受け口は本番の公開鍵台帳を読むので数秒かかる）。 */
+const RESULT_TIMEOUT_MS = 30 * 1000;
+
+/**
+ * 開いた元（起点ページ）へ渡し、結果を待つ。
+ * 開いた元が無い（URLを直接開いた等）なら noOpener、返事が来なければ unreachable。
+ */
+export const sendConnectorHandoff = (
   request: ConnectorHandoffRequest,
   payload: ConnectorHandoffPayload,
-  fetchImpl: typeof fetch = fetch
+  win: HandoffWindow = window as unknown as HandoffWindow,
+  timeoutMs = RESULT_TIMEOUT_MS
 ): Promise<ConnectorHandoffResult> => {
-  let response: Response;
-  try {
-    response = await fetchImpl(connectorHandoffUrl(request), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      // targetAddressSpace は付けない。127.0.0.1 はブラウザが自分で loopback と判別する。
-      // 以前 'local' を付けていたら、いまの Chrome（Local Network Access）では 'local'=LAN の意味になり、
-      // 「宛先の種類が違う」として送信ごと止められた（2026-11-30、Chrome 158で確認）
-    });
-  } catch {
-    return { ok: false, reason: 'unreachable' };
-  }
-  if (response.ok) return { ok: true };
-  const body = (await response.json().catch(() => ({}))) as { message?: unknown };
-  return { ok: false, reason: 'rejected', message: typeof body.message === 'string' ? body.message : undefined };
+  const opener = win.opener;
+  if (!opener) return Promise.resolve({ ok: false, reason: 'noOpener' });
+  const targetOrigin = connectorLauncherOrigin(request);
+  return new Promise((resolve) => {
+    const finish = (result: ConnectorHandoffResult) => {
+      clearTimeout(timer);
+      win.removeEventListener('message', onMessage);
+      resolve(result);
+    };
+    const onMessage: MessageListener = (event) => {
+      if (event.source !== opener || event.origin !== targetOrigin) return;
+      const data = event.data as { type?: unknown; ok?: unknown; message?: unknown } | null;
+      if (!data || data.type !== 'ecorismap-connector-result') return;
+      if (data.ok === true) finish({ ok: true });
+      else finish({ ok: false, reason: 'rejected', message: typeof data.message === 'string' ? data.message : undefined });
+    };
+    const timer = setTimeout(() => finish({ ok: false, reason: 'unreachable' }), timeoutMs);
+    win.addEventListener('message', onMessage);
+    try {
+      // targetOrigin を 127.0.0.1:<port> に縛るので、開いた元が別のサイトなら渡らない
+      opener.postMessage({ type: 'ecorismap-connector-handoff', payload }, targetOrigin);
+    } catch {
+      finish({ ok: false, reason: 'unreachable' });
+    }
+  });
 };
 
 /** 接続ページの依頼の有効期間。コネクタの受け口（10分）に合わせる。 */

@@ -1,6 +1,6 @@
 /**
  * 接続（Web版からの受け渡し）を本番で通しで確かめる。開発用。
- * 受け口を開いて接続ページのURLを表示し、Web版で「接続する」が押されるのを待ってから、
+ * 受け口を開いて起点ページのURLを表示し、そこから開いたWeb版で「接続する」が押されるのを待ってから、
  * 受け取った接続でプロジェクト一覧を読む（件数だけ表示。名前は出さない）。
  *
  *   ECORISMAP_CONNECTOR_WEB_URL=http://localhost:8081/ npx tsx scripts/handoff-live.ts
@@ -26,7 +26,7 @@ if (process.argv.includes('--forget')) {
 const status = await account.status();
 if (!status.connected) {
   const { url, promise } = await account.beginConnect();
-  console.log(`接続ページ: ${url}`);
+  console.log(`起点ページ: ${url}`);
   const result = await promise;
   if (!result.ok) {
     console.log(`接続できませんでした: ${result.message}`);

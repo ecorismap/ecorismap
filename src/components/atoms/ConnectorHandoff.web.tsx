@@ -22,7 +22,7 @@ type PendingRequest = ConnectorHandoffRequest & { receivedAt: number };
 /**
  * Claudeコネクタの接続ページ（設計書3章）。
  * URLに依頼（?connector=1&port=…&state=…）が付いて開かれたら、ログインと暗号化キーがそろうのを待って確認を出し、
- * 利用者が「接続する」を押したときだけ、このPCのコネクタへログイン情報と暗号化キーを送る。
+ * 利用者が「接続する」を押したときだけ、このページを開いた元（コネクタの起点ページ）へログイン情報と暗号化キーを渡す。
  * アカウント設定で「Claudeデスクトップからの接続」を許可していなければ、確認は出さずに案内だけ出す。
  */
 export const ConnectorHandoff = () => {
@@ -98,6 +98,8 @@ export const ConnectorHandoff = () => {
         });
         if (result.ok) {
           await AlertAsync(t('Connector.connected'));
+        } else if (result.reason === 'noOpener') {
+          await AlertAsync(t('Connector.noOpener'));
         } else if (result.reason === 'unreachable') {
           await AlertAsync(t('Connector.unreachable'));
         } else {

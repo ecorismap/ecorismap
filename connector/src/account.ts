@@ -35,7 +35,7 @@ export class Account {
     if (!this.connection) {
       throw new NotConnectedError(
         this.receiver.isWaiting
-          ? 'ブラウザで開いたEcorisMapの接続ページで、接続の確認を済ませてください'
+          ? 'ブラウザで開いた接続用のページから、接続の確認を済ませてください'
           : 'EcorisMapと接続していません。connect_ecorismap で接続してください'
       );
     }

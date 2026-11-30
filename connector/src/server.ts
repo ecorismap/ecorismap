@@ -36,8 +36,8 @@ export const createServer = (account: Account): McpServer => {
     {
       title: 'EcorisMapと接続',
       description:
-        'EcorisMapと接続する。ブラウザでEcorisMapのWeb版の接続ページが開くので、利用者がそこでログインし、' +
-        '「接続する」を押すと接続が済む。PINやパスワードは会話で尋ねないこと（入力はすべてブラウザで行う）。' +
+        'EcorisMapと接続する。ブラウザで接続用のページが開くので、利用者がそこのボタンでEcorisMapのWeb版を開き、' +
+        'ログインして「接続する」を押すと接続が済む。PINやパスワードは会話で尋ねないこと（入力はすべてブラウザで行う）。' +
         '他のツールが「接続していません」と返したときに呼ぶ。接続済みなら何もしない。',
       inputSchema: {},
       annotations: { readOnlyHint: false, openWorldHint: true },
@@ -50,7 +50,7 @@ export const createServer = (account: Account): McpServer => {
         if (result?.ok) return text(`接続しました（${result.credentials.email}）。続けて読み取りができます`);
         if (result && !result.ok) return text(`接続できませんでした: ${result.message}`, true);
         return text(
-          'ブラウザでEcorisMapの接続ページを開きました。ログインして「接続する」を押してもらい、' +
+          'ブラウザで接続用のページを開きました。「EcorisMap を開いて接続」を押し、開いたEcorisMapでログインして「接続する」を押してもらい、' +
             '済んだら、もう一度依頼してもらってください（接続ページは10分間有効）。' +
             `ブラウザが開かない場合は、このURLを開いてもらう: ${url}`
         );
