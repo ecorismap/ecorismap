@@ -63,8 +63,9 @@ export const sendConnectorHandoff = async (
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      // https のページから手元のPCへ送ることを、ブラウザに明示する（Private Network Access）
-      ...({ targetAddressSpace: 'local' } as object),
+      // targetAddressSpace は付けない。127.0.0.1 はブラウザが自分で loopback と判別する。
+      // 以前 'local' を付けていたら、いまの Chrome（Local Network Access）では 'local'=LAN の意味になり、
+      // 「宛先の種類が違う」として送信ごと止められた（2026-11-30、Chrome 158で確認）
     });
   } catch {
     return { ok: false, reason: 'unreachable' };
