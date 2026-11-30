@@ -2,7 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Account } from './account.js';
 import { ConnectorError, EcorisMapReader } from './ecorismap.js';
-import { NotConnectedError } from './firebase.js';
+import { NotConnectedError, OutdatedConnectorError } from './firebase.js';
+import { CONNECTOR_VERSION } from './version.js';
 
 const MAX_LIMIT = 2000;
 // connect_ecorismap で受け渡しを待つ時間。Claude側のツール呼び出しの待ち時間（既定60秒）に収める
@@ -13,7 +14,7 @@ const text = (value: string, isError = false): ToolResult => ({ content: [{ type
 
 export const createServer = (account: Account): McpServer => {
   const reader = new EcorisMapReader(account);
-  const server = new McpServer({ name: 'ecorismap', version: '0.1.0' });
+  const server = new McpServer({ name: 'ecorismap', version: CONNECTOR_VERSION });
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   /** ツールの結果をJSONの文字列で返す。想定内の失敗は isError で伝え、想定外は詳細を出さない。 */
@@ -21,6 +22,7 @@ export const createServer = (account: Account): McpServer => {
     try {
       return text(JSON.stringify(await fn()));
     } catch (e) {
+      if (e instanceof OutdatedConnectorError) return text(e.message, true);
       if (e instanceof NotConnectedError) {
         if (e.revoked) await account.forget();
         return text(`${e.message}（connect_ecorismap で接続できます）`, true);

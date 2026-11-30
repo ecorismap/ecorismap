@@ -15,15 +15,18 @@ const config = loadConfig();
 rmSync(config.credentialFile, { force: true }); // 未接続から始める
 const handoffData = JSON.parse(readFileSync(resolve(LOCAL_DIR, 'emulator-handoff.json'), 'utf8')) as Record<'member' | 'staleKey', object>;
 
+// SMOKE_SERVER に同梱版（.mcpb を展開した server/index.mjs）を渡すと、それを node で動かして確かめる
+const bundled = process.env.SMOKE_SERVER;
 const transport = new StdioClientTransport({
-  command: 'npx',
-  args: ['tsx', 'src/index.ts'],
+  command: bundled ? process.execPath : 'npx',
+  args: bundled ? [bundled] : ['tsx', 'src/index.ts'],
   stderr: 'inherit',
   env: {
     ...(process.env as Record<string, string>),
     ECORISMAP_CONNECTOR_MODE: 'emulator',
     ECORISMAP_CONNECTOR_OPEN_BROWSER: '0', // ブラウザの代わりにこのスクリプトが接続ページの役をする
     ECORISMAP_CONNECTOR_CONNECT_WAIT_MS: '0',
+    ECORISMAP_CONNECTOR_LOCAL_DIR: LOCAL_DIR,
   },
 });
 const client = new Client({ name: 'smoke', version: '0.0.1' });

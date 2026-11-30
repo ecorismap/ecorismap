@@ -3,8 +3,15 @@ import { getAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
 import type { Config } from './config.js';
 import type { Credentials } from './credentials.js';
+import { CONNECTOR_VERSION } from './version.js';
 
 /** 接続が無い・切れた。revoked=true はログイン情報の失効（保存済みの情報を捨てて接続し直してもらう）。 */
+/** 古い版のコネクタへの案内。利用者がそのまま読める文にする（Claude がこのまま伝える）。 */
+export const outdatedMessage = (minVersion: unknown): string =>
+  `EcorisMapのClaude拡張機能が古くなっています（この版: ${CONNECTOR_VERSION}` +
+  (typeof minVersion === 'string' ? `、必要な版: ${minVersion} 以上` : '') +
+  '）。最新の拡張機能（.mcpb）をインストールし直してください。接続し直す必要はありません';
+
 export class NotConnectedError extends Error {
   constructor(
     message: string,
@@ -13,6 +20,9 @@ export class NotConnectedError extends Error {
     super(message);
   }
 }
+
+/** コネクタが古く、発行関数に断られた。接続し直しても直らないので、更新だけを案内する。 */
+export class OutdatedConnectorError extends NotConnectedError {}
 
 type IdToken = { token: string; uid: string; expiresAtMs: number };
 type AppCheckToken = { token: string; expiresAtMs: number };
@@ -102,16 +112,20 @@ export class Connection {
     const response = await fetch(this.config.appCheckEndpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-      body: JSON.stringify({ data: {} }),
+      body: JSON.stringify({ data: { connectorVersion: CONNECTOR_VERSION } }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const json = (await response.json().catch(() => ({}))) as {
       result?: { token?: string; expireTimeMillis?: number };
-      error?: { status?: string; message?: string };
+      error?: { status?: string; message?: string; details?: { minVersion?: unknown } };
     };
     if (!response.ok || typeof json.result?.token !== 'string') {
       if (json.error?.status === 'UNAUTHENTICATED') {
         throw new NotConnectedError('ログイン情報が失効しています。EcorisMapと接続し直してください', true);
+      }
+      if (json.error?.status === 'FAILED_PRECONDITION' && json.error.message === 'connector-outdated') {
+        // 接続情報は消さない（更新すれば、そのまま使える）
+        throw new OutdatedConnectorError(outdatedMessage(json.error.details?.minVersion), false);
       }
       if (json.error?.status === 'RESOURCE_EXHAUSTED') {
         throw new Error('短時間に接続を繰り返したため、一時的に止められています。しばらく待ってからやり直してください');

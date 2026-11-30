@@ -5,18 +5,9 @@ EcorisMapの共有プロジェクトを、Claudeデスクトップから読む�
 
 ## 使い方（本番）
 
-1. Claudeデスクトップの設定（`~/Library/Application Support/Claude/claude_desktop_config.json`）に追加して再起動する。
-
-```json
-{
-  "mcpServers": {
-    "ecorismap": {
-      "command": "npx",
-      "args": ["tsx", "/絶対パス/ecorismap/connector/src/index.ts"]
-    }
-  }
-}
-```
+1. 拡張機能のファイル（`ecorismap-claude-connector-<版>.mcpb`）を開き、Claudeデスクトップの画面でインストールする。
+   作り方は下の「配布物を作る」。開発中にソースから直接動かすときは、Claudeデスクトップの設定
+   （`~/Library/Application Support/Claude/claude_desktop_config.json`）に `"command": "npx", "args": ["tsx", "/絶対パス/ecorismap/connector/src/index.ts"]` を追加する。
 
 2. チャットで「EcorisMapのプロジェクト一覧を見せて」などと頼む。未接続なら、Claudeが `connect_ecorismap` を呼び、
    ブラウザで接続用のページ（`http://127.0.0.1:<port>/`）が開く。「EcorisMap を開いて接続」を押し、開いたWeb版で
@@ -53,6 +44,19 @@ npm test            # 単体テスト
 エミュレータで動かすときは `ECORISMAP_CONNECTOR_MODE=emulator`（`npm run start:emulator`）。
 projectId は `demo-` で始まるものだけ受け付ける。前提: Java 21、9099番と8080番が空いていること。
 
+## 配布物を作る
+
+```bash
+cd connector
+npm run build:mcpb   # → dist/ecorismap-claude-connector-<版>.mcpb
+```
+
+- 依存を esbuild で1つのファイル（`server/index.mjs`）にまとめ、暗号ライブラリのwasm・アイコン・manifest と一緒に固める。
+- コネクタ専用のAPIキーを埋め込む（`ECORISMAP_CONNECTOR_API_KEY` か `.local/connector-api-key.txt`）。
+- 版を上げるときは `package.json` と `src/version.ts` を揃えて上げる（揃っていなければビルドが止まる）。
+- 古い版を使えなくするには、functions の `MIN_CONNECTOR_VERSION` を上げて `getConnectorAppCheckToken` をデプロイする。
+- 同梱版をエミュレータで確かめる: `.mcpb` を展開し、`SMOKE_SERVER=<展開先>/server/index.mjs npm run smoke`。
+
 ## 構成
 
 | ファイル | 役割 |
@@ -64,6 +68,8 @@ projectId は `demo-` で始まるものだけ受け付ける。前提: Java 21�
 | `src/credentials.ts` | 接続情報の保存（キーチェーン／ファイル） |
 | `src/firebase.ts` | IDトークンの更新・App Checkトークンの取得・Firestore |
 | `src/config.ts` | 本番／エミュレータの切り替え |
+| `src/version.ts` | コネクタの版（発行関数で古い版を断る） |
+| `scripts/build-mcpb.ts` | 配布物（.mcpb）を作る |
 | `src/ecorismap.ts` | 鍵の開封・読み出し・復号 |
 | `src/crypto.ts` `src/chunks.ts` | アプリから写した暗号処理と世代選択 |
 | `src/geojson.ts` | 記録 → GeoJSON、絞り込み、写真情報の除去 |

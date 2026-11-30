@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 export type Mode = 'production' | 'emulator';
 
 const connectorRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const LOCAL_DIR = resolve(connectorRoot, '.local');
+// テストで同梱版のサーバーを動かすときは、接続情報の置き場所を揃えるために上書きできる
+export const LOCAL_DIR = process.env.ECORISMAP_CONNECTOR_LOCAL_DIR ?? resolve(connectorRoot, '.local');
 
 const readMode = (): Mode => {
   const value = process.env.ECORISMAP_CONNECTOR_MODE ?? 'production';
@@ -25,10 +26,15 @@ const readMode = (): Mode => {
  * コネクタ専用のAPIキー。アプリのキーはWebページからの要求しか通さないので使えない。
  * 秘密ではない（配布物に入る）が、リポジトリが公開なのでソースには書かず、環境変数かローカルのファイルから読む。
  */
+// 配布物（.mcpb）では、ビルド時に esbuild の define でキーを埋め込む（scripts/build-mcpb.ts）
+declare const __ECORISMAP_CONNECTOR_API_KEY__: string | undefined;
+const BUNDLED_API_KEY = typeof __ECORISMAP_CONNECTOR_API_KEY__ === 'string' ? __ECORISMAP_CONNECTOR_API_KEY__ : undefined;
+
 const readApiKey = (mode: Mode): string => {
   if (mode === 'emulator') return 'emulator-only';
   const fromEnv = process.env.ECORISMAP_CONNECTOR_API_KEY?.trim();
   if (fromEnv) return fromEnv;
+  if (BUNDLED_API_KEY) return BUNDLED_API_KEY;
   try {
     const fromFile = readFileSync(resolve(LOCAL_DIR, 'connector-api-key.txt'), 'utf8').trim();
     if (fromFile) return fromFile;
