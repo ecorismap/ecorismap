@@ -64,9 +64,11 @@ Safari 26.4 は https のページから `http://127.0.0.1`／`http://localhost`
 - 解除（PC側の鍵とトークンの削除）は、そのPCのClaudeで `disconnect_ecorismap`。
 - アプリには「全端末からログアウト」のような、アカウント側からまとめて失効させる機能は無い。リフレッシュトークンを失効させる手段は、
   パスワード変更（Firebaseが他のセッションを失効させる、と理解しているが未確認）か、運営者による失効（Admin SDK の revokeRefreshTokens）。
-- アカウント設定の「Claudeデスクトップからの接続」で、ブラウザ×アカウントごとに許可する（既定は許可しない・2026-11-30）。
-  許可していなければ、接続ページを開いても確認は出さず、許可のしかたを案内するだけ。取り消しても、すでに接続したPCは切れない
-  （コネクタは利用者のPCで動くので、Web版の設定では止められない）。保存先は localStorage（`src/lib/connector/permission.ts`）。
+- 許可はブラウザ×アカウントごと（既定は許可しない・保存先は localStorage、`src/lib/connector/permission.ts`）。
+  アカウント設定の「Claudeデスクトップと接続」（手順画面）で拡張機能をダウンロードするときに、説明つきの確認で許可する。
+  接続ページが開いたブラウザでまだ許可していなければ、案内で突き返さずに、確認を「許可して接続」にしてその場で許可する
+  （Claudeが開く既定のブラウザと、ダウンロードしたブラウザが違っても③が途切れないように。2026-11-30）。
+  取り消しても、すでに接続したPCは切れない（コネクタは利用者のPCで動くので、Web版の設定では止められない）。
 
 ### 実装（2026-11-30）
 
@@ -149,6 +151,9 @@ Firestore・Storage・ログイン（identitytoolkit）・すべてのcallable�
   `cd connector && npm run build:mcpb` で `dist/ecorismap-claude-connector-<版>.mcpb` を作る（依存を1ファイルにまとめ、
   暗号ライブラリのwasmとコネクタ専用のAPIキーを同梱。Node はClaudeデスクトップ組み込みのものを使う）。
   利用者はファイルを開いてインストールするだけ。更新は新しい版のファイルを配り直す（上の版の確認で古い版に更新を促す）。
+  配信はWeb版と一緒（`scripts/copy-web-assets.js` が `public/connector/EcorisMap.mcpb` に置く → 本番は
+  `https://ecorismap.web.app/app/connector/EcorisMap.mcpb`）。いつも同じURLで最新版を配る。
+  利用者の入口はWeb版のアカウント設定「Claudeデスクトップと接続」の手順画面（①Claudeデスクトップを入れる→②拡張機能をダウンロード→③Claudeから接続）。
   署名・配り方の経路（ファイルを配る／拡張機能ディレクトリ／組織プランの管理者配布）は未決。
 - **旧グループ方式のデータ**: コネクタでは読まない（Virgilへの依存を増やさない）。読めなかった件数だけ返す。
 

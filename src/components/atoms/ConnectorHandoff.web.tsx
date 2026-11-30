@@ -10,7 +10,7 @@ import {
   sendConnectorHandoff,
   stripConnectorHandoffParams,
 } from '../../lib/connector/handoffRequest';
-import { isClaudeConnectorAllowed } from '../../lib/connector/permission';
+import { isClaudeConnectorAllowed, setClaudeConnectorAllowed } from '../../lib/connector/permission';
 import { AlertAsync, ConfirmAsync } from '../molecules/AlertAsync';
 import { t } from '../../i18n/config';
 
@@ -23,7 +23,7 @@ type PendingRequest = ConnectorHandoffRequest & { receivedAt: number };
  * Claudeコネクタの接続ページ（設計書3章）。
  * URLに依頼（?connector=1&port=…&state=…）が付いて開かれたら、ログインと暗号化キーがそろうのを待って確認を出し、
  * 利用者が「接続する」を押したときだけ、このページを開いた元（コネクタの起点ページ）へログイン情報と暗号化キーを渡す。
- * アカウント設定で「Claudeデスクトップからの接続」を許可していなければ、確認は出さずに案内だけ出す。
+ * このブラウザでまだ許可していなければ、確認を「許可して接続」にして、押されたら許可も記録する。
  */
 export const ConnectorHandoff = () => {
   const uid = useSelector((state: RootState) => state.user.uid);
@@ -56,12 +56,6 @@ export const ConnectorHandoff = () => {
         return;
       }
       const user = auth?.currentUser;
-      if (user && user.uid === uid && !isClaudeConnectorAllowed(uid)) {
-        // アカウント設定で許可していない。確認は出さず、許可のしかたを案内して終える
-        finish();
-        await AlertAsync(t('Connector.notAllowed'));
-        return;
-      }
       const key = user && user.uid === uid ? await findLocalKeyMatchingLedger(uid).catch(() => undefined) : undefined;
       if (!user || user.uid !== uid || !key) {
         // まだログインの途中か、暗号化キーの復元待ち
@@ -78,16 +72,23 @@ export const ConnectorHandoff = () => {
       busy.current = true;
       try {
         const email = user.email ?? '';
-        const confirmed = await ConfirmAsync(t('Connector.confirm', { email }), {
-          true: t('Connector.connect'),
-          false: t('common.cancel'),
-        });
+        // このブラウザでまだ許可していなければ、案内で突き返さずに「許可して接続」をその場で確かめる
+        // （Claudeが開く既定のブラウザと、アカウント設定で許可したブラウザが違っても、ここで完結させる）
+        const allowed = isClaudeConnectorAllowed(uid);
+        const confirmed = await ConfirmAsync(
+          allowed ? t('Connector.confirm', { email }) : t('Connector.confirmAllowAndConnect', { email }),
+          {
+            true: allowed ? t('Connector.connect') : t('Connector.allowAndConnect'),
+            false: t('common.cancel'),
+          }
+        );
         if (cancelled) return;
         finish();
         if (!confirmed) {
           await AlertAsync(t('Connector.cancelled'));
           return;
         }
+        if (!allowed) setClaudeConnectorAllowed(uid, true);
         const result = await sendConnectorHandoff(request, {
           state: request.state,
           uid,

@@ -507,13 +507,27 @@
       "text": "Delete all projects"
     },
     "claude_connector": {
-      "textDisallowed": "Connections from Claude desktop: not allowed",
-      "textAllowed": "Connections from Claude desktop: allowed",
-      "info": "When allowed, this browser can pass your encryption key and sign-in to the Claude desktop extension (you are asked to confirm each time). Turning this off does not disconnect a computer that is already connected. Ask Claude on that computer to \"disconnect from EcorisMap\".",
-      "confirmAllow": "Allow connections from Claude desktop?\n\nWhen allowed, this browser asks you to confirm when a connection is started from Claude. If you press \"Connect\", Claude on that computer can read the projects you can see in the app (it cannot write). Whatever Claude reads is processed by Anthropic's services.",
-      "allow": "Allow",
-      "allowed": "Connections from Claude desktop are now allowed.",
-      "disallowed": "Connections from Claude desktop are no longer allowed. A computer that is already connected stays connected. Ask Claude on that computer to \"disconnect from EcorisMap\"."
+      "text": "Connect with Claude desktop",
+      "info": "Lets Claude desktop on your computer read your EcorisMap shared projects (read only). Download the extension and connect from the setup screen.",
+      "confirmAllow": "Allow connections from Claude desktop and download the extension?\n\nWhen allowed, this browser asks you to confirm when a connection is started from Claude. If you press \"Connect\", Claude on that computer can read the projects you can see in the app (it cannot write). Whatever Claude reads is processed by Anthropic's services.",
+      "allowAndDownload": "Allow and download",
+      "disallowed": "Connections from Claude desktop are no longer allowed. A computer that is already connected stays connected. Ask Claude on that computer to \"disconnect from EcorisMap\".",
+      "setup": {
+        "title": "Connect with Claude desktop",
+        "intro": "Lets Claude desktop on your computer read your EcorisMap shared projects (read only). Encrypted data is decrypted only on that computer. Whatever Claude reads is processed by Anthropic's services. Follow the steps from the top.",
+        "step1Title": "Install Claude desktop",
+        "step1Body": "If you do not have it yet, install it from the download page (Mac and Windows). If you already have it, go to the next step.",
+        "step1Button": "Open the Claude desktop download page",
+        "step2Title": "Install the EcorisMap extension",
+        "step2Body": "Open the downloaded file (EcorisMap.mcpb) and Claude desktop shows an install screen. Press \"Install\". When a new version is released, download and install it again from here.",
+        "step2Button": "Download the extension",
+        "step3Title": "Connect from Claude",
+        "step3Body": "Ask Claude to \"connect to EcorisMap\". A connection page opens in your browser. Press \"Open EcorisMap and connect\" and EcorisMap opens in a new window. Sign in there (and restore your encryption key if asked), then press \"Connect\" (or \"Allow and connect\" in a browser where it is not allowed yet) in the confirmation. After that, just ask Claude.",
+        "statusAllowed": "Connections for this account are allowed in this browser.",
+        "statusDisallowed": "Not allowed yet (downloading in step 2 allows it).",
+        "revoke": "Revoke permission",
+        "note": "To stop, ask Claude on that computer to \"disconnect from EcorisMap\". Revoking permission does not disconnect a computer that is already connected."
+      }
     },
     "confirm": {
       "deleteUserAccount": "Do you really want to delete your account?",
@@ -1500,8 +1514,9 @@
   },
   "Connector": {
     "confirm": "Connect to Claude desktop\n\nYour sign-in and encryption key for {{email}} will be passed to the Claude extension on this computer.\n\n- Claude will be able to read the projects you can see in the app (it cannot write)\n- Whatever Claude reads is processed by Anthropic's services\n- No plaintext is sent to the EcorisMap servers\n\nPress \"Connect\" only if you started this connection from Claude yourself.",
+    "confirmAllowAndConnect": "Connect to Claude desktop\n\nConnections from Claude desktop are not yet allowed in this browser. If you allow it, your sign-in and encryption key for {{email}} will be passed to the Claude extension on this computer.\n\n- Claude will be able to read the projects you can see in the app (it cannot write)\n- Whatever Claude reads is processed by Anthropic's services\n- No plaintext is sent to the EcorisMap servers\n\nPress \"Allow and connect\" only if you started this connection from Claude yourself.",
+    "allowAndConnect": "Allow and connect",
     "connect": "Connect",
-    "notAllowed": "Connections from Claude desktop are not allowed for this account. Allow them in Account settings (\"Connections from Claude desktop\"), then connect again from Claude.",
     "connected": "Connected. Return to Claude to continue.",
     "cancelled": "The connection was cancelled.",
     "noOpener": "Open this page with \"Open EcorisMap and connect\" on the connection page that Claude opened. Please connect again from Claude.",

@@ -10,7 +10,8 @@ import { CONNECTOR_VERSION } from './version.js';
 export const outdatedMessage = (minVersion: unknown): string =>
   `EcorisMapのClaude拡張機能が古くなっています（この版: ${CONNECTOR_VERSION}` +
   (typeof minVersion === 'string' ? `、必要な版: ${minVersion} 以上` : '') +
-  '）。最新の拡張機能（.mcpb）をインストールし直してください。接続し直す必要はありません';
+  '）。EcorisMapのWeb版のアカウント設定「Claudeデスクトップと接続」から最新の拡張機能をダウンロードし、' +
+  'インストールし直してください。接続し直す必要はありません';
 
 export class NotConnectedError extends Error {
   constructor(
