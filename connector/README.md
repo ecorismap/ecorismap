@@ -3,24 +3,9 @@
 EcorisMapの共有プロジェクトを、Claudeデスクトップから読むためのローカルMCPサーバー。
 復号は利用者のPCで行う。設計と残りの課題は [docs/CLAUDE_CONNECTOR_DESIGN.md](../docs/CLAUDE_CONNECTOR_DESIGN.md)。
 
-**エミュレータ専用。** 本番にはつながない（projectId は `demo-` で始まるものだけ受け付ける）。
+## 使い方（本番）
 
-## 動かす
-
-```bash
-cd connector
-npm install
-npm run emu:smoke   # エミュレータ起動 → 検証データ作成 → MCP経由で全ツールを呼んで確認 → 終了
-npm test            # 単体テスト
-```
-
-前提: Java 21、9099番と8080番が空いていること（`yarn emu` や `yarn e2e:web:emu` と同時には動かせない）。
-
-## Claudeデスクトップから試す
-
-1. エミュレータを起動したままにする: `npm run emu:start`
-2. 別の端末で検証データを作る: `npm run seed`
-3. Claudeデスクトップの設定（`~/Library/Application Support/Claude/claude_desktop_config.json`）に追加して再起動する。
+1. Claudeデスクトップの設定（`~/Library/Application Support/Claude/claude_desktop_config.json`）に追加して再起動する。
 
 ```json
 {
@@ -33,18 +18,54 @@ npm test            # 単体テスト
 }
 ```
 
-4. 「EcorisMapのプロジェクト一覧を見せて」「猛禽類調査2026の確認地点を種名ごとに数えて」などと頼む。
+2. チャットで「EcorisMapのプロジェクト一覧を見せて」などと頼む。未接続なら、Claudeが `connect_ecorismap` を呼び、
+   ブラウザでWeb版の接続ページが開く。ログイン（必要ならPINで暗号化キーを復元）して「接続する」を押す。
+3. 接続情報はmacOSのキーチェーン（それ以外のOSはホーム下の `.ecorismap-connector/`、本人だけが読める権限）に保存され、
+   次からは頼むだけで読める。解除はチャットで「EcorisMapとの接続を解除して」（`disconnect_ecorismap`）。
 
-エミュレータは止めるとデータが消える。起動し直したら `npm run seed` もやり直す。
+コネクタ専用のAPIキーが要る（アプリのキーはWebページからしか使えないため）。`ECORISMAP_CONNECTOR_API_KEY` か
+`connector/.local/connector-api-key.txt`（gitの管理対象外）に置く。
+
+接続ページはまだ本番のWeb版にデプロイしていない。手元のWeb版（`yarn web`）で試すときは
+`ECORISMAP_CONNECTOR_WEB_URL=http://localhost:8081/` を付ける（`scripts/handoff-live.ts` 参照）。
+
+## ツール
+
+| ツール | 内容 |
+|---|---|
+| `connect_ecorismap` | Web版の接続ページを開いて接続する（PINやパスワードは会話に出さない） |
+| `disconnect_ecorismap` | このPCに保存した接続情報を消す |
+| `list_projects` | 所属するプロジェクトの名前・概要・役割・メンバー数。読めないものは理由つき |
+| `get_project_layers` | レイヤ名・種別（点/線/面）・属性項目 |
+| `get_layer_records` | 地物をGeoJSONで返す。件数・範囲・属性の一致で絞れる |
+
+## 開発
+
+```bash
+cd connector
+npm install
+npm run emu:smoke   # エミュレータ起動 → 検証データ作成 → 受け渡しと全ツールを通しで確認 → 終了
+npm test            # 単体テスト
+```
+
+エミュレータで動かすときは `ECORISMAP_CONNECTOR_MODE=emulator`（`npm run start:emulator`）。
+projectId は `demo-` で始まるものだけ受け付ける。前提: Java 21、9099番と8080番が空いていること。
 
 ## 構成
 
 | ファイル | 役割 |
 |---|---|
-| `src/index.ts` | 起動（ログイン → MCPサーバーをstdioで開始） |
-| `src/server.ts` | ツールの定義（読み取り3本） |
-| `src/ecorismap.ts` | 鍵の開封・Firestoreからの読み出し・復号 |
+| `src/index.ts` | 起動（MCPサーバーをstdioで開始） |
+| `src/server.ts` | ツールの定義 |
+| `src/account.ts` | 接続の状態（未接続・接続待ち・接続済み） |
+| `src/handoff.ts` | Web版からの受け渡しの受け口（127.0.0.1・一度きり・10分） |
+| `src/credentials.ts` | 接続情報の保存（キーチェーン／ファイル） |
+| `src/firebase.ts` | IDトークンの更新・App Checkトークンの取得・Firestore |
+| `src/config.ts` | 本番／エミュレータの切り替え |
+| `src/ecorismap.ts` | 鍵の開封・読み出し・復号 |
 | `src/crypto.ts` `src/chunks.ts` | アプリから写した暗号処理と世代選択 |
 | `src/geojson.ts` | 記録 → GeoJSON、絞り込み、写真情報の除去 |
 | `scripts/seed-emulator.ts` | 検証データ（読める・読めないの各パターン） |
-| `scripts/smoke.ts` | MCPクライアントとして全ツールを呼ぶ通し確認 |
+| `scripts/smoke.ts` | 受け渡しと全ツールの通し確認（エミュレータ） |
+| `scripts/handoff-live.ts` | 本番での受け渡しの確認 |
+| `scripts/appcheck-feasibility.ts` | 本番でのApp Checkの確認 |

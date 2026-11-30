@@ -3,18 +3,14 @@
  * Admin SDK を使うのはこの seed だけで、コネクタ本体は利用者本人の権限で読む。
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import {
-  AUTH_EMULATOR_PORT,
-  DEFAULT_CREDENTIALS_PATH,
-  EMULATOR_HOST,
-  FIRESTORE_EMULATOR_PORT,
-  PROJECT_ID,
-  assertEmulatorOnly,
-} from '../src/config.js';
+import { resolve } from 'node:path';
+import { LOCAL_DIR, loadConfig } from '../src/config.js';
 import { authEncryptWithKeys, encryptWithDEK, generateKeyPair, initializeCrypto } from '../src/crypto.js';
 
-assertEmulatorOnly();
+process.env.ECORISMAP_CONNECTOR_MODE = 'emulator';
+const config = loadConfig();
+const PROJECT_ID = config.projectId;
+const { host: EMULATOR_HOST, authPort: AUTH_EMULATOR_PORT, firestorePort: FIRESTORE_EMULATOR_PORT } = config.emulator!;
 // Admin SDK がエミュレータ以外へ向かないよう、読み込む前に行き先を固定する
 process.env.FIRESTORE_EMULATOR_HOST = `${EMULATOR_HOST}:${FIRESTORE_EMULATOR_PORT}`;
 process.env.FIREBASE_AUTH_EMULATOR_HOST = `${EMULATOR_HOST}:${AUTH_EMULATOR_PORT}`;
@@ -28,6 +24,11 @@ await initializeCrypto();
 initializeApp({ projectId: PROJECT_ID });
 const auth = getAuth();
 const db = getFirestore();
+
+// 何度実行しても同じ状態になるよう、前回の検証データを消してから作る（前回の data doc が残ると、
+// 同じ時刻の世代に新旧のチャンクが混ざって読めなくなる）
+await db.recursiveDelete(db.collection('projects'));
+await db.recursiveDelete(db.collection('publicKeys'));
 
 const PASSWORD = 'emulator-only-password';
 const createUser = async (uid: string, email: string) => {
@@ -193,12 +194,27 @@ await createProject({ id: 'p5', name: 'メンバーではない', members: [OWNE
 await createProject({ id: 'p6', name: '鍵が未共有', memberKey: 'none' });
 await createProject({ id: 'p7', name: 'アーカイブ済み', archived: true });
 
-mkdirSync(dirname(DEFAULT_CREDENTIALS_PATH), { recursive: true });
+// Web版が接続ページで送る内容の代わり。エミュレータのログインで本物のリフレッシュトークンを得る
+const signIn = async (email: string) => {
+  const response = await fetch(
+    `http://${EMULATOR_HOST}:${AUTH_EMULATOR_PORT}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=emulator`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD, returnSecureToken: true }) }
+  );
+  const json = (await response.json()) as { refreshToken?: string };
+  if (!json.refreshToken) throw new Error('エミュレータでログインできませんでした');
+  return json.refreshToken;
+};
+const handoffPath = resolve(LOCAL_DIR, 'emulator-handoff.json');
+mkdirSync(LOCAL_DIR, { recursive: true });
 writeFileSync(
-  DEFAULT_CREDENTIALS_PATH,
-  JSON.stringify({ email: 'member@example.com', password: PASSWORD, privateKey: memberKey.privateKey }),
+  handoffPath,
+  JSON.stringify({
+    member: { uid: MEMBER, email: 'member@example.com', refreshToken: await signIn('member@example.com'), privateKey: memberKey.privateKey, keyVersion: 1 },
+    // 台帳の現行鍵と違う鍵（古い鍵のまま送ってきた場合）
+    staleKey: { uid: MEMBER, email: 'member@example.com', refreshToken: await signIn('member@example.com'), privateKey: (await generateKeyPair()).privateKey, keyVersion: 1 },
+  }),
   { mode: 0o600 }
 );
 console.log(`seed 完了（project=${PROJECT_ID}、大量データの暗号チャンク数=${bulkChunks}）`);
-console.log(`ログイン情報: ${DEFAULT_CREDENTIALS_PATH}`);
+console.log(`受け渡しの検証用データ: ${handoffPath}`);
 process.exit(0);

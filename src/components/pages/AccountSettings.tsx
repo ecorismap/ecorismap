@@ -15,6 +15,8 @@ export default function AccountSettings() {
     pressResetEncryptKey,
     pressDeleteUserAccount,
     pressDeleteAllProjects,
+    claudeConnectorAllowed,
+    pressToggleClaudeConnector,
     pressGotoHome,
   } = useContext(AccountSettingsContext);
 
@@ -77,6 +79,19 @@ export default function AccountSettings() {
               text={t('AccountSettings.encryption_key_reset.text')}
               info={t('AccountSettings.encryption_key_reset.info')}
               onPress={pressResetEncryptKey}
+            />
+          )}
+          {Platform.OS === 'web' && (
+            <TextButton
+              testID="accountsettings-claude-connector"
+              name={ACCOUNT_SETTINGS_BTN.CLAUDE_CONNECTOR}
+              text={
+                claudeConnectorAllowed
+                  ? t('AccountSettings.claude_connector.textAllowed')
+                  : t('AccountSettings.claude_connector.textDisallowed')
+              }
+              info={t('AccountSettings.claude_connector.info')}
+              onPress={pressToggleClaudeConnector}
             />
           )}
           <TextButton

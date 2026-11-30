@@ -452,6 +452,7 @@ export const ACCOUNT_SETTINGS_BTN = {
   ACCOUNT_DELETE: 'account-off',
   PROJECT_IMPORT: 'folder-open',
   PROJECT_DELETE_ALL: 'database-remove',
+  CLAUDE_CONNECTOR: 'robot-outline',
 } as const;
 
 export const NAV_BTN = {

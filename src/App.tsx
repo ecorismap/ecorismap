@@ -13,6 +13,7 @@ import { ExportDestinationModal } from './components/organisms/ExportDestination
 import { StyledDialog } from './components/molecules/StyledDialog';
 import { TileSignatureSync } from './components/atoms/TileSignatureSync';
 import { UnsyncedChangesGuard } from './components/atoms/UnsyncedChangesGuard';
+import { ConnectorHandoff } from './components/atoms/ConnectorHandoff';
 import { runDemSourceMigration } from './utils/demSourceMigration';
 import { runPhotoUriRebase } from './utils/photoUriRebase';
 import { startFlipYTileCacheMigration } from './utils/flipYTileCacheMigration';
@@ -59,6 +60,7 @@ export default function App() {
               <StatusBarOverlay />
               <ExportDestinationModal />
               <StyledDialog />
+              <ConnectorHandoff />
             </>
           </PersistGate>
         </Provider>

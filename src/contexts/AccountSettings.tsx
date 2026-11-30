@@ -7,6 +7,9 @@ interface AccountSettingsContextType {
   pressResetEncryptKey: () => void;
   pressDeleteUserAccount: () => void;
   pressDeleteAllProjects: () => void;
+  /** Claudeデスクトップからの接続を許可しているか（Web版のみ） */
+  claudeConnectorAllowed: boolean;
+  pressToggleClaudeConnector: () => void;
   pressGotoHome: () => void;
 }
 export const AccountSettingsContext = createContext({} as AccountSettingsContextType);

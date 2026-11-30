@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { shallowEqual, useSelector } from 'react-redux';
 import { AlertAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
 import AccountSettings from '../components/pages/AccountSettings';
@@ -7,10 +7,13 @@ import { RootState } from '../store';
 import { Props_AccountSettings } from '../routes';
 import { useEncryptKeyResetConfirm } from '../hooks/useEncryptKeyResetConfirm';
 import { AccountSettingsContext } from '../contexts/AccountSettings';
+import { isClaudeConnectorAllowed, setClaudeConnectorAllowed } from '../lib/connector/permission';
 
 export default function AccountSettingsContainers({ navigation }: Props_AccountSettings) {
   const projectId = useSelector((state: RootState) => state.settings.projectId, shallowEqual);
   const confirmEncryptKeyReset = useEncryptKeyResetConfirm();
+  const uid = useSelector((state: RootState) => state.user.uid, shallowEqual);
+  const [claudeConnectorAllowed, setClaudeConnectorAllowedState] = useState(() => isClaudeConnectorAllowed(uid));
 
   const pressUpdateUserProfile = useCallback(() => {
     navigation.navigate('Account', { accountFormState: 'updateUserProfile', previous: 'AccountSettings' });
@@ -66,6 +69,24 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
     }
   }, [navigation, projectId]);
 
+  const pressToggleClaudeConnector = useCallback(async () => {
+    if (!uid) return;
+    if (claudeConnectorAllowed) {
+      setClaudeConnectorAllowed(uid, false);
+      setClaudeConnectorAllowedState(false);
+      await AlertAsync(t('AccountSettings.claude_connector.disallowed'));
+      return;
+    }
+    const ok = await ConfirmAsync(t('AccountSettings.claude_connector.confirmAllow'), {
+      true: t('AccountSettings.claude_connector.allow'),
+      false: t('common.cancel'),
+    });
+    if (!ok) return;
+    setClaudeConnectorAllowed(uid, true);
+    setClaudeConnectorAllowedState(true);
+    await AlertAsync(t('AccountSettings.claude_connector.allowed'));
+  }, [claudeConnectorAllowed, uid]);
+
   const pressGotoHome = useCallback(() => {
     navigation.navigate('Home', { previous: 'AccountSettings', mode: undefined });
   }, [navigation]);
@@ -79,6 +100,8 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
         pressResetEncryptKey,
         pressDeleteUserAccount,
         pressDeleteAllProjects,
+        claudeConnectorAllowed,
+        pressToggleClaudeConnector,
         pressGotoHome,
       }}
     >
