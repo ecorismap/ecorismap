@@ -348,7 +348,12 @@ export const getTileSignatures = async (urls: string[]) => {
 // 新方式のプロジェクトまで巻き添えで表示されない。越えたら「読み込めなかった」として一覧から外す
 //（次の「更新」でやり直せる）。データ本体の復号には上限を付けない: 読めなかったことにすると、
 // 遅いだけで読めるはずの記録が「無い」扱いになり、その状態で送信すると取り返しがつかないため
-const GROUP_PROJECT_DECRYPT_TIMEOUT_MS = 15000;
+//
+// 90秒にしている理由（2026-11-30 実測）: Virgil への最初の問い合わせが「ちょうど60秒止まってから成功する」
+// ことがある。15秒で打ち切っていたときは、遅いだけで読めるプロジェクトが毎回「読み込めなかった」になり、
+// オーナーに「暗号方式の移行」が出ず（一覧に読めた旧方式プロジェクトがあるときだけ出る）、移行できなかった。
+// 60秒の停止を待ち切れる長さにする。旧方式のプロジェクトが無い人はここを通らないので待たされない
+const GROUP_PROJECT_DECRYPT_TIMEOUT_MS = 90000;
 
 export const getAllProjects = async (uid: string, excludeMember = false, includeArchived = false) => {
   // const perfStart = performance.now();
