@@ -115,8 +115,11 @@ export const createServer = (account: Account): McpServer => {
         layerId: z.string().min(1).describe('get_project_layers の layerId'),
         limit: z.number().int().min(1).max(MAX_LIMIT).optional().describe(`返す件数の上限（既定200・最大${MAX_LIMIT}）`),
         offset: z.number().int().min(0).optional().describe('読み飛ばす件数（既定0）'),
+        // z.tuple は JSON Schema で items が空（{}）になり、Claudeデスクトップ（API）がツールごと読み込まない。
+        // 長さ4の配列として書く
         bbox: z
-          .tuple([z.number(), z.number(), z.number(), z.number()])
+          .array(z.number())
+          .length(4)
           .optional()
           .describe('範囲 [西, 南, 東, 北]（経度・緯度の度）。頂点が1つでも入る記録を返す'),
         where: z
@@ -134,7 +137,7 @@ export const createServer = (account: Account): McpServer => {
           layerId,
           limit: limit ?? 200,
           offset: offset ?? 0,
-          bbox,
+          bbox: bbox as [number, number, number, number] | undefined,
           where,
           geometry: geometry ?? 'full',
         })
