@@ -54,6 +54,7 @@ export default function Projects() {
     isReshareRunning,
     isReshareModalOpen,
     reshareCandidates,
+    isReshareNeeded,
     pressCheckStaleKeys,
     pressReshareKeysOK,
     pressReshareKeysCancel,
@@ -62,10 +63,14 @@ export default function Projects() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
 
-  // 一括再共有は管理者（オーナー含む）になっているプロジェクトがある人にだけ出す
+  // 一括再共有は、管理者（オーナー含む）になっているプロジェクトがあり、かつメンバーの誰かが
+  // 鍵を作り直していそうなときだけ出す（常に出すと目立ちすぎる。判定は containers/Projects.tsx）
   const isAnyAdmin = useMemo(
-    () => !!user.uid && projects.some((p) => p.ownerUid === user.uid || (p.adminsUid ?? []).includes(user.uid!)),
-    [projects, user.uid]
+    () =>
+      isReshareNeeded &&
+      !!user.uid &&
+      projects.some((p) => p.ownerUid === user.uid || (p.adminsUid ?? []).includes(user.uid!)),
+    [isReshareNeeded, projects, user.uid]
   );
 
   // Web用: ヘッダー(56 + insets.top) + テーブルヘッダー(45) + ボタン(約60) + マージンを引く

@@ -34,6 +34,8 @@ interface ProjectsContextType {
   isReshareRunning: boolean;
   isReshareModalOpen: boolean;
   reshareCandidates: ReshareCandidate[];
+  /** 再共有が要りそうか（軽い判定。lib/crypto/reshareNotice.ts）。ボタンはこれが true のときだけ出す */
+  isReshareNeeded: boolean;
   pressCheckStaleKeys: () => void;
   pressReshareKeysOK: (uids: string[]) => void;
   pressReshareKeysCancel: () => void;

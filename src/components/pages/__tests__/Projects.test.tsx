@@ -69,6 +69,7 @@ const createContextValue = () => ({
   isReshareRunning: false,
   isReshareModalOpen: false,
   reshareCandidates: [],
+  isReshareNeeded: true,
   pressCheckStaleKeys: jest.fn(),
   pressReshareKeysOK: jest.fn(),
   pressReshareKeysCancel: jest.fn(),

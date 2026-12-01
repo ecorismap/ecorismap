@@ -13,6 +13,7 @@ import { isLoggedIn } from '../utils/Account';
 import { useE3kitGroup } from '../hooks/useE3kitGroup';
 import { findStaleMemberKeys, getAllProjects, StaleMemberKey } from '../lib/firebase/firestore';
 import { ProjectType } from '../types';
+import { isReshareLikelyNeeded, managedMemberUids, markReshareChecked } from '../lib/crypto/reshareNotice';
 import { ReshareCandidate } from '../components/organisms/ProjectsModalReshareKeys';
 
 export default function ProjectsContainers({ navigation, route }: Props_Projects) {
@@ -272,15 +273,41 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
     return [...byUid.values()];
   }, [projects, reshareLookupProjects, staleMemberKeys]);
 
+  // 再共有ボタンは、要りそうなときだけ出す。一覧の表示は待たせず、出したあとに裏で確かめる
+  const [isReshareNeeded, setIsReshareNeeded] = useState(false);
+  const reshareCheckStartedAtRef = useRef(0);
+  const managedMembersKey = useMemo(
+    () => (user.uid ? managedMemberUids(projects, user.uid).join(',') : ''),
+    [projects, user.uid]
+  );
+  useEffect(() => {
+    const uid = user.uid;
+    if (!uid || managedMembersKey === '') {
+      setIsReshareNeeded(false);
+      return;
+    }
+    let cancelled = false;
+    void isReshareLikelyNeeded(managedMembersKey.split(','), uid).then((needed) => {
+      if (!cancelled) setIsReshareNeeded(needed);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [managedMembersKey, user.uid]);
+
   const pressCheckStaleKeys = useCallback(async () => {
     if (!user.uid) return;
     try {
+      reshareCheckStartedAtRef.current = Date.now();
       setReshareProgress(t('Projects.label.reshareKeysChecking', { done: 0, total: 0 }));
       const stale = await findStaleMemberKeys(user.uid, (done, total) =>
         setReshareProgress(t('Projects.label.reshareKeysChecking', { done, total }))
       );
       if (stale.length === 0) {
         setReshareProgress('');
+        // 要る人がいないと確かめられたので、次に誰かが鍵を作り直すまでボタンを引っ込める
+        await markReshareChecked(user.uid, reshareCheckStartedAtRef.current);
+        setIsReshareNeeded(false);
         await AlertAsync(t('Projects.alert.reshareKeysNone'));
         return;
       }
@@ -340,6 +367,11 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
           const names = [...new Set(failed.map((f) => nameById.get(f.projectId) ?? f.projectId))];
           text += '\n' + t('Projects.alert.reshareKeysFailed', { num: failed.length, names: names.join(', ') });
         }
+        // 見つかった全員へ配り終えたときだけ、ボタンを引っ込める（一部だけ・失敗・中止なら残す）
+        if (user.uid && succeeded.length === staleMemberKeys.length) {
+          await markReshareChecked(user.uid, reshareCheckStartedAtRef.current);
+          setIsReshareNeeded(false);
+        }
         await AlertAsync(text);
       } catch (e: any) {
         setReshareProgress('');
@@ -347,7 +379,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
         Alert.alert('error', e.message);
       }
     },
-    [projects, reshareLookupProjects, reshareMemberKeys, staleMemberKeys]
+    [projects, reshareLookupProjects, reshareMemberKeys, staleMemberKeys, user.uid]
   );
 
   const didInitialLoadRef = useRef(false);
@@ -401,6 +433,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
         isReshareRunning,
         isReshareModalOpen,
         reshareCandidates,
+        isReshareNeeded,
         pressCheckStaleKeys,
         pressReshareKeysOK,
         pressReshareKeysCancel,
