@@ -69,7 +69,16 @@ jest.mock('../firebase', () => ({
   setDoc: jest.fn(),
   updateDoc: jest.fn(),
   writeBatch: jest.fn(),
-  Timestamp: { now: jest.fn(() => ({ seconds: 100, nanoseconds: 0, toMillis: () => 100000 })) },
+  // new Timestamp(seconds, nanoseconds) でも作れるようにする（マップで保存された古い日時の作り直し用）
+  Timestamp: Object.assign(
+    jest.fn(function (this: Record<string, unknown>, seconds: number, nanoseconds: number) {
+      this.seconds = seconds;
+      this.nanoseconds = nanoseconds;
+      this.toMillis = () => seconds * 1000 + Math.floor(nanoseconds / 1000000);
+      this.isRebuiltTimestamp = true;
+    }),
+    { now: jest.fn(() => ({ seconds: 100, nanoseconds: 0, toMillis: () => 100000 })) }
+  ),
 }));
 
 const mockedGetDoc = getDoc as jest.Mock;
@@ -228,6 +237,20 @@ describe('migrateProjectToDEK: 冪等判定と二重移行', () => {
       ['COMMON', 'L1', 'dek'],
       ['TEMPLATE', 'T1', 'dek'],
     ]);
+  });
+
+  it('設定の日時がマップで保存されていても、同じ時刻の Timestamp に作り直して書き戻す', async () => {
+    // 2022〜2023年の設定は encryptedAt が {seconds, nanoseconds} のマップ。そのまま書くと Rules に拒否される
+    settingsDoc = { editorUid: MEMBER, encdata: ['SETTINGS_G'], encryptedAt: { seconds: 1667275500, nanoseconds: 123000000 } };
+
+    const res = await migrateProjectToDEK(project);
+
+    expect(res.isOK).toBe(true);
+    const [, written] = mockedSetDoc.mock.calls.find(([path]) => path === `projects/${PID}/settings/default`);
+    expect(written.encryptedAt.isRebuiltTimestamp).toBe(true);
+    expect(written.encryptedAt.seconds).toBe(1667275500);
+    expect(written.encryptedAt.nanoseconds).toBe(123000000);
+    expect(written.editorUid).toBe(MEMBER);
   });
 
   it('バッチが拒否され、サーバーが先に dek になっていたら自分のDEKを捨てて残りだけを片付ける', async () => {

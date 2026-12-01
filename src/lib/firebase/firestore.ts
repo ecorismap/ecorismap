@@ -769,6 +769,18 @@ const decryptProjectSettingsFS = async (projectId: string, settings: ProjectSett
   return data;
 };
 
+/**
+ * 読み出した日時を、書き込める Timestamp にそろえる。
+ * 2022〜2023年に保存された設定は、encryptedAt が Timestamp 型ではなく {seconds, nanoseconds} の
+ * ただのマップで入っている。DEK移行は更新日時を据え置くために読んだ値をそのまま書き戻すので、
+ * マップのまま書くと Rules（encryptedAt is timestamp）に拒否され、設定だけ旧方式のまま残った（2026-12-01 実例）。
+ * 同じ時刻の Timestamp に作り直す（マップにはメソッドが無いことで見分ける）。
+ */
+const asFirestoreTimestamp = (value: Timestamp): Timestamp =>
+  typeof (value as { toMillis?: unknown }).toMillis === 'function'
+    ? value
+    : new Timestamp(value.seconds, value.nanoseconds);
+
 export const uploadProjectSettings = async (
   projectId: string,
   editorUid: string,
@@ -776,7 +788,7 @@ export const uploadProjectSettings = async (
   timestampOverride?: Timestamp
 ) => {
   try {
-    const timestamp = timestampOverride ?? Timestamp.now();
+    const timestamp = timestampOverride === undefined ? Timestamp.now() : asFirestoreTimestamp(timestampOverride);
     const settingsFS = await buildProjectSettingsFS(projectId, editorUid, settings, timestamp);
     await setDoc(doc(firestore, 'projects', projectId, 'settings', 'default'), settingsFS);
     return { isOK: true, message: '', timestamp: toDate(timestamp) };
