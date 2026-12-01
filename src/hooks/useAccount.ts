@@ -48,6 +48,33 @@ const keyBackupFailureMessage = (message: string): string | undefined => {
 };
 
 /**
+ * 未移行の利用者のログインで、Virgil の応答を待つ上限。
+ * Virgil は最初の問い合わせが「ちょうど60秒止まってから成功する」ことがある（2026-11-30 実測）。
+ * それより短く切ると、遅いだけで生きているのに「届かない」と判定して新しい鍵の登録へ案内してしまう
+ */
+const LEGACY_INIT_TIMEOUT_MS = 90000;
+
+/**
+ * Virgil を使わずに、新しい識別鍵を端末内で作り始める（鍵リセット・Virgil に届かない未移行者の入口で共通）。
+ * 続くバックアップのフォームでPINを受け取り、台帳publish+KMSバックアップまで行う（migrateIdentityKey）。
+ * その前に中断しても、リセット中の印があるので次回起動で旧鍵の復元へ戻らずバックアップを再開する
+ */
+const beginNewKeyOnDevice = async (uid: string): Promise<boolean> => {
+  const { isOK } = await migration.beginNewIdentityKey(uid);
+  if (!isOK) return false;
+  clearPublicKeyLedgerCache();
+  // e3kit 側に残る古い鍵も端末から捨てる（Virgil には問い合わせない）。残しておくと、リセット後も
+  // この端末だけ古い鍵でプロジェクトを開けてしまい、再共有が要ることに気づけない
+  try {
+    await e3kit.cleanupEncryptKey();
+  } catch (e) {
+    console.log('[beginNewKeyOnDevice] cleanup error', e);
+  }
+  await e3kit.purgeLocalKeys();
+  return true;
+};
+
+/**
  * 認証エラーのうち、パスワード違いと区別して伝えるべきもの（通信エラー・試行回数の制限）を表示文にする。
  * これらを「パスワードが違います」と出すと、正しいパスワードを打ち直してロックを長引かせる。
  * それ以外は undefined を返し、呼び出し側の既定の文言（列挙対策を兼ねる）に任せる。
@@ -160,6 +187,12 @@ export const useAccount = (): UseAccountReturnType => {
           ? await initializeLegacyOrUnregistered(authUser.uid)
           : hasPendingNewKey
           ? { isOK: true, message: '' }
+          : migrationState.state === 'needs-migration'
+          ? // 未移行: 応答が無いまま待たせ続けない。時間切れは「Virgil に届かない」として下で案内する
+            await withTimeout(e3kit.initializeUser(authUser.uid), LEGACY_INIT_TIMEOUT_MS).catch(() => ({
+              isOK: false,
+              message: 'timeout',
+            }))
           : await e3kit.initializeUser(authUser.uid);
       if (migrationState.state === 'needs-backup') {
         setIsLoading(false);
@@ -211,7 +244,24 @@ export const useAccount = (): UseAccountReturnType => {
           setAccountMessage(t('hooks.message.registEncryptPassword'));
           setAccountFormState('backupEncryptPassword');
         } else {
-          setAccountMessage(t('hooks.message.errorInitEncrypt'));
+          // Virgil に届かない（停止・障害・時間切れ）。以前の鍵は Virgil 側にしか無いので、復元も移行もできない。
+          // ここで止めると未移行の利用者はアプリを使えなくなるので、確認のうえ新しい鍵の登録へ進めるようにする
+          //（鍵リセットと同じ道筋。古いデータは読めなくなり、参加中のプロジェクトは再共有が要る）。
+          // 一時的な障害でうっかり作り直さないよう、既定はやり直し（キャンセル）にする
+          const proceed = await ConfirmAsync(t('hooks.confirm.registerNewKeyWithoutLegacy'));
+          if (!proceed) {
+            setAccountMessage(t('hooks.message.legacyKeyUnreachable'));
+            return { isOK: false };
+          }
+          setIsLoading(true);
+          const started = await beginNewKeyOnDevice(authUser.uid);
+          setIsLoading(false);
+          if (!started) {
+            setAccountMessage(t('hooks.message.errorInitEncrypt'));
+            return { isOK: false };
+          }
+          setAccountMessage(t('hooks.message.registNewKeyAfterLegacyUnreachable'));
+          setAccountFormState('backupEncryptPassword');
         }
         return { isOK: false };
       }
@@ -570,21 +620,8 @@ export const useAccount = (): UseAccountReturnType => {
   const resetEncryptKey = useCallback(async () => {
     setIsLoading(true);
     if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION && user.uid !== undefined) {
-      // 新しい鍵を端末内で作る（Virgil は使わない。Card の作り直しもしない）。
-      // 続くバックアップのフォームでPINを受け取り、台帳publish+KMSバックアップまで行う（migrateIdentityKey）。
-      // その前に中断しても、リセット中の印があるので次回起動で旧鍵の復元へ戻らずバックアップを再開する
-      const { isOK } = await migration.beginNewIdentityKey(user.uid);
-      if (isOK) {
-        clearPublicKeyLedgerCache();
-        // e3kit 側に残る古い鍵も端末から捨てる（Virgil には問い合わせない）。残しておくと、リセット後も
-        // この端末だけ古い鍵でプロジェクトを開けてしまい、再共有が要ることに気づけない
-        try {
-          await e3kit.cleanupEncryptKey();
-        } catch (e) {
-          console.log('[resetEncryptKey] cleanup error', e);
-        }
-        await e3kit.purgeLocalKeys();
-      }
+      // 新しい鍵を端末内で作る（Virgil は使わない。Card の作り直しもしない）
+      const isOK = await beginNewKeyOnDevice(user.uid);
       setIsLoading(false);
       return { isOK };
     }
