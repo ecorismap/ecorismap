@@ -130,7 +130,8 @@ appId: jp.co.ecoris.ecorismap
 - extendedWaitUntil:
     visible:
       id: 'home-measure-text'
-      text: '距離 [\d.,]+ k?m'
+      # 水平距離に続けて、沿面距離（計算中はその旨）と標高の行が出る
+      text: '水平 [\d.,]+ k?m[\s\S]*'
     timeout: 10000
 - takeScreenshot: 11-map-measure
 - tapOn:
