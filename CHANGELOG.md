@@ -16,12 +16,16 @@
 - Tracks recorded with an external receiver can be thinned by accuracy or by distance and keep the fix type and ellipsoidal height (exported as geoidheight in GPX). The new track layer color type "GNSS quality" colors them by fix type (FIX green / FLOAT orange) in 2D and 3D, and is switched on automatically the first time such a track is saved. Tapping a track point shows the fix type and accuracy
 - Added connection to external GNSS receivers over classic Bluetooth (SPP) on Android, for receivers that do not offer Bluetooth LE. Pair the receiver in the Android Bluetooth settings and choose it under "Bluetooth (paired)" in the GPS settings
 - Added recording of the raw output of an external GNSS receiver and the NTRIP corrections to files, for post-processing (PPK) with tools such as RTKLIB. Recording is started and stopped in the GPS settings, where the recorded files can be shared as a zip or deleted
-- Added distance measurement to the 3D view on the web. It also shows the distance along the terrain and the elevation difference
+- Added distance measurement to the 3D view (iOS/Android and the web). Distance measurement, in 2D as well, now also shows the distance along the terrain, the elevations of the start and end points and their difference
 - On the web, maps with "High resolution" turned on are now drawn sharper on high-DPI screens
 - Added PMTiles maps (vector, raster and pbf) to PDF export
 - Added the recorder's name and line color to the track popup and the track summary, so you can tell whose track it is in a shared project
 - Added bulk resharing of encryption keys: administrators can find the members who reset their key in all the projects they manage and reshare the key with them at once from the key button in the project list
 - Before the encryption key is reset, the app now shows how many shared projects will not open until the key is reshared and how many of your own projects can never be decrypted again. "Forgot your encryption password (PIN)?" is now a separate link from the login password reset
+- Administrators can now remove members from a shared project. Previously only the owner could
+- Changed encryption key management: keys for new registrations and key resets are now created on the device, and the key check at login no longer waits for the external key service, so logging in is not held up when that service is slow. Logging in no longer shows the "encryption key restored" message
+- Added bulk conversion of data left in the old encryption format on the web. "Convert old data" and "Migrate encryption" in the project list convert it without opening each project; the migration can be run by owners and administrators
+- Added a connection to Claude Desktop on the web (read-only). With the EcorisMap extension, Claude on your PC can read your shared projects, and the data is decrypted on that PC. Set it up from "Connect with Claude desktop" in the account settings
 - Improved track export: before starting, it shows the number of points and photos and lets you include photos or export the track only, and it can be cancelled with progress shown. Export from the data list also asks for confirmation, shows progress and can be cancelled
 - Improved elevation data by unifying the source to Mapterhorn and decoding it natively, which makes the 3D view, viewshed and long-press elevation much faster
 - Improved elevation data downloads to also fetch the surrounding area used for the distant view in 3D
@@ -72,6 +76,8 @@
 - Fixed points on the screen flickering constantly on iOS while the current location marker was turning with the device's heading
 - Fixed GeoJSON and GPX files imported with the file picker on iOS being imported again at the next launch
 - Fixed the current location follow mode turning off by itself on the web, and choosing a color swatch on the web making the color opaque
+- Fixed the OK and Cancel buttons of several dialogs (such as the proximity alert settings) both being gray and hard to tell apart. Confirm is now blue, and the order is Cancel on the left and confirm on the right
+- Fixed bulk resharing of encryption keys showing an ID instead of the e-mail address for members of archived projects
 - Fixed many other issues found in code reviews
 - Fixed several security issues found in a security review
 
@@ -89,12 +95,16 @@
 - 外部GNSS受信機での軌跡は、精度または距離で間引いて記録できるようにし、Fix種別と楕円体高も残すようにしました（GPXではgeoidheightとして出力）。軌跡レイヤのカラータイプに「測位品質」を追加し、2D・3DでFix種別ごとに色分け（FIXは緑、FLOATは橙）できます。外部GNSSの軌跡を初めて保存したときに自動でこのカラータイプに切り替わります。軌跡の点をタップするとFix種別と精度を表示します
 - Androidで、Bluetooth LEを持たない外部GNSS受信機にBluetooth（SPP）で接続できるようにしました。AndroidのBluetooth設定で受信機とペアリングし、GPSの設定の「Bluetooth（ペアリング済み）」から選びます
 - 外部GNSS受信機のRAWデータとNTRIPの補正データをファイルに記録できるようにしました。RTKLIBなどでの後処理（PPK）に使えます。GPSの設定で記録を開始・停止し、記録したファイルをzipで共有・削除できます
-- Web版の3D表示で距離を測定できるようにしました。起伏に沿った距離と標高差も表示します
+- 3D表示で距離を測定できるようにしました（iOS/Android・Web）。2Dの距離測定も含め、起伏に沿った距離、起点・終点の標高と標高差を表示します
 - Web版で、「高解像度」をオンにした地図を高解像度の画面でよりくっきり表示するようにしました
 - PDF出力にPMTiles（ベクタ・ラスタ・pbf）の地図を含めるようにしました
 - 軌跡のポップアップと軌跡サマリーに、記録者の名前と線の色を表示するようにしました。共有プロジェクトで誰の軌跡か分かります
 - 暗号化キーの一括再共有を追加しました。管理者は、プロジェクト一覧の鍵ボタンから、管理している全プロジェクトで鍵をリセットしたメンバーを探し、まとめて再共有できます
 - 暗号化キーをリセットする前に、再共有されるまで開けなくなる共有プロジェクトの数と、二度と復号できなくなる自分だけのプロジェクトの数を示すようにしました。「暗号化パスワード（PIN）をお忘れですか？」をログインパスワードの再設定とは別のリンクにしました
+- 管理者も共有プロジェクトのメンバーを外せるようにしました。これまではオーナーだけでした
+- 暗号化キーの管理方法を変更しました。新規登録と暗号化キーのリセットでは鍵を端末内で作り、ログイン時の鍵の確認で外部の鍵管理サービスの応答を待たないようにしました（そのサービスが遅いときにログインが止まりません）。ログイン時の「暗号化キーを復元しました」の表示もやめました
+- Web版に、古い暗号方式のまま残るデータの一括変換を追加しました。プロジェクト一覧の「旧データの変換」「暗号方式の移行」で、プロジェクトを1つずつ開かずに変換できます。移行はオーナーと管理者が実行できます
+- Web版に、Claudeデスクトップとの接続を追加しました（読み取りのみ）。EcorisMapの拡張機能を入れると、パソコンのClaudeから共有プロジェクトを読めます。データの復号はそのパソコンの中で行います。アカウント設定の「Claudeデスクトップと接続」から設定します
 - 軌跡のエクスポートで、開始前に点数と写真の枚数を示し、写真を含めるか軌跡のみにするかを選べるようにしました。進捗を表示し、途中で中止もできます。データ一覧のエクスポートにも開始前の確認・進捗表示・中止を追加しました
 - 標高データの取得元をMapterhornに統一し、デコードをネイティブ化しました。3D表示・可視領域・長押しの標高表示が大幅に速くなります
 - 標高データのダウンロードで、3Dの遠景に使う周辺の範囲も取得するようにしました
@@ -145,6 +155,8 @@
 - iOSで、現在地マーカーが端末の向きに合わせて回っている間、画面内のポイントが絶えずちらつく問題を修正しました
 - iOSで、ファイル選択から取り込んだGeoJSON・GPXが次の起動でもう一度取り込まれる問題を修正しました
 - Web版で、現在地の追従がひとりでに外れる問題と、色の見本を選ぶと不透明になる問題を修正しました
+- 接近通知の設定などのダイアログで、OKとキャンセルがどちらも灰色で区別しにくい問題を修正しました。決定は青、並びは左がキャンセル・右が決定に統一しました
+- 暗号化キーの一括再共有で、アーカイブ済みプロジェクトのメンバーがメールアドレスではなくIDで表示される問題を修正しました
 - コードレビューで見つかったそのほか多くの問題を修正しました
 - セキュリティレビューで見つかった複数の問題を修正しました
 
