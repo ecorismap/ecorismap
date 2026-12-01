@@ -779,6 +779,7 @@
       "stopDownload": "Do you want to stop the download?",
       "resumeDownload": "The download was interrupted. Resume from where it left off?",
       "resumeIncompleteDownload": "There is an incomplete map download. Resume from where it left off?",
+      "registerNewKeyWithoutLegacy": "Your previous encryption key could not be verified.\n\nThis may be a temporary connection problem. Please cancel first and log in again after a while.\n\nIf it keeps failing, you can register a new encryption key and continue using the app. In that case, old data saved with the previous method can no longer be read, and to open shared projects the administrator of each project must re-share the encryption key with you.\n\nRegister a new encryption key?",
       "sendMailForActivate": "Your account has not been activated. \nWould you like to send an activation email?",
       "migrateEncryptPinMismatch": "The entered PIN does not match your current encryption key. If you continue, this PIN will be used as your encryption key from now on. Continue?"
     },
@@ -814,6 +815,8 @@
       "emailInUse": "That email address is already in use.",
       "signupRestricted": "This email address cannot be registered. Account sign-up requires approval from the operator. You can also use \"Connect with Google\".",
       "signinRestricted": "Sign-in is unavailable because your organization account has been restricted. Please contact your organization's administrator or the operator.",
+      "legacyKeyUnreachable": "Your previous encryption key could not be verified. Please log in again after a while.",
+      "registNewKeyAfterLegacyUnreachable": "A new encryption key will be registered. Please enter a new encryption password (PIN). To open shared projects, ask the administrator of each project to re-share the encryption key.",
       "errorInitEncrypt": "There is a problem with the encryption initialization.",
       "failedInitializeEncrypt": "Failed to initialize encryption",
       "reloginRequired": "This data was restored after logging out, so syncing requires signing in again.\nPlease log out, log in, restore the backup again, and then retry download/upload.\n(Your current data will be backed up automatically when you log out.)",
