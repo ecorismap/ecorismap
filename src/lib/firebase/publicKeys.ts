@@ -27,6 +27,9 @@ const fetchPublicKey = async (uid: string): Promise<LedgerPublicKey | undefined>
   return { publicKey: data.publicKey, keyVersion: data.keyVersion, createdAt: data.createdAt };
 };
 
+/** キャッシュを通さずに台帳を読む（鍵が作り直されたかを確かめる用。キャッシュは書き換えない） */
+export const fetchPublicKeyFromLedger = fetchPublicKey;
+
 /** 台帳から現行の公開鍵を取得する。未登録なら undefined。 */
 export const getPublicKeyFromLedger = async (uid: string): Promise<LedgerPublicKey | undefined> => {
   const cached = ledgerCache.get(uid);
