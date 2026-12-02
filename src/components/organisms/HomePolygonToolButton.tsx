@@ -1,14 +1,17 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { COLOR, POLYGONTOOL } from '../../constants/AppConstants';
+import { POLYGONTOOL } from '../../constants/AppConstants';
 import { DrawToolType, PolygonToolType } from '../../types';
 
 import { Button } from '../atoms';
+import { toolButtonStyle } from '../../utils/toolButtonStyle';
 import { t } from 'i18next';
 
 interface Props {
   disabled?: boolean;
   currentDrawTool: DrawToolType;
+  //地図移動へ一時的に持ち替えている間の、持ち替え前の道具
+  pausedDrawTool?: DrawToolType;
   selectDrawTool: (value: DrawToolType) => void;
   setPolygonTool: React.Dispatch<React.SetStateAction<PolygonToolType>>;
   //ツールパレットがあるレイヤでは、フリーの入口はパレット側に置くのでここでは出さない
@@ -25,7 +28,7 @@ const styles = StyleSheet.create({
 });
 
 export const HomePolygonToolButton = React.memo((props: Props) => {
-  const { disabled, currentDrawTool, selectDrawTool, setPolygonTool, hideHandwriting } = props;
+  const { disabled, currentDrawTool, pausedDrawTool, selectDrawTool, setPolygonTool, hideHandwriting } = props;
 
   return (
     <View style={styles.container}>
@@ -35,9 +38,7 @@ export const HomePolygonToolButton = React.memo((props: Props) => {
           id={'PLOT_POLYGON'}
           name={POLYGONTOOL.PLOT_POLYGON}
           disabled={disabled}
-          backgroundColor={
-            disabled ? COLOR.ALFAGRAY : currentDrawTool === 'PLOT_POLYGON' ? COLOR.ALFARED : COLOR.ALFABLUE
-          }
+          {...toolButtonStyle({ disabled, active: currentDrawTool === 'PLOT_POLYGON', paused: pausedDrawTool === 'PLOT_POLYGON' })}
           borderRadius={10}
           onPress={() => {
             setPolygonTool('PLOT_POLYGON');
@@ -53,9 +54,7 @@ export const HomePolygonToolButton = React.memo((props: Props) => {
             id={'HANDWRITING_POLYGON'}
             name={POLYGONTOOL.HANDWRITING_POLYGON}
             disabled={disabled}
-            backgroundColor={
-              disabled ? COLOR.ALFAGRAY : currentDrawTool === 'HANDWRITING_POLYGON' ? COLOR.ALFARED : COLOR.ALFABLUE
-            }
+            {...toolButtonStyle({ disabled, active: currentDrawTool === 'HANDWRITING_POLYGON', paused: pausedDrawTool === 'HANDWRITING_POLYGON' })}
             borderRadius={10}
             onPress={() => {
               setPolygonTool('HANDWRITING_POLYGON');

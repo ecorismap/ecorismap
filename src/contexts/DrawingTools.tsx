@@ -43,6 +43,8 @@ export interface CurrentTools {
   currentPointTool: PointToolType;
   currentLineTool: LineToolType;
   currentPolygonTool: PolygonToolType;
+  //地図移動へ一時的に持ち替えている間の、持ち替え前の道具（戻り先）。それ以外はundefined
+  pausedDrawTool?: DrawToolType;
 }
 
 // Drag event interface
@@ -137,6 +139,7 @@ export interface DrawingToolsContextType {
   currentPointTool: PointToolType;
   currentLineTool: LineToolType;
   currentPolygonTool: PolygonToolType;
+  pausedDrawTool?: DrawToolType;
 }
 
 export const DrawingToolsContext = React.createContext<DrawingToolsContextType>({} as DrawingToolsContextType);
