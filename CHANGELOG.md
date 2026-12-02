@@ -1,6 +1,6 @@
 # Change Log
 
-## [0.7.0]　- 2026-11-28
+## [0.7.0]　- 2026-12-02
 
 - Added a 3D terrain view to the iOS/Android app. Layer data and vector PMTiles are drawn on the terrain and can be tapped to show their attributes, and the compass, GPS location marker and the track being recorded are shown in 3D
 - Added track replay and the track summary focus marker to the 3D view

@@ -2,7 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { t } from '../i18n/config';
 
 export const AppID = 'jp.co.ecoris.ecorismap';
-export const VERSION = 'Version 0.7.0';
+export const VERSION = 'Version 0.7.1';
 // Firebaseエミュレータへつなぐか（E2E用: yarn e2e:web:emu）。
 // __DEV__ はビルド時定数で、リリースビルドではこの式ごと false に畳まれる。本番のバンドルにエミュレータへの経路は残らない。
 export const USE_FIREBASE_EMULATOR: boolean = __DEV__ && process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR === '1';
