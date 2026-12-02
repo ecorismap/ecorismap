@@ -24,6 +24,7 @@ import { useRootRoute } from '../../contexts/RootNavigationContext';
 import { isBrushTool, isEraserTool, isHandwritingTool, isStampTool } from '../../utils/General';
 import { HandwritingSubToolType, MapMemoToolGroupType, MapMemoToolType } from '../../types';
 import { ConfirmAsync } from '../molecules/AlertAsync';
+import { toolButtonStyle } from '../../utils/toolButtonStyle';
 import { HomeModalStyleSettings } from './HomeModalStyleSettings';
 import { HomeToolPalette } from './HomeToolPalette';
 import { getToolPalette } from '../../constants/ToolPalette';
@@ -36,9 +37,9 @@ export const HomeDrawTools = React.memo(() => {
     isEditingObject,
     isAreaSelected,
     currentDrawTool,
-    currentPointTool,
     currentLineTool,
     currentPolygonTool,
+    pausedDrawTool,
     featureButton,
     selectDrawTool,
     setLineTool,
@@ -106,6 +107,12 @@ export const HomeDrawTools = React.memo(() => {
     isHandwritingTool(currentDrawTool) ||
     (currentDrawTool === 'MOVE' && isHandwritingTool(featureButton === 'POLYGON' ? currentPolygonTool : currentLineTool));
   const hwActive = handwritingActive || eraserActive;
+  //地図移動へ持ち替え中は、手書きのボタンを赤（選択中）ではなく「一時停止中」の見た目にする
+  const hwPaused = currentDrawTool === 'MOVE' && handwritingActive;
+  const hwButtonStyle = (group: MapMemoToolGroupType | MapMemoToolGroupType[], disabled = false) => {
+    const inGroup = handwritingActive && (Array.isArray(group) ? group.includes(hwGroup) : hwGroup === group);
+    return toolButtonStyle({ disabled, active: inGroup && !hwPaused, paused: inGroup && hwPaused });
+  };
   const hwGroup: MapMemoToolGroupType = eraserActive
     ? 'ERASER'
     : isStampTool(handwritingSubTool)
@@ -127,9 +134,6 @@ export const HomeDrawTools = React.memo(() => {
   //（抜けるのは確定・キャンセル。undo・削除・地図移動は移動中も使うので対象外）
   const isToolLocked = isAreaSelected;
 
-  //地図移動ツールへ持ち替えている間も作図セッションは続いているため、持ち替え前の道具で判定する
-  //（ツール名だけで見ると未選択に見え、編集中なのにボタンが消灯する）
-  const activePointTool = currentDrawTool === 'MOVE' ? currentPointTool : currentDrawTool;
   //ポイントはタップで選ぶと位置の移動そのものになるので、追加の道具は移動ボタンに持ち替える
   //（なげなわの移動選択は別。そちらは道具を無効にしたまま残す）
   const isPointObjectSelected = isSelectedDraw && !isAreaSelected;
@@ -297,9 +301,12 @@ export const HomeDrawTools = React.memo(() => {
                 id={'PLOT_POINT'}
                 name={POINTTOOL.PLOT_POINT}
                 disabled={isToolLocked}
-                backgroundColor={
-                  isToolLocked ? COLOR.ALFAGRAY : activePointTool === 'PLOT_POINT' ? COLOR.ALFARED : COLOR.ALFABLUE
-                }
+                //地図移動へ持ち替えている間も作図は続いているので、消灯させず「一時停止中」で残す
+                {...toolButtonStyle({
+                  disabled: isToolLocked,
+                  active: currentDrawTool === 'PLOT_POINT',
+                  paused: pausedDrawTool === 'PLOT_POINT',
+                })}
                 borderRadius={10}
                 onPress={() => selectDrawTool('PLOT_POINT')}
                 labelText={t('Home.label.plotPoint')}
@@ -313,7 +320,7 @@ export const HomeDrawTools = React.memo(() => {
               <Button
                 testID="home-draw-move-point"
                 name={DRAWTOOL.MOVE_POINT}
-                backgroundColor={currentDrawTool === 'MOVE' ? COLOR.ALFABLUE : COLOR.ALFARED}
+                {...toolButtonStyle({ active: currentDrawTool !== 'MOVE', paused: currentDrawTool === 'MOVE' })}
                 borderRadius={10}
                 onPress={() => selectDrawTool('PLOT_POINT')}
                 labelText={t('Home.label.movePoint')}
@@ -325,6 +332,7 @@ export const HomeDrawTools = React.memo(() => {
             <HomeLineToolButton
               disabled={isToolLocked}
               currentDrawTool={currentDrawTool}
+              pausedDrawTool={pausedDrawTool}
               selectDrawTool={selectDrawTool}
               setLineTool={setLineTool}
             />
@@ -343,9 +351,7 @@ export const HomeDrawTools = React.memo(() => {
                   testID="home-draw-handwriting-line"
                   name={LINETOOL.HANDWRITING_LINE}
                   disabled={isToolLocked}
-                  backgroundColor={
-                    isToolLocked ? COLOR.ALFAGRAY : handwritingActive && hwGroup === 'PEN' ? COLOR.ALFARED : COLOR.ALFABLUE
-                  }
+                  {...hwButtonStyle('PEN', isToolLocked)}
                   borderRadius={10}
                   onPress={pressPenButton}
                   labelText={t('Home.label.handwritingLine')}
@@ -361,13 +367,7 @@ export const HomeDrawTools = React.memo(() => {
                       // @ts-ignore
                       name={hwToolPaletteIcon}
                       disabled={isToolLocked}
-                      backgroundColor={
-                        isToolLocked
-                          ? COLOR.ALFAGRAY
-                          : handwritingActive && (hwGroup === 'STAMP' || hwGroup === 'BRUSH')
-                            ? COLOR.ALFARED
-                            : COLOR.ALFABLUE
-                      }
+                      {...hwButtonStyle(['STAMP', 'BRUSH'], isToolLocked)}
                       borderRadius={10}
                       onPress={() => setHwToolPaletteOpen(true)}
                       labelText={t('Home.label.tools')}
@@ -380,7 +380,7 @@ export const HomeDrawTools = React.memo(() => {
                       <Button
                         testID="home-draw-tools-stamp"
                         name={MAPMEMOTOOL.STAMP}
-                        backgroundColor={handwritingActive && hwGroup === 'STAMP' ? COLOR.ALFARED : COLOR.ALFABLUE}
+                        {...hwButtonStyle('STAMP')}
                         borderRadius={10}
                         onPress={() => {
                           setHwToolPaletteOpen(false);
@@ -394,7 +394,7 @@ export const HomeDrawTools = React.memo(() => {
                       <Button
                         testID="home-draw-tools-brush"
                         name={MAPMEMOTOOL.BRUSH}
-                        backgroundColor={handwritingActive && hwGroup === 'BRUSH' ? COLOR.ALFARED : COLOR.ALFABLUE}
+                        {...hwButtonStyle('BRUSH')}
                         borderRadius={10}
                         onPress={() => {
                           setHwToolPaletteOpen(false);
@@ -426,7 +426,7 @@ export const HomeDrawTools = React.memo(() => {
                         // @ts-ignore 現在のスタンプ種別のアイコンを表示
                         (handwritingActive && hwGroup === 'STAMP' && STAMP[handwritingSubTool]) || MAPMEMOTOOL.STAMP
                       }
-                      backgroundColor={handwritingActive && hwGroup === 'STAMP' ? COLOR.ALFARED : COLOR.ALFABLUE}
+                      {...hwButtonStyle('STAMP')}
                       borderRadius={10}
                       testID="home-draw-stamp"
                       onPress={pressStampButton}
@@ -440,7 +440,7 @@ export const HomeDrawTools = React.memo(() => {
                         // @ts-ignore 現在のブラシ種別のアイコンを表示
                         (handwritingActive && hwGroup === 'BRUSH' && BRUSH[handwritingSubTool]) || MAPMEMOTOOL.BRUSH
                       }
-                      backgroundColor={handwritingActive && hwGroup === 'BRUSH' ? COLOR.ALFARED : COLOR.ALFABLUE}
+                      {...hwButtonStyle('BRUSH')}
                       borderRadius={10}
                       testID="home-draw-brush"
                       onPress={pressBrushButton}
@@ -501,6 +501,7 @@ export const HomeDrawTools = React.memo(() => {
             <HomePolygonToolButton
               disabled={isToolLocked}
               currentDrawTool={currentDrawTool}
+              pausedDrawTool={pausedDrawTool}
               selectDrawTool={selectDrawTool}
               setPolygonTool={setPolygonTool}
               //区分パレット（植生図）は描き方を変えないので、手書き・プロットのボタンは残す

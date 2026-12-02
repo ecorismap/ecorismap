@@ -14,6 +14,7 @@ import { HomeModalCategoryPicker } from './HomeModalCategoryPicker';
 import { HomeModalSubToolPicker } from './HomeModalSubToolPicker';
 import { getFieldOptions } from '../../constants/ToolPalette';
 import { resolveCodeField } from '../../utils/Layer';
+import { toolButtonStyle } from '../../utils/toolButtonStyle';
 
 interface Props {
   items: ToolPaletteItemType[];
@@ -276,13 +277,12 @@ export const HomeToolPalette = React.memo(({ items, featureType }: Props) => {
               color={buttonProps.color}
               iconBackgroundColor={buttonProps.iconBackgroundColor}
               disabled={isItemDisabled(item)}
-              backgroundColor={
-                isItemDisabled(item)
-                  ? COLOR.ALFAGRAY
-                  : isItemActive(item)
-                  ? COLOR.ALFARED
-                  : COLOR.ALFABLUE
-              }
+              //地図移動へ持ち替え中は、選択中の道具を赤ではなく「一時停止中」の見た目にする
+              {...toolButtonStyle({
+                disabled: isItemDisabled(item),
+                active: isItemActive(item) && currentDrawTool !== 'MOVE',
+                paused: isItemActive(item) && currentDrawTool === 'MOVE',
+              })}
               borderRadius={10}
               onPress={() => pressItem(item)}
               labelText={buttonProps.label}

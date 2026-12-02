@@ -6,6 +6,7 @@ import { DrawingToolsContext } from '../../contexts/DrawingTools';
 import { MapMemoContext } from '../../contexts/MapMemo';
 import { isTablet } from 'react-native-device-info';
 import { t } from '../../i18n/config';
+import { toolButtonStyle } from '../../utils/toolButtonStyle';
 
 //作図（点・線・面）とマップメモの両ツールバーで共通のボタン群。
 //表示するかどうか（表示条件）は呼び出し側が持ち、並び順も呼び出し側で決める
@@ -19,13 +20,15 @@ const styles = StyleSheet.create({
 });
 
 export const SelectToolButton = React.memo(({ disabled = false }: { disabled?: boolean }) => {
-  const { currentDrawTool, selectDrawTool } = useContext(DrawingToolsContext);
+  const { currentDrawTool, pausedDrawTool, selectDrawTool } = useContext(DrawingToolsContext);
   return (
     <View style={styles.button}>
       <Button
         testID="home-draw-select"
         name={DRAWTOOL.SELECT}
-        backgroundColor={currentDrawTool === 'SELECT' ? COLOR.ALFARED : disabled ? COLOR.ALFAGRAY : COLOR.ALFABLUE}
+        {...(currentDrawTool === 'SELECT'
+          ? toolButtonStyle({ active: true })
+          : toolButtonStyle({ disabled, paused: pausedDrawTool === 'SELECT' }))}
         borderRadius={10}
         disabled={disabled}
         onPress={() => selectDrawTool('SELECT')}
