@@ -311,6 +311,13 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
   const zoomRestoreTimerRef = useRef<NodeJS.Timeout | null>(null);
   //地図移動ツールに切り替える前のツール。もう一度押したときの戻り先
   const toolBeforeMoveRef = useRef<DrawToolType | undefined>(undefined);
+  //同じ戻り先を画面にも出す（持ち替え中の道具ボタンを「一時停止中」の見た目にするため）。
+  //判定は同期で読むrefで行い、こちらは表示専用
+  const [toolBeforeMove, setToolBeforeMove] = useState<DrawToolType | undefined>(undefined);
+  const rememberToolBeforeMove = useCallback((value: DrawToolType | undefined) => {
+    toolBeforeMoveRef.current = value;
+    setToolBeforeMove(value);
+  }, []);
   // 長押しポップアップが表示されたタッチでは、リリース時のフィーチャー選択を抑止する
   const longPressFiredRef = useRef(false);
   // iOS Google MapsでonPanDragが発火しないため、PanResponder側でGPS追従解除を行う用のref
@@ -1683,7 +1690,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
     revertErasedSymbols();
     resetDrawTools();
     setDrawTool('NONE');
-    toolBeforeMoveRef.current = undefined;
+    rememberToolBeforeMove(undefined);
     //飛翔図は1本＝1個体なので、やめたときも属性を未選択へ戻して選び直してもらう
     if (editingLayer?.toolPalette === 'HISYOU') clearPaletteFieldValues(editingLayer.id);
     if (route.params?.mode === 'editPosition') finishEditPosition(true);
@@ -1693,6 +1700,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
     editingLayer?.toolPalette,
     finishEditPosition,
     hasUnsavedDrawing,
+    rememberToolBeforeMove,
     resetDrawTools,
     revertErasedSymbols,
     route.params?.mode,
@@ -1782,13 +1790,14 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
             //もう一度押したら地図移動に切り替える前のツールへ戻す。
             //編集中に「押した同じボタンで戻れない」と、元のツールを探して押す必要があり気づきにくい
             setDrawTool(toolBeforeMoveRef.current ?? 'NONE');
-            toolBeforeMoveRef.current = undefined;
+            rememberToolBeforeMove(undefined);
           } else {
             //戻り先を覚えておく（作図・編集用のツールのときだけ。NONE等は覚えない）
-            toolBeforeMoveRef.current =
+            rememberToolBeforeMove(
               isPlotTool(currentDrawTool) || isHandwritingTool(currentDrawTool) || currentDrawTool === 'SELECT'
                 ? currentDrawTool
-                : undefined;
+                : undefined
+            );
             setDrawTool(value);
           }
         }
@@ -1811,6 +1820,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       isEditingDraw,
       isEditingObject,
       isSelectedDraw,
+      rememberToolBeforeMove,
       resetDrawTools,
       revertErasedSymbols,
       setDrawTool,
@@ -3866,6 +3876,8 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
   );
 
   // DrawingToolsContextの値をメモ化（SVG描画要素を除外）
+  //地図移動へ一時的に持ち替えている間、持ち替え前の道具（戻り先）。それ以外はundefined
+  const pausedDrawTool = currentDrawTool === 'MOVE' ? toolBeforeMove : undefined;
   const drawingToolsContextValue = useMemo(
     () => ({
       // Drawing states (grouped for better memoization)
@@ -3883,6 +3895,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
         currentPointTool,
         currentLineTool,
         currentPolygonTool,
+        pausedDrawTool,
       },
 
       // Tool actions (stable references)
@@ -3944,6 +3957,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       currentPointTool,
       currentLineTool,
       currentPolygonTool,
+      pausedDrawTool,
     }),
     [
       isEditingDraw,
@@ -3956,6 +3970,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       currentPointTool,
       currentLineTool,
       currentPolygonTool,
+      pausedDrawTool,
       selectFeatureButton,
       pressFeatureButton,
       selectDrawTool,

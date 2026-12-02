@@ -1,14 +1,17 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { COLOR, LINETOOL } from '../../constants/AppConstants';
+import { LINETOOL } from '../../constants/AppConstants';
 import { DrawToolType, LineToolType } from '../../types';
 
 import { Button } from '../atoms';
+import { toolButtonStyle } from '../../utils/toolButtonStyle';
 import { t } from 'i18next';
 
 interface Props {
   disabled?: boolean;
   currentDrawTool: DrawToolType;
+  //地図移動へ一時的に持ち替えている間の、持ち替え前の道具
+  pausedDrawTool?: DrawToolType;
   selectDrawTool: (value: DrawToolType) => void;
   setLineTool: React.Dispatch<React.SetStateAction<LineToolType>>;
 }
@@ -23,7 +26,7 @@ const styles = StyleSheet.create({
 });
 
 export const HomeLineToolButton = React.memo((props: Props) => {
-  const { disabled, currentDrawTool, selectDrawTool, setLineTool } = props;
+  const { disabled, currentDrawTool, pausedDrawTool, selectDrawTool, setLineTool } = props;
 
   return (
     <View style={styles.container}>
@@ -33,7 +36,7 @@ export const HomeLineToolButton = React.memo((props: Props) => {
           id={'PLOT_LINE'}
           name={LINETOOL.PLOT_LINE}
           disabled={disabled}
-          backgroundColor={disabled ? COLOR.ALFAGRAY : currentDrawTool === 'PLOT_LINE' ? COLOR.ALFARED : COLOR.ALFABLUE}
+          {...toolButtonStyle({ disabled, active: currentDrawTool === 'PLOT_LINE', paused: pausedDrawTool === 'PLOT_LINE' })}
           borderRadius={10}
           onPress={() => {
             setLineTool('PLOT_LINE');
