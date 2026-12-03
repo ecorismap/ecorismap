@@ -11,6 +11,7 @@ import {
   openLayers,
   openLayerSettings,
   sheetBack,
+  sheetClose,
   text,
 } from '../support/app';
 
@@ -26,6 +27,17 @@ test.describe('10. レイヤ', () => {
     await page.getByTestId('layeredit-save').click();
     await sheetBack(page);
     await expect.poll(() => layerNames(page)).toContain('テスト点');
+  });
+
+  test('LAYER-2c 閉じたシートは、Tabキーでフォーカスを回しても画面に戻らない', async ({ page }) => {
+    // 閉じたシートはDOMに残る。×へフォーカスが移ると、ブラウザが外枠をスクロールしてシートが戻っていた
+    await openLayers(page);
+    await sheetClose(page);
+    const close = page.getByTestId('sheet-close');
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press('Tab');
+      await expect(close).not.toBeInViewport({ timeout: 500 });
+    }
   });
 
   test('LAYER-4 レイヤ名を変えて保存できる。削除できる', async ({ page }) => {

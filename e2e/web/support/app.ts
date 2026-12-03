@@ -172,10 +172,18 @@ export async function sheetBack(page: Page) {
 
 /** ボトムシートを閉じる */
 export async function sheetClose(page: Page) {
-  // 開くアニメーションの最中に押すと効かないことがある。画面の外へ出るまで確かめ、残っていれば押し直す
+  // 開くアニメーションの最中に押すと効かないことがある。画面の外へ出るまで確かめ、残っていれば押し直す。
+  // すでに画面の外にあるときは押さない。Playwrightは押す前に相手を画面内へスクロールさせるので、
+  // 閉じ終わったシートを押し直すと、シートの外枠がスクロールして閉じたシートが画面に戻ってしまう
+  // （地図の作り直しでクリックの完了が遅れ、時間切れ扱いになったあとの押し直しで起きていた）
   const close = page.getByTestId('sheet-close');
+  const inViewport = () =>
+    close.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+    });
   await expect(async () => {
-    await close.click({ timeout: 2000 });
+    if (await inViewport()) await close.click({ timeout: 2000 });
     await expect(close).not.toBeInViewport({ timeout: 2000 });
   }).toPass({ timeout: 20_000 });
 }
