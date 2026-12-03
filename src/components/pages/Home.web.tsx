@@ -159,7 +159,12 @@ export default function HomeScreen() {
     useContext(AppStateContext);
 
   // BottomSheetNavigationContext
-  const { currentRouteName, setIsBottomSheetOpen, bottomSheetRef: navSheetRef } = useBottomSheetNavigation();
+  const {
+    currentRouteName,
+    isBottomSheetOpen,
+    setIsBottomSheetOpen,
+    bottomSheetRef: navSheetRef,
+  } = useBottomSheetNavigation();
 
   // 実際のBottomSheetをAppStateのrefとナビゲーションContextのrefの両方に接続する
   // （ContextのsnapToIndex/closeBottomSheetが実シートに効くようにするため）
@@ -419,6 +424,10 @@ export default function HomeScreen() {
         {!isEditingRecord && !isEditingLayer && !isEditingMap && (
           <Pressable
             testID="sheet-close"
+            //閉じたシートは画面の下へ追い出されているだけで、DOMには残っている。Tabキーでこのボタンへ
+            //フォーカスが移ると、ブラウザがボタンを見せようとしてシートの外枠をスクロールし、閉じたはずの
+            //シートが画面に戻る（内部では閉じたままなので×も効かない）。閉じている間はTabの対象から外す
+            tabIndex={isBottomSheetOpen ? 0 : -1}
             style={{
               position: 'absolute',
               right: 0,
@@ -435,7 +444,7 @@ export default function HomeScreen() {
         )}
       </View>
     );
-  }, [isEditingRecord, isEditingLayer, isEditingMap, onCloseBottomSheet, currentRouteName]);
+  }, [isEditingRecord, isEditingLayer, isEditingMap, isBottomSheetOpen, onCloseBottomSheet, currentRouteName]);
 
   // ========== レイヤースタイル関連の処理 ==========
 
