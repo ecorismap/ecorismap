@@ -132,7 +132,7 @@
       "failGetUids": "ユーザーIDの取得に失敗しました",
       "failGetProjects": "プロジェクトの取得に失敗しました",
       "cannotLoadProject": "読み込めないプロジェクトがあります。暗号化キーをリセットした場合は、プロジェクトの管理者またはメンバーに暗号化キーの再共有を依頼してください。",
-      "cannotLoadLegacyProject": "以前の暗号方式のプロジェクト{{num}}件を読み込めませんでした。時間をおいて「更新」を押してください。それでも読み込めない場合は、プロジェクトのオーナーに新しい暗号方式への移行を依頼してください。"
+      "cannotLoadLegacyProject": "以前の暗号方式のままのプロジェクト{{num}}件は、このバージョンでは開けません。"
     },
     "EncryptPassword": "暗号化パスワード",
     "customLabel": "カスタムラベル",
@@ -627,10 +627,6 @@
       "includeArchive": "アーカイブを含む",
       "archive": "アーカイブ",
       "restore": "復元",
-      "migrateDek": "暗号方式の移行({{num}}件)",
-      "migrating": "プロジェクトを移行中... ({{done}}/{{total}})",
-      "convertOldData": "旧データの変換",
-      "convertingOldData": "旧データを変換中... ({{done}}/{{total}})",
       "reshareKeysCheck": "暗号化キーの再共有",
       "reshareKeysChecking": "再共有が必要なメンバーを確認中... ({{done}}/{{total}})",
       "reshareKeysRunning": "暗号化キーを再共有中... ({{done}}/{{total}})",
@@ -641,17 +637,9 @@
     },
     "confirm": {
       "archive": "このプロジェクトをアーカイブしますか？アーカイブすると通常の一覧に表示されなくなります。",
-      "restore": "このプロジェクトを復元しますか？",
-      "migrateDek": "自分がオーナーまたは管理者の未移行プロジェクト{{num}}件を、新しい暗号方式(管理者によるメンバー追加が可能)へ移行します。移行後は旧バージョンのアプリではこれらのプロジェクトを開けなくなります。実行しますか？",
-      "convertOldData": "新しい暗号方式のプロジェクトを順に調べ（アーカイブ済みを含む）、以前の暗号方式のまま残っている自分のデータを新しい方式へ変換します（オーナー・管理者のプロジェクトは共有データも対象）。件数が多いと数分かかります。実行しますか？"
+      "restore": "このプロジェクトを復元しますか？"
     },
     "alert": {
-      "migrateDekDone": "{{num}}件のプロジェクトを移行しました。",
-      "migrateDekFailed": "{{num}}件を移行しましたが、次のプロジェクトは移行に失敗しました: {{failed}}",
-      "convertOldDataDone": "{{num}}件のデータを変換しました。",
-      "convertOldDataFailed": "{{num}}件のデータを変換しましたが、次のプロジェクトは一部を変換できませんでした: {{failed}}",
-      "convertOldDataSkipped": "開いているプロジェクト「{{name}}」は対象外です。閉じてからもう一度実行するか、開き直すと変換されます。",
-      "convertOldDataShared": "共有データ(設定・共通・テンプレート): 変換{{converted}}件 / すでに新しい方式{{alreadyDek}}件 / 復号できず{{undecryptable}}件",
       "reshareKeysNone": "再共有が必要なメンバーはいません。",
       "reshareKeysDone": "{{num}}件の暗号化キーを再共有しました。メンバーにはプロジェクトを開き直すよう伝えてください。",
       "reshareKeysCancelled": "中止したため、{{num}}件は再共有していません。",
@@ -670,7 +658,6 @@
       "deleteProjectOpen": "プロジェクトを閉じてから実行してください。",
       "reshareKey": "暗号化キーを再共有しました。メンバーにはプロジェクトを開き直すよう伝えてください。",
       "reshareKeyNoUid": "このメンバーはアカウント未登録のため再共有できません。",
-      "migrateSelfDataFailed": "一部のデータを新しい暗号方式へ移行できませんでした。プロジェクトはこのまま開きます（次回開いた時に再試行されます）。",
       "staleProject": "ほかの端末でこのプロジェクトが更新されています。古い内容で上書きしないよう、保存を止めました。プロジェクト一覧で「更新」してから、もう一度編集してください。",
       "projectGone": "このプロジェクトはクラウドに無いか、編集できなくなっています（削除されたか、メンバーから外された可能性があります）。プロジェクト一覧で「更新」してください。",
       "checkLatestFailed": "クラウドの最新の内容を確かめられなかったため、保存を止めました。通信を確かめて、もう一度お試しください。"
@@ -692,8 +679,7 @@
       "save": "保存",
       "dataManage": "データ管理",
       "reshareKey": "暗号化キーを再共有",
-      "keyChanged": "鍵変更あり・要再共有",
-      "migratingData": "データを新しい暗号方式へ移行中... ({{done}}/{{total}})"
+      "keyChanged": "鍵変更あり・要再共有"
     }
   },
   "CloudDataManagement": {
@@ -1082,9 +1068,8 @@
       "stopDownload": "ダウンロードを中止しますか?",
       "resumeDownload": "ダウンロードが中断されました。続きから再開しますか?",
       "resumeIncompleteDownload": "未完了の地図ダウンロードがあります。続きから再開しますか?",
-      "registerNewKeyWithoutLegacy": "以前の暗号化キーを確認できませんでした。\n\n通信の問題のこともあります。まずはキャンセルして、時間をおいてからログインし直してください。\n\n何度試しても同じ場合は、新しい暗号化キーを登録して使い続けられます。その場合、以前の方式で保存した古いデータは読めなくなり、共有プロジェクトを開くには各プロジェクトの管理者による暗号化キーの再共有が必要です。\n\n新しい暗号化キーを登録しますか？",
-      "sendMailForActivate": "アカウントがアクティベートされていません。アクティベート用のメールを送信しますか？",
-      "migrateEncryptPinMismatch": "入力されたPINはこれまでの暗号化キーと一致しません。このまま続けると、今後はこのPINを暗号化キーとして使用します。続けますか？"
+      "registerNewKeyWithoutLegacy": "このバージョンでは、以前の方式の暗号化キー（以前の暗号化パスワード）を使えません。\n\n新しい暗号化キーを登録すると、使い続けられます。共有プロジェクトを開くには、各プロジェクトの管理者に暗号化キーを再共有してもらう必要があります。\n\n新しい暗号化キーを登録しますか？",
+      "sendMailForActivate": "アカウントがアクティベートされていません。アクティベート用のメールを送信しますか？"
     },
     "alert": {
       "completeDownload": "地図のダウンロードが完了しました。",
@@ -1132,11 +1117,6 @@
       "permitNotificationForGPS": "GPSと軌跡の記録には通知の許可が必要です。設定で通知を許可してください。",
       "noLayerToEdit": "編集できるレイヤがありません。",
       "turnOnGPS": "GPSをオンにしてください。",
-      "failLoadE3kitGroup": "グループを読み込めません。",
-      "failCreateE3kitGroup": "グループの作成に失敗しました。",
-      "failDeleteE3kitGroup": "グループのメンバーの削除に失敗しました",
-      "failDeleteGroup": "グループの削除に失敗しました",
-      "failDeleteGroupMembers": "メンバーの削除に失敗しました",
       "failAddGroupMembers": "メンバーの追加に失敗しました",
       "failReshareKey": "暗号化キーの再共有に失敗しました",
       "failGetDekForReshare": "プロジェクトの暗号化キーを取得できません。自身の暗号化キーをリセットした場合は、他の管理者に再共有を依頼してください。",
@@ -1153,10 +1133,9 @@
       "pleaseActivate": "メールを確認して、アクティベートしてください。",
       "registEncryptPassword": "暗号化パスワードを登録してください。",
       "inputEncryptPassword": "暗号化パスワードを入力してください。",
-      "legacyKeyUnreachable": "以前の暗号化キーを確認できませんでした。時間をおいてからログインし直してください。",
+      "legacyKeyUnreachable": "利用を続けるには、新しい暗号化キーの登録が必要です。ログインし直すと、もう一度登録へ進めます。",
       "registNewKeyAfterLegacyUnreachable": "新しい暗号化キーを登録します。新しい暗号化パスワード(PIN)を入力してください。共有プロジェクトを開くには、各プロジェクトの管理者に暗号化キーの再共有を依頼してください。",
       "errorInitEncrypt": "暗号の初期化に問題があります。",
-      "migrateEncryptPassword": "暗号化キーの保護方式を更新します。これまで使用している暗号化キー(PIN)を入力してください。",
       "inputNewPinRestore": "設定したPINを入力してください。",
       "inputNewPinRestoreStaleKey": "この端末の暗号化キーは、他の端末で更新される前のものです。設定したPINを入力して、最新の暗号化キーを復元してください。",
       "backupStale": "バックアップされている暗号化キーが最新ではないため復元できません。最新の暗号化キーがある端末でログインし、バックアップを更新してから再試行してください。",
@@ -1181,7 +1160,6 @@
       "inputValidIconURL": "icon画像のURLを正しく入力してください",
       "failUpdateProfile": "プロフィールの更新に失敗しました。",
       "pleaseReLogin": "ユーザーが不明です。ログインし直してください。",
-      "failDeleteEncryptKey": "暗号化キーの削除に失敗しました。予期せぬエラーです。",
       "failDeleteProject": "プロジェクトの削除に失敗しました。予期せぬエラーです。",
       "deleteProjectOwnerOnly": "プロジェクトを削除できるのはオーナーだけです。",
       "failDeleteAccount": "ユーザーアカウントの削除に失敗しました。",
@@ -1208,7 +1186,6 @@
       "invalidPolygon": "ポリゴンが不正なため保存できません。",
       "invalidLine": "ラインが不正なため保存できません。",
       "invalidPoint": "ポイントが不正なため保存できません。",
-      "encryptKeyFailed": "暗号化パスワードを確認してください",
       "cannotInRunningProject": "プロジェクトを開いている時はできません",
       "storageWriteFailed": "端末の空き容量が不足しているため、データを保存できていません。このままアプリを終了すると、最近の変更が失われることがあります。不要な写真や地図のキャッシュを削除して空き容量を確保してください。",
       "saveTracking": "保存されていない軌跡データがあります。保存しますか？",

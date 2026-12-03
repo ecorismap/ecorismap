@@ -7,19 +7,15 @@ import { t } from '../i18n/config';
 import { Props_Projects } from '../routes';
 import { ProjectsContext } from '../contexts/Projects';
 import { usePermission } from '../hooks/usePermission';
-import { useAccount } from '../hooks/useAccount';
-import { Platform } from 'react-native';
 import { isLoggedIn } from '../utils/Account';
-import { useE3kitGroup } from '../hooks/useE3kitGroup';
+import { useProjectKeys } from '../hooks/useProjectKeys';
+import { useAccount } from '../hooks/useAccount';
 import { findStaleMemberKeys, getAllProjects, StaleMemberKey } from '../lib/firebase/firestore';
 import { ProjectType } from '../types';
 import { isReshareLikelyNeeded, managedMemberUids, markReshareChecked } from '../lib/crypto/reshareNotice';
 import { ReshareCandidate } from '../components/organisms/ProjectsModalReshareKeys';
 
 export default function ProjectsContainers({ navigation, route }: Props_Projects) {
-  const [isEncryptPasswordModalOpen, setIsEncryptPasswordModalOpen] = useState(false);
-  const [projectIndex, setProjectIndex] = useState(0);
-  const [migrationProgress, setMigrationProgress] = useState('');
   const [reshareProgress, setReshareProgress] = useState('');
   const [isReshareRunning, setIsReshareRunning] = useState(false);
   const [staleMemberKeys, setStaleMemberKeys] = useState<StaleMemberKey[]>([]);
@@ -27,7 +23,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
   // 一覧に出していないプロジェクト（アーカイブ済み）の分。メンバー名・プロジェクト名を引くためだけに使う
   const [reshareLookupProjects, setReshareLookupProjects] = useState<ProjectType[]>([]);
   const reshareCancelledRef = useRef(false);
-  const { reshareMemberKeys } = useE3kitGroup();
+  const { reshareMemberKeys } = useProjectKeys();
+  const { resetEncryptKey } = useAccount();
   const { isSettingProject } = usePermission();
   const {
     user,
@@ -46,12 +43,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
     toggleShowArchive,
     archiveProject,
     unarchiveProject,
-    dekMigratableProjects,
-    migrateProjectsToDEK,
-    dekProjectCount,
-    convertRemainingDataToDEK,
   } = useProjects();
-  const { restoreEncryptKey, cleanupEncryptKey } = useAccount();
   const pressAddProject = useCallback(() => {
     try {
       if (isSettingProject) {
@@ -84,11 +76,11 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
 
   const reloadProjects = useCallback(async () => {
     try {
-      const { isOK, message, needsKeyRestore, needsKeyRegist, needsKeyBackup, restoreMessage, keyGuidance } =
+      const { isOK, message, needsKeyRestore, needsKeyRegist, needsKeyBackup, needsNewKey, restoreMessage, keyGuidance } =
         await fetchProjects();
       if (!isOK) {
         if (needsKeyRestore) {
-          // 端末に鍵がない復帰セッション: 復元フォームへ（移行済み=移行後のPIN/未移行=旧PIN）
+          // 端末に鍵がない復帰セッション: 復元フォームへ
           navigation.navigate('Account', {
             accountFormState: 'restoreEncryptKey',
             message: restoreMessage ?? t('hooks.message.inputEncryptPassword'),
@@ -105,6 +97,26 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
           });
           return;
         }
+        if (needsNewKey) {
+          // 0.7.0 までの方式の鍵しか無い復帰セッション: ログイン時と同じく、確認のうえ新しい鍵の登録へ進める。
+          // 断ったときは一覧を出さずに留まる（次に一覧を開いたときにもう一度尋ねる）
+          const proceed = await ConfirmAsync(t('hooks.confirm.registerNewKeyWithoutLegacy'));
+          if (!proceed) {
+            await AlertAsync(t('hooks.message.legacyKeyUnreachable'));
+            return;
+          }
+          const { isOK: started } = await resetEncryptKey('');
+          if (!started) {
+            await AlertAsync(t('hooks.message.errorInitEncrypt'));
+            return;
+          }
+          navigation.navigate('Account', {
+            accountFormState: 'backupEncryptPassword',
+            message: t('hooks.message.registNewKeyAfterLegacyUnreachable'),
+            previous: 'Projects',
+          });
+          return;
+        }
         await AlertAsync(message);
         return;
       }
@@ -112,8 +124,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
       // 再共有待ちの人には参加しているプロジェクトが理由なく消えたように見える。誘導で画面を移る前に出す
       if (message) await AlertAsync(message);
       if (keyGuidance !== undefined) {
-        // 復帰セッションでもログイン時と同じ鍵の誘導を行う（未移行=保護方式の更新、
-        // リセット中断=新鍵のバックアップ、バックアップが古い=作り直し、端末の鍵が古い=最新鍵の復元）
+        // 復帰セッションでもログイン時と同じ鍵の誘導を行う
+        //（リセット中断=新鍵のバックアップ、バックアップが古い=作り直し、端末の鍵が古い=最新鍵の復元）
         navigation.navigate('Account', {
           accountFormState: keyGuidance.accountFormState,
           message: keyGuidance.message,
@@ -123,7 +135,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
     } catch (e: any) {
       Alert.alert('error', e.message);
     }
-  }, [fetchProjects, navigation]);
+  }, [fetchProjects, navigation, resetEncryptKey]);
 
   const onToggleShowArchive = useCallback(async () => {
     try {
@@ -166,92 +178,11 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
   );
 
   const onPressGotoProject = useCallback(
-    async (projectId: string) => {
-      //暗号化パスワードのチェック。今は煩雑なのでオフにしている
-      if (true || Platform.OS === 'web') {
-        gotoProject(projectId);
-      } else {
-        const index = projects.findIndex((p) => p.id === projectId);
-        setProjectIndex(index);
-        setIsEncryptPasswordModalOpen(true);
-      }
+    (projectId: string) => {
+      gotoProject(projectId);
     },
-    [gotoProject, projects]
+    [gotoProject]
   );
-
-  const pressEncryptPasswordOK = useCallback(
-    async (value: string) => {
-      setIsEncryptPasswordModalOpen(false);
-      await cleanupEncryptKey();
-      const { isOK } = await restoreEncryptKey(value);
-      if (!isOK) {
-        await AlertAsync(t('hooks.message.encryptKeyFailed'));
-        return;
-      }
-      const project = projects[projectIndex];
-      if (project) {
-        gotoProject(project.id);
-      }
-    },
-    [cleanupEncryptKey, gotoProject, projectIndex, projects, restoreEncryptKey]
-  );
-
-  const pressEncryptPasswordCancel = useCallback(() => {
-    setIsEncryptPasswordModalOpen(false);
-  }, []);
-
-  const pressMigrateProjects = useCallback(async () => {
-    if (dekMigratableProjects.length === 0) return;
-    const ret = await ConfirmAsync(
-      t('Projects.confirm.migrateDek', { num: dekMigratableProjects.length })
-    );
-    if (!ret) return;
-    try {
-      setMigrationProgress(t('Projects.label.migrating', { done: 0, total: dekMigratableProjects.length }));
-      const { migratedCount, failedNames } = await migrateProjectsToDEK((done, total) =>
-        setMigrationProgress(t('Projects.label.migrating', { done, total }))
-      );
-      setMigrationProgress('');
-      if (failedNames.length === 0) {
-        await AlertAsync(t('Projects.alert.migrateDekDone', { num: migratedCount }));
-      } else {
-        await AlertAsync(
-          t('Projects.alert.migrateDekFailed', { num: migratedCount, failed: failedNames.join(', ') })
-        );
-      }
-    } catch (e: any) {
-      setMigrationProgress('');
-      Alert.alert('error', e.message);
-    }
-  }, [dekMigratableProjects, migrateProjectsToDEK]);
-
-  const pressConvertOldData = useCallback(async () => {
-    if (dekProjectCount === 0) return;
-    const ret = await ConfirmAsync(t('Projects.confirm.convertOldData'));
-    if (!ret) return;
-    try {
-      setMigrationProgress(t('Projects.label.convertingOldData', { done: 0, total: dekProjectCount }));
-      const { isOK, message, convertedCount, shared, failedNames, skippedName } = await convertRemainingDataToDEK(
-        (done, total) => setMigrationProgress(t('Projects.label.convertingOldData', { done, total }))
-      );
-      setMigrationProgress('');
-      if (!isOK && message !== '') {
-        await AlertAsync(message);
-        return;
-      }
-      const lines = [
-        failedNames.length === 0
-          ? t('Projects.alert.convertOldDataDone', { num: convertedCount })
-          : t('Projects.alert.convertOldDataFailed', { num: convertedCount, failed: failedNames.join(', ') }),
-      ];
-      lines.push(t('Projects.alert.convertOldDataShared', shared));
-      if (skippedName !== undefined) lines.push(t('Projects.alert.convertOldDataSkipped', { name: skippedName }));
-      await AlertAsync(lines.join('\n\n'));
-    } catch (e: any) {
-      setMigrationProgress('');
-      Alert.alert('error', e.message);
-    }
-  }, [convertRemainingDataToDEK, dekProjectCount]);
 
   // 一括再共有の候補はメンバー単位にまとめる（1人の鍵リセットが参加中の全プロジェクトに及ぶため）。
   // メールアドレスは暗号化されたプロジェクト本体にしかないので、読み込み済みの一覧から引く。
@@ -406,15 +337,12 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
         projects,
         user,
         isLoading,
-        isEncryptPasswordModalOpen,
         favoriteProjectIds,
         showOnlyFavorites,
         isShowArchive,
         sortField,
         sortOrder,
         changeProjectSort,
-        pressEncryptPasswordOK,
-        pressEncryptPasswordCancel,
         onReloadProjects: reloadProjects,
         gotoProject: onPressGotoProject,
         pressAddProject,
@@ -424,11 +352,6 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
         toggleShowArchive: onToggleShowArchive,
         pressArchiveProject,
         pressRestoreProject,
-        dekMigratableCount: dekMigratableProjects.length,
-        migrationProgress,
-        pressMigrateProjects,
-        dekProjectCount,
-        pressConvertOldData,
         reshareProgress,
         isReshareRunning,
         isReshareModalOpen,

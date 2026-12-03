@@ -22,10 +22,12 @@ Owner > Admin > Member
 ### 2. データ保護
 
 #### 暗号化
-- Virgil E3Kitを使用した共有プロジェクトの暗号化
+- 共有プロジェクトはプロジェクトごとの鍵（DEK）で暗号化する。DEKの秘密鍵は各メンバーの公開鍵で包んで`projects/{id}/keys/{uid}`に置く
+- 公開鍵は台帳`publicKeys/{uid}`、秘密鍵のバックアップはKMS方式（PINで包んで`keyBackups/{uid}`、functionsの`key-backup-func.ts`）
 - `encdata`フィールドには暗号化データを格納
 - `encryptedAt`フィールドで暗号化タイムスタンプを記録
-- 鍵管理は`virgil-func.ts`のパターンに従う
+- アプリはVirgil Securityのサービス（E3Kit）と通信しない（0.7.1で削除）。暗号計算のライブラリ（`virgil-crypto`・`react-native-virgil-crypto`）は使い続ける
+- 実装は`src/lib/crypto/`（鍵の状態判定・登録・復元・ファイル暗号）と`src/lib/virgilsecurity/dek.ts`（DEKの暗号計算）
 
 #### センシティブデータ
 以下のファイルは絶対にコミットしない：

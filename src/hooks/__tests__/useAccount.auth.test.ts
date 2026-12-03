@@ -15,7 +15,6 @@ jest.mock('react-redux', () => ({
 
 jest.mock('../../constants/AppConstants', () => ({
   ...jest.requireActual('../../constants/AppConstants'),
-  ENABLE_KEY_LEDGER: true,
   FUNC_ENCRYPTION: true,
 }));
 
@@ -32,23 +31,16 @@ jest.mock('../../lib/firebase/sign-in', () => ({
   initFirebaseAuth: jest.fn(),
 }));
 
-jest.mock('../../lib/virgilsecurity/e3kit', () => ({
-  deleteEncryptKey: jest.fn(),
-  deleteGroup: jest.fn(),
-  deleteGroupMembers: jest.fn(),
-  clearPublicKeyCache: jest.fn(),
-}));
+jest.mock('../../lib/crypto/legacyKeyCleanup', () => ({ purgeLegacyLocalKeys: jest.fn() }));
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
 jest.mock('../../lib/crypto/migration', () => ({ clearMigratedMarker: jest.fn(), clearKeyResetPending: jest.fn() }));
 jest.mock('../../lib/crypto/backup', () => ({ deleteKeyData: jest.fn() }));
-jest.mock('../../lib/crypto/readiness', () => ({ initializeLegacyOrUnregistered: jest.fn() }));
 jest.mock('../../lib/crypto/keyStorage', () => ({
   deleteIdentityPrivateKey: jest.fn(),
   deletePendingIdentityPrivateKey: jest.fn(),
   saveIdentityPrivateKey: jest.fn(),
 }));
 jest.mock('../../lib/firebase/firestore', () => ({
-  getAllProjects: jest.fn(),
   getOwnedProjectIds: jest.fn(),
   deleteAllProjects: jest.fn(),
   clearProjectCryptoCache: jest.fn(),
@@ -62,7 +54,8 @@ jest.mock('../../components/molecules/AlertAsync', () => ({
 import { renderHook, act } from '@testing-library/react-hooks';
 import { authErrorMessage, useAccount } from '../useAccount';
 import * as firebase from '../../lib/firebase/sign-in';
-import * as e3kit from '../../lib/virgilsecurity/e3kit';
+import { purgeLegacyLocalKeys } from '../../lib/crypto/legacyKeyCleanup';
+import { deleteIdentityPrivateKey } from '../../lib/crypto/keyStorage';
 import * as keyBackup from '../../lib/crypto/backup';
 import * as projectStore from '../../lib/firebase/firestore';
 import * as projectStorage from '../../lib/firebase/storage';
@@ -235,26 +228,26 @@ describe('checkUserPassword / changeUserPassword（A-L5）', () => {
 describe('deleteUserAccount の順序（A-M4）', () => {
   beforeEach(() => {
     mockUser = { uid: 'u1', email: 'a@example.com', displayName: 'a', photoURL: null };
-    mocked(projectStore.getAllProjects).mockImplementation(async () => {
-      mockCallOrder.push('getAllProjects');
-      return { isOK: true, message: '', projects: [{ id: 'P1', ownerUid: 'u1', membersUid: ['u1'] }] };
+    mocked(projectStore.getOwnedProjectIds).mockImplementation(async () => {
+      mockCallOrder.push('getOwnedProjectIds');
+      return { isOK: true, message: '', ids: ['P1'] };
     });
-    mocked(e3kit.deleteGroup).mockImplementation(async () => {
-      mockCallOrder.push('deleteGroup');
-      return { isOK: true };
+    mocked(projectStorage.deleteAllProjectStorageData).mockImplementation(async () => {
+      mockCallOrder.push('deleteStorage');
+      return { isOK: true, message: '' };
     });
-    mocked(projectStore.getOwnedProjectIds).mockResolvedValue({ isOK: true, message: '', ids: ['P1'] });
-    mocked(projectStorage.deleteAllProjectStorageData).mockResolvedValue({ isOK: true, message: '' });
     mocked(projectStore.deleteAllProjects).mockImplementation(async () => {
       mockCallOrder.push('deleteProjects');
       return { isOK: true, message: '', deletedIds: ['P1'] };
     });
-    mocked(e3kit.deleteEncryptKey).mockImplementation(async () => {
-      mockCallOrder.push('deleteEncryptKey');
-      return { isOK: true };
-    });
     mocked(keyBackup.deleteKeyData).mockImplementation(async () => {
       mockCallOrder.push('deleteKeyData');
+    });
+    mocked(deleteIdentityPrivateKey).mockImplementation(async () => {
+      mockCallOrder.push('deleteLocalKey');
+    });
+    mocked(purgeLegacyLocalKeys).mockImplementation(async () => {
+      mockCallOrder.push('purgeLegacyLocalKeys');
     });
     mocked(firebase.deleteUserAccount).mockImplementation(async () => {
       mockCallOrder.push('deleteAccount');
@@ -262,31 +255,22 @@ describe('deleteUserAccount の順序（A-M4）', () => {
     });
   });
 
-  test('プロジェクト（グループ含む）→ 鍵 → アカウントの順で消す', async () => {
+  test('プロジェクト（Storage → ドキュメント）→ 鍵 → アカウントの順で消す', async () => {
     const { result } = renderHook(() => useAccount());
     await act(async () => {
       expect((await result.current.deleteUserAccount('pw')).isOK).toBe(true);
     });
     expect(mockCallOrder).toEqual([
-      'getAllProjects',
-      'deleteGroup',
+      'getOwnedProjectIds',
+      'deleteStorage',
       'deleteProjects',
-      'deleteEncryptKey',
       'deleteKeyData',
+      'deleteLocalKey',
+      'purgeLegacyLocalKeys',
       'deleteAccount',
     ]);
-  });
-
-  test('Virgil 側の鍵を消せなくても（Card の無い利用者・Virgil 障害）、退会は最後まで進む', async () => {
-    mocked(e3kit.deleteEncryptKey).mockImplementation(async () => {
-      mockCallOrder.push('deleteEncryptKey');
-      return { isOK: false };
-    });
-    const { result } = renderHook(() => useAccount());
-    await act(async () => {
-      expect((await result.current.deleteUserAccount('pw')).isOK).toBe(true);
-    });
-    expect(mockCallOrder.slice(-3)).toEqual(['deleteEncryptKey', 'deleteKeyData', 'deleteAccount']);
+    expect(projectStorage.deleteAllProjectStorageData).toHaveBeenCalledWith(['P1']);
+    expect(deleteIdentityPrivateKey).toHaveBeenCalledWith('u1');
   });
 
   test('プロジェクトの削除に失敗したら鍵に触れずに中止する', async () => {
@@ -295,9 +279,19 @@ describe('deleteUserAccount の順序（A-M4）', () => {
     await act(async () => {
       expect((await result.current.deleteUserAccount('pw')).isOK).toBe(false);
     });
-    expect(e3kit.deleteEncryptKey).not.toHaveBeenCalled();
     expect(keyBackup.deleteKeyData).not.toHaveBeenCalled();
+    expect(deleteIdentityPrivateKey).not.toHaveBeenCalled();
+    expect(purgeLegacyLocalKeys).not.toHaveBeenCalled();
     expect(firebase.deleteUserAccount).not.toHaveBeenCalled();
     expect(result.current.accountMessage).toBe('hooks.message.failDeleteProject');
+  });
+
+  test('アカウントの削除に失敗したら失敗を伝える', async () => {
+    mocked(firebase.deleteUserAccount).mockResolvedValue({ isOK: false });
+    const { result } = renderHook(() => useAccount());
+    await act(async () => {
+      expect((await result.current.deleteUserAccount('pw')).isOK).toBe(false);
+    });
+    expect(result.current.accountMessage).toBe('hooks.message.failDeleteAccount');
   });
 });

@@ -7,7 +7,7 @@ import {
   decryptFileEThreeRN as decFileRN,
   encryptFileEThree as encFile,
   decryptFileEThree as decFile,
-} from '../virgilsecurity/e3kit';
+} from '../crypto/fileCrypto';
 import { db } from '../../utils/db';
 import { blobToBase64 } from '../../utils/blob';
 import { isSafePathSegment } from '../../utils/safePath';

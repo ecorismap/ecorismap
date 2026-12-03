@@ -15,8 +15,8 @@ const mockOrder: string[] = [];
 const mockDiscardSyncBaselines = jest.fn(() => {
   mockOrder.push('discard');
 });
-const mockLoadE3kitGroup = jest.fn();
-const mockCreateE3kitGroup = jest.fn();
+const mockPrepareProjectKeys = jest.fn();
+const mockConfirmNewProjectMembers = jest.fn();
 const mockCreateProject = jest.fn();
 const mockDownloadProjectSettings = jest.fn();
 const mockProject: ProjectType = {
@@ -48,6 +48,11 @@ jest.mock('../../components/molecules/AlertAsync', () => ({
   ConfirmAsync: (message: string) => mockConfirmAsync(message),
 }));
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
+// 鍵の復元フォームへの誘導は暗号ありのときだけ（エミュレータ向けの設定で暗号なしになっても結果が変わらないよう固定する）
+jest.mock('../../constants/AppConstants', () => ({
+  ...jest.requireActual('../../constants/AppConstants'),
+  FUNC_ENCRYPTION: true,
+}));
 const mockClearProject = jest.fn();
 let mockDataSet: unknown[] = [];
 let mockIsProjectOpen = true;
@@ -67,7 +72,6 @@ jest.mock('../../lib/crypto/migration', () => ({ getKeyMigrationState: jest.fn(a
 jest.mock('../../hooks/useProjects', () => ({ resolveKeyRestoreMessage: jest.fn(() => 'restore') }));
 jest.mock('../../lib/firebase/firestore', () => ({
   getMemberKeyFreshness: jest.fn(async () => ({})),
-  migrateSelfDataToDEK: jest.fn(),
 }));
 jest.mock('../../hooks/useEcorismapFile', () => ({
   useEcorisMapFile: () => ({ generateEcorisMapData: jest.fn(), createExportSettings: jest.fn() }),
@@ -94,12 +98,11 @@ jest.mock('../../hooks/useProjectEdit', () => ({
     startProjectSetting: jest.fn(),
   }),
 }));
-jest.mock('../../hooks/useE3kitGroup', () => ({
-  useE3kitGroup: () => ({
-    loadE3kitGroup: mockLoadE3kitGroup,
-    deleteE3kitGroup: jest.fn(),
-    updateE3kitGroupMembers: jest.fn(),
-    createE3kitGroup: mockCreateE3kitGroup,
+jest.mock('../../hooks/useProjectKeys', () => ({
+  useProjectKeys: () => ({
+    prepareProjectKeys: mockPrepareProjectKeys,
+    updateProjectMemberKeys: jest.fn(),
+    confirmNewProjectMembers: mockConfirmNewProjectMembers,
     reshareMemberKey: jest.fn(),
   }),
 }));
@@ -152,7 +155,7 @@ beforeEach(() => {
   mockDataSet = [];
   mockCaptured.ctx = undefined;
   mockConfirmAsync.mockImplementation(async () => true);
-  mockLoadE3kitGroup.mockResolvedValue({ isOK: true, message: '' });
+  mockPrepareProjectKeys.mockResolvedValue({ isOK: true, message: '' });
   mockNetInfoFetch.mockImplementation(async () => ({ type: 'wifi' }));
 });
 
@@ -165,7 +168,7 @@ describe('通信できないときに開く', () => {
     expect(await pressOpen()).toBe(false);
     expect(mockAlertAsync).toHaveBeenCalledWith('Home.alert.noInternet');
     expect(mockConfirmAsync).not.toHaveBeenCalled();
-    expect(mockLoadE3kitGroup).not.toHaveBeenCalled();
+    expect(mockPrepareProjectKeys).not.toHaveBeenCalled();
     expect(mockDiscardSyncBaselines).not.toHaveBeenCalled();
     expect(mockDownloadProjectSettings).not.toHaveBeenCalled();
     expect(mockClearProject).not.toHaveBeenCalled();
@@ -176,7 +179,7 @@ describe('通信できないときに開く', () => {
     mockDownloadProjectSettings.mockResolvedValue({ isOK: false, message: 'network' });
     await renderContainer();
     await pressOpen();
-    expect(mockLoadE3kitGroup).toHaveBeenCalledTimes(1);
+    expect(mockPrepareProjectKeys).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -204,11 +207,47 @@ describe('A-H2: 開く途中の失敗', () => {
   });
 
   it('鍵の読み込みで開く前に中止したときは、手元に触れていないので閉じない', async () => {
-    mockLoadE3kitGroup.mockResolvedValue({ isOK: false, message: 'network' });
+    mockPrepareProjectKeys.mockResolvedValue({ isOK: false, message: 'network' });
     await renderContainer();
     expect(await pressOpen()).toBe(false);
     expect(mockClearProject).not.toHaveBeenCalled();
     expect(mockAlertAsync).toHaveBeenCalledWith('network');
+  });
+
+  it.each(['needs-new-key', 'not-registered', 'not-backup', 'error', 'not-signed-in'])(
+    '鍵の確認が符丁（%s）で失敗したら、符丁をそのまま見せず暗号の初期化の案内を出す',
+    async (code) => {
+      mockPrepareProjectKeys.mockResolvedValue({ isOK: false, message: code });
+      const navigation = await renderContainer();
+      expect(await pressOpen()).toBe(false);
+      expect(mockAlertAsync).toHaveBeenCalledWith('hooks.message.failedInitializeEncrypt');
+      expect(mockAlertAsync).not.toHaveBeenCalledWith(code);
+      expect(navigation.navigate).not.toHaveBeenCalled();
+      expect(mockDiscardSyncBaselines).not.toHaveBeenCalled();
+      expect(mockClearProject).not.toHaveBeenCalled();
+    }
+  );
+
+  it('0.7.0 までの方式のプロジェクトは、開けない旨の表示文をそのまま出す', async () => {
+    mockPrepareProjectKeys.mockResolvedValue({ isOK: false, message: 'common.message.cannotLoadLegacyProject' });
+    await renderContainer();
+    expect(await pressOpen()).toBe(false);
+    expect(mockAlertAsync).toHaveBeenCalledWith('common.message.cannotLoadLegacyProject');
+    expect(mockDiscardSyncBaselines).not.toHaveBeenCalled();
+  });
+
+  it('端末に鍵が無い（not-localkey）ときは、エラーを出さず鍵の復元フォームへ誘導する', async () => {
+    mockPrepareProjectKeys.mockResolvedValue({ isOK: false, message: 'not-localkey' });
+    const navigation = await renderContainer();
+    expect(await pressOpen()).toBe(false);
+    expect(navigation.navigate).toHaveBeenCalledWith('Account', {
+      accountFormState: 'restoreEncryptKey',
+      message: 'restore',
+      previous: 'Projects',
+    });
+    expect(mockAlertAsync).not.toHaveBeenCalled();
+    expect(mockDiscardSyncBaselines).not.toHaveBeenCalled();
+    expect(mockClearProject).not.toHaveBeenCalled();
   });
 
   it('開いていない状態から開いて失敗したら閉じない（独自の地図一覧やレイヤ構成を初期化しない）', async () => {
@@ -237,7 +276,7 @@ describe('A-L2: 開いていない状態から開くときの置き換えの確�
     await renderContainer();
     expect(await pressOpen()).toBe(false);
     expect(mockConfirmAsync).toHaveBeenCalledWith('ProjectEdit.confirm.replaceLocalData');
-    expect(mockLoadE3kitGroup).not.toHaveBeenCalled();
+    expect(mockPrepareProjectKeys).not.toHaveBeenCalled();
     expect(mockDiscardSyncBaselines).not.toHaveBeenCalled();
   });
 
@@ -248,7 +287,7 @@ describe('A-L2: 開いていない状態から開くときの置き換えの確�
     await renderContainer();
     await pressOpen();
     expect(mockConfirmAsync).not.toHaveBeenCalledWith('ProjectEdit.confirm.replaceLocalData');
-    expect(mockLoadE3kitGroup).toHaveBeenCalled();
+    expect(mockPrepareProjectKeys).toHaveBeenCalled();
   });
 
   it('プロジェクトを開いているときは従来の開き直しの確認だけ', async () => {

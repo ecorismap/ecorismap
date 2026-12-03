@@ -59,15 +59,11 @@ jest.mock('../../hooks/useProjects', () => ({
     toggleShowArchive: mockToggleShowArchive,
     archiveProject: jest.fn(),
     unarchiveProject: jest.fn(),
-    dekMigratableProjects: [],
-    migrateProjectsToDEK: jest.fn(),
   }),
 }));
 jest.mock('../../hooks/usePermission', () => ({ usePermission: () => ({ isSettingProject: false }) }));
-jest.mock('../../hooks/useAccount', () => ({
-  useAccount: () => ({ restoreEncryptKey: jest.fn(), cleanupEncryptKey: jest.fn() }),
-}));
-jest.mock('../../hooks/useE3kitGroup', () => ({ useE3kitGroup: () => ({ reshareMemberKeys: mockReshare }) }));
+jest.mock('../../hooks/useAccount', () => ({ useAccount: () => ({ resetEncryptKey: jest.fn() }) }));
+jest.mock('../../hooks/useProjectKeys', () => ({ useProjectKeys: () => ({ reshareMemberKeys: mockReshare }) }));
 jest.mock('../../lib/firebase/firestore', () => ({ findStaleMemberKeys: jest.fn(), getAllProjects: jest.fn() }));
 jest.mock('../../components/organisms/ProjectsModalReshareKeys', () => ({}));
 

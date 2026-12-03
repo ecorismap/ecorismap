@@ -8,24 +8,21 @@ import { FBsignOut, initFirebaseAuth, FBsendPasswordResetEmail, FBupdateProfile 
 import { RootState } from '../store';
 import { AccountFormStateType, UserType } from '../types';
 import { formattedInputs } from '../utils/Format';
-import * as e3kit from '../lib/virgilsecurity/e3kit';
+import { purgeLegacyLocalKeys } from '../lib/crypto/legacyKeyCleanup';
 import { clearPublicKeyLedgerCache } from '../lib/crypto';
 import * as migration from '../lib/crypto/migration';
 import * as keyBackup from '../lib/crypto/backup';
 import {
   deleteIdentityPrivateKey,
   deletePendingIdentityPrivateKey,
-  saveIdentityPrivateKey,
 } from '../lib/crypto/keyStorage';
-import { initializeLegacyOrUnregistered } from '../lib/crypto/readiness';
-import { ENABLE_KEY_LEDGER, FUNC_ENCRYPTION } from '../constants/AppConstants';
+import { FUNC_ENCRYPTION } from '../constants/AppConstants';
 import { AlertAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
 import { isLoggedIn } from '../utils/Account';
 import { projectsInitialState, setProjectsAction } from '../modules/projects';
 import * as projectStore from '../lib/firebase/firestore';
 import * as projectStorage from '../lib/firebase/storage';
 import { t } from '../i18n/config';
-import { withTimeout } from '../utils/promiseTimeout';
 import { FirebaseAuthTypes } from '@react-native-firebase/auth';
 
 export type LoginOptions = {
@@ -48,14 +45,7 @@ const keyBackupFailureMessage = (message: string): string | undefined => {
 };
 
 /**
- * 未移行の利用者のログインで、Virgil の応答を待つ上限。
- * Virgil は最初の問い合わせが「ちょうど60秒止まってから成功する」ことがある（2026-11-30 実測）。
- * それより短く切ると、遅いだけで生きているのに「届かない」と判定して新しい鍵の登録へ案内してしまう
- */
-const LEGACY_INIT_TIMEOUT_MS = 90000;
-
-/**
- * Virgil を使わずに、新しい識別鍵を端末内で作り始める（鍵リセット・Virgil に届かない未移行者の入口で共通）。
+ * 新しい識別鍵を端末内で作り始める（鍵リセットと、0.7.0 までの方式の鍵しか無い人の入口で共通）。
  * 続くバックアップのフォームでPINを受け取り、台帳publish+KMSバックアップまで行う（migrateIdentityKey）。
  * その前に中断しても、リセット中の印があるので次回起動で旧鍵の復元へ戻らずバックアップを再開する
  */
@@ -63,14 +53,8 @@ const beginNewKeyOnDevice = async (uid: string): Promise<boolean> => {
   const { isOK } = await migration.beginNewIdentityKey(uid);
   if (!isOK) return false;
   clearPublicKeyLedgerCache();
-  // e3kit 側に残る古い鍵も端末から捨てる（Virgil には問い合わせない）。残しておくと、リセット後も
-  // この端末だけ古い鍵でプロジェクトを開けてしまい、再共有が要ることに気づけない
-  try {
-    await e3kit.cleanupEncryptKey();
-  } catch (e) {
-    console.log('[beginNewKeyOnDevice] cleanup error', e);
-  }
-  await e3kit.purgeLocalKeys();
+  // 以前の版が端末に残した古い鍵も捨てる
+  await purgeLegacyLocalKeys();
   return true;
 };
 
@@ -135,9 +119,8 @@ export type UseAccountReturnType = {
   registEncryptPassword: (password: string) => Promise<{ isOK: boolean }>;
   /** retry=true: フォームに留まって再入力できる（メッセージは設定済み）。message: 失敗理由の表示文（あれば） */
   backupEncryptPassword: (password: string) => Promise<{ isOK: boolean; retry?: boolean; message?: string }>;
-  cleanupEncryptKey: () => Promise<void>;
   migrateEncryptKey: (password: string) => Promise<{ isOK: boolean }>;
-  restoreEncryptKey: (password: string) => Promise<{ isOK: boolean; needsMigration?: boolean; retry?: boolean }>;
+  restoreEncryptKey: (password: string) => Promise<{ isOK: boolean; retry?: boolean }>;
   resetEncryptKey: (password: string) => Promise<{
     isOK: boolean;
   }>;
@@ -155,141 +138,62 @@ export const useAccount = (): UseAccountReturnType => {
   const [accountFormState, setAccountFormState] = useState<AccountFormStateType>('loginUserAccount');
 
   const initializeEncript = useCallback(async (authUser: FirebaseAuthTypes.User) => {
-    //暗号化の初期化
-    if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION) {
-      // 脱Virgil移行フロー: 移行状態で分岐する（詳細は src/lib/crypto/migration.ts）
-      setIsLoading(true);
-      const migrationState = await migration.getKeyMigrationState(authUser.uid);
-      if (migrationState.state === 'migrated') {
-        // e3kit は初期化しない。旧グループ暗号を読むときに必要になってから用意する（e3kit.ensureGroupCrypto）。
-        // ここで待つと、Virgil が遅いときにログインがその分だけ止まる
-        setIsLoading(false);
-        return { isOK: true };
-      }
-      if (migrationState.state === 'error') {
-        setIsLoading(false);
-        setAccountMessage(t('hooks.message.errorInitEncrypt'));
+    //暗号化の初期化。鍵の状態で分岐する（詳細は src/lib/crypto/migration.ts）
+    if (!FUNC_ENCRYPTION) return { isOK: true };
+    setIsLoading(true);
+    const migrationState = await migration.getKeyMigrationState(authUser.uid);
+    setIsLoading(false);
+    if (migrationState.state === 'migrated') return { isOK: true };
+    if (migrationState.state === 'error') {
+      setAccountMessage(t('hooks.message.errorInitEncrypt'));
+      return { isOK: false };
+    }
+    if (migrationState.state === 'needs-backup') {
+      if (migrationState.reason === 'reset-pending') {
+        // 新規登録・鍵リセットのバックアップが未完了。旧鍵の復元へ戻すとリセットが黙って取り消されるため、
+        // 端末にある作りかけの鍵のバックアップをやり直させる
+        setAccountMessage(t('hooks.message.resumeKeyBackupAfterReset'));
+        setAccountFormState('backupEncryptPassword');
         return { isOK: false };
       }
-      // 未移行・旧版のアプリで始めた鍵リセットの途中: 移行元の鍵が e3kit 側にあるので、従来どおり Virgil へ照会して初期化する。
-      // それ以外は照会しない（Virgil が遅い・止まっていても先へ進める）:
-      // - 移行済みでこの端末に鍵が無いだけ（新しい端末など）: e3kit 側に残る鍵を取り出せるようインスタンスだけ用意する
-      // - 台帳にもKMSにも無い: 旧版で登録しただけの利用者かどうかだけ、時間を区切って確かめる
-      // - 端末内で作った鍵のバックアップが途中: 鍵は端末にあるので何も要らない
-      const hasPendingNewKey =
-        migrationState.state === 'needs-backup' &&
-        migrationState.reason === 'reset-pending' &&
-        (await migration.hasPendingNewKey(authUser.uid));
-      const { isOK: initE3kitOK, message: initE3kitMessage } =
-        migrationState.state === 'migrated-need-restore'
-          ? { isOK: await e3kit.ensureEThreeInstance(), message: '' }
-          : migrationState.state === 'not-registered'
-          ? await initializeLegacyOrUnregistered(authUser.uid)
-          : hasPendingNewKey
-          ? { isOK: true, message: '' }
-          : migrationState.state === 'needs-migration'
-          ? // 未移行: 応答が無いまま待たせ続けない。時間切れは「Virgil に届かない」として下で案内する
-            await withTimeout(e3kit.initializeUser(authUser.uid), LEGACY_INIT_TIMEOUT_MS).catch(() => ({
-              isOK: false,
-              message: 'timeout',
-            }))
-          : await e3kit.initializeUser(authUser.uid);
-      if (migrationState.state === 'needs-backup') {
-        setIsLoading(false);
-        if (migrationState.reason === 'reset-pending') {
-          // 鍵リセット後のバックアップが未完了。旧鍵の復元へ戻すとリセットが黙って取り消されるため、
-          // 新鍵のバックアップをやり直させる（旧版で始めたリセットは、e3kitに新鍵が見えないとバックアップできない）
-          if (!hasPendingNewKey && !e3kit.isInitialized()) {
-            setAccountMessage(t('hooks.message.errorInitEncrypt'));
-            return { isOK: false };
-          }
-          setAccountMessage(t('hooks.message.resumeKeyBackupAfterReset'));
-          setAccountFormState('backupEncryptPassword');
-          return { isOK: false };
-        }
-        // KMSバックアップが台帳より古い: 別端末での復元で古い鍵が戻らないよう作り直させる
-        setAccountMessage(t('hooks.message.rebackupStaleKey'));
-        setAccountFormState('migrateEncryptPassword');
-        return { isOK: false };
-      }
-      if (migrationState.state === 'migrated-need-restore') {
-        // 他端末で移行済み。e3kit側にローカル鍵が残っていて台帳の現行鍵と一致すれば
-        // 新ストレージへコピーして完了（古い鍵の可能性があるため必ず整合検証する）
-        const exported = await e3kit.exportLocalIdentityKey(authUser.uid);
-        if (exported !== undefined && (await migration.isKeyConsistentWithLedger(authUser.uid, exported.privateKey))) {
-          await saveIdentityPrivateKey(authUser.uid, exported.privateKey);
-          await migration.markMigrated(authUser.uid);
-          setIsLoading(false);
-          return { isOK: true };
-        }
-        setIsLoading(false);
-        setAccountMessage(
-          migrationState.reason === 'stale-local-key'
-            ? t('hooks.message.inputNewPinRestoreStaleKey')
-            : t('hooks.message.inputNewPinRestore')
-        );
-        setAccountFormState('restoreEncryptKey');
-        return { isOK: false };
-      }
-      // needs-migration
-      setIsLoading(false);
-      if (!initE3kitOK) {
-        if (initE3kitMessage === 'not-registered') {
-          setAccountMessage(t('hooks.message.registEncryptPassword'));
-          setAccountFormState('registEncryptPassword');
-        } else if (initE3kitMessage === 'not-localkey') {
-          setAccountMessage(t('hooks.message.inputEncryptPassword'));
-          setAccountFormState('restoreEncryptKey');
-        } else if (initE3kitMessage === 'not-backup') {
-          setAccountMessage(t('hooks.message.registEncryptPassword'));
-          setAccountFormState('backupEncryptPassword');
-        } else {
-          // Virgil に届かない（停止・障害・時間切れ）。以前の鍵は Virgil 側にしか無いので、復元も移行もできない。
-          // ここで止めると未移行の利用者はアプリを使えなくなるので、確認のうえ新しい鍵の登録へ進めるようにする
-          //（鍵リセットと同じ道筋。古いデータは読めなくなり、参加中のプロジェクトは再共有が要る）。
-          // 一時的な障害でうっかり作り直さないよう、既定はやり直し（キャンセル）にする
-          const proceed = await ConfirmAsync(t('hooks.confirm.registerNewKeyWithoutLegacy'));
-          if (!proceed) {
-            setAccountMessage(t('hooks.message.legacyKeyUnreachable'));
-            return { isOK: false };
-          }
-          setIsLoading(true);
-          const started = await beginNewKeyOnDevice(authUser.uid);
-          setIsLoading(false);
-          if (!started) {
-            setAccountMessage(t('hooks.message.errorInitEncrypt'));
-            return { isOK: false };
-          }
-          setAccountMessage(t('hooks.message.registNewKeyAfterLegacyUnreachable'));
-          setAccountFormState('backupEncryptPassword');
-        }
-        return { isOK: false };
-      }
-      // e3kit健全＝端末に鍵がある未移行ユーザー（大多数）→ 移行フォームへ
-      setAccountMessage(t('hooks.message.migrateEncryptPassword'));
+      // KMSバックアップが台帳より古い: 別端末での復元で古い鍵が戻らないよう作り直させる
+      setAccountMessage(t('hooks.message.rebackupStaleKey'));
       setAccountFormState('migrateEncryptPassword');
       return { isOK: false };
     }
-
-    setIsLoading(true);
-    const { isOK: initE3kitOK, message: initE3kitMessage } = await e3kit.initializeUser(authUser.uid);
-    setIsLoading(false);
-    if (!initE3kitOK) {
-      if (initE3kitMessage === 'not-registered') {
-        setAccountMessage(t('hooks.message.registEncryptPassword'));
-        setAccountFormState('registEncryptPassword');
-      } else if (initE3kitMessage === 'not-localkey') {
-        setAccountMessage(t('hooks.message.inputEncryptPassword'));
-        setAccountFormState('restoreEncryptKey');
-      } else if (initE3kitMessage === 'not-backup') {
-        setAccountMessage(t('hooks.message.registEncryptPassword'));
-        setAccountFormState('backupEncryptPassword');
-      } else {
-        setAccountMessage(t('hooks.message.errorInitEncrypt'));
-      }
+    if (migrationState.state === 'migrated-need-restore') {
+      // この端末に（現行の）鍵が無い。暗号化パスワードで復元する
+      setAccountMessage(
+        migrationState.reason === 'stale-local-key'
+          ? t('hooks.message.inputNewPinRestoreStaleKey')
+          : t('hooks.message.inputNewPinRestore')
+      );
+      setAccountFormState('restoreEncryptKey');
       return { isOK: false };
     }
-    return { isOK: true };
+    if (migrationState.state === 'not-registered') {
+      setAccountMessage(t('hooks.message.registEncryptPassword'));
+      setAccountFormState('registEncryptPassword');
+      return { isOK: false };
+    }
+    // needs-migration: 0.7.0 までの方式の鍵しか無い（台帳に公開鍵はあるが、KMSバックアップが無い）。
+    // 以前の鍵は Virgil 側にしか無く、この版は Virgil と通信しないので、復元も引き継ぎもできない。
+    // 確認のうえ新しい鍵の登録へ進める（鍵リセットと同じ道筋。参加中のプロジェクトは管理者の再共有が要る）
+    const proceed = await ConfirmAsync(t('hooks.confirm.registerNewKeyWithoutLegacy'));
+    if (!proceed) {
+      setAccountMessage(t('hooks.message.legacyKeyUnreachable'));
+      return { isOK: false };
+    }
+    setIsLoading(true);
+    const started = await beginNewKeyOnDevice(authUser.uid);
+    setIsLoading(false);
+    if (!started) {
+      setAccountMessage(t('hooks.message.errorInitEncrypt'));
+      return { isOK: false };
+    }
+    setAccountMessage(t('hooks.message.registNewKeyAfterLegacyUnreachable'));
+    setAccountFormState('backupEncryptPassword');
+    return { isOK: false };
   }, []);
 
   const checkEmail = useCallback((email: string) => {
@@ -372,7 +276,6 @@ export const useAccount = (): UseAccountReturnType => {
       // セッション切れでは Redux の user を残したまま入り直すので、別の人が入るときはログアウトと同じく
       // 前の人の公開鍵・DEK のキャッシュとプロジェクト一覧をここで捨てる（同じ人なら残して入り直せるようにする）
       if (user.uid !== undefined && user.uid !== authUser.uid) {
-        e3kit.clearPublicKeyCache();
         clearPublicKeyLedgerCache();
         projectStore.clearProjectCryptoCache();
         dispatch(setProjectsAction(projectsInitialState));
@@ -395,7 +298,6 @@ export const useAccount = (): UseAccountReturnType => {
   const logout = useCallback(async () => {
     await FBsignOut();
     // アカウント切替時に前ユーザーの公開鍵・DEK（復号済み秘密鍵を含む）をキャッシュに残さない。
-    e3kit.clearPublicKeyCache();
     clearPublicKeyLedgerCache();
     projectStore.clearProjectCryptoCache();
     dispatch(setUserAction(userInitialState));
@@ -407,13 +309,8 @@ export const useAccount = (): UseAccountReturnType => {
   // データへアクセスできなくなる事故になるため呼ばないこと。
   // uid は logout() でクリアされるため、必ず logout() より前に呼ぶこと。
   const deleteLocalEncryptKeys = useCallback(async () => {
-    try {
-      await e3kit.cleanupEncryptKey();
-    } catch (e) {
-      console.log('[deleteLocalEncryptKeys] cleanup error', e);
-    }
-    // cleanupはeThree未初期化だと何も消さないため、保存実体を直接削除するフォールバック
-    await e3kit.purgeLocalKeys();
+    // 以前の版が端末に残した鍵も消す
+    await purgeLegacyLocalKeys();
     if (user.uid !== undefined) {
       try {
         await deleteIdentityPrivateKey(user.uid);
@@ -529,79 +426,57 @@ export const useAccount = (): UseAccountReturnType => {
 
   const changeEncryptPassword = useCallback(
     async (oldPassword: string, password: string) => {
-      if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION && user.uid !== undefined) {
-        setIsLoading(true);
-        const migrationState = await migration.getKeyMigrationState(user.uid);
-        const isBackupStale = migrationState.state === 'needs-backup' && migrationState.reason === 'backup-stale';
-        if (migrationState.state === 'migrated' || isBackupStale) {
-          // 旧PINの検証を兼ねてKMSバックアップから復元し、新PINで作り直す（Virgil 側のバックアップは変えない）。
-          const restoreResult = await keyBackup.restoreKeyBackup(oldPassword);
-          if (!restoreResult.isOK) {
-            setIsLoading(false);
-            setAccountMessage(
-              restoreResult.message === 'backup-locked'
-                ? t('hooks.message.backupLocked')
-                : t('hooks.message.failedUpdatePassword')
-            );
-            return { isOK: false };
-          }
-          // 包み直すのは端末にある台帳の現行鍵。KMSの中身は古い鍵・古い世代のことがあり、
-          // そのまま作り直すと古いバックアップが新PINで固定されてしまう。台帳を照合できないときだけ従来どおり
-          const current = await migration.findLocalKeyMatchingLedger(user.uid);
-          if (current === undefined && isBackupStale) {
-            setIsLoading(false);
-            setAccountMessage(t('hooks.message.failedUpdatePassword'));
-            return { isOK: false };
-          }
-          // KMSが台帳より新しい世代＝他端末で鍵リセットが台帳publish前に止まっている。
-          // ここで台帳の世代で作り直すと相手の新鍵のバックアップを古い鍵で消してしまうため、書く前に止める
-          const ledgerKeyVersion = current?.keyVersion ?? (await migration.getLedgerKeyVersion(user.uid));
-          if (ledgerKeyVersion !== undefined && restoreResult.keyVersion > ledgerKeyVersion) {
-            setIsLoading(false);
-            setAccountMessage(t('hooks.message.keyResetInProgressElsewhere'));
-            return { isOK: false };
-          }
-          const createResult = await keyBackup.createKeyBackup(
-            password,
-            current?.privateKey ?? restoreResult.privateKey,
-            current?.keyVersion ?? restoreResult.keyVersion
-          );
-          if (!createResult.isOK) {
-            // keyknoxだけ新PINになると、KMSと旧方式でPINがずれる。KMSが成功したときだけ keyknox も変える
-            setIsLoading(false);
-            setAccountMessage(
-              keyBackupFailureMessage(createResult.message) ?? t('hooks.message.failedUpdatePassword')
-            );
-            return { isOK: false };
-          }
-          setIsLoading(false);
-          return { isOK: true };
-        }
-        // 未移行: 従来のkeyknox変更に続けて、新PIN(6桁)でそのまま移行する
-        const { isOK: legacyOK } = await e3kit.changeEncryptPassword(oldPassword, password);
-        if (!legacyOK) {
-          setIsLoading(false);
-          setAccountMessage(t('hooks.message.failedUpdatePassword'));
-          return { isOK: false };
-        }
-        const migrateResult = await migration.migrateIdentityKey(user.uid, password);
-        setIsLoading(false);
-        if (!migrateResult.isOK) {
-          setAccountMessage(
-            keyBackupFailureMessage(migrateResult.message) ?? t('hooks.message.failedUpdatePassword')
-          );
-          return { isOK: false };
-        }
-        return { isOK: true };
-      }
-      setIsLoading(true);
-      const { isOK } = await e3kit.changeEncryptPassword(oldPassword, password);
-      setIsLoading(false);
-      if (!isOK) {
+      if (!FUNC_ENCRYPTION) return { isOK: true };
+      if (user.uid === undefined) {
         setAccountMessage(t('hooks.message.failedUpdatePassword'));
         return { isOK: false };
       }
-      return { isOK: true };
+      setIsLoading(true);
+      try {
+        const migrationState = await migration.getKeyMigrationState(user.uid);
+        const isBackupStale = migrationState.state === 'needs-backup' && migrationState.reason === 'backup-stale';
+        if (migrationState.state !== 'migrated' && !isBackupStale) {
+          // 端末に現行の鍵が無い（復元・登録が先）。ログイン時の案内で通るので、通常ここへは来ない
+          setAccountMessage(t('hooks.message.failedUpdatePassword'));
+          return { isOK: false };
+        }
+        // 旧PINの検証を兼ねてKMSバックアップから復元し、新PINで作り直す
+        const restoreResult = await keyBackup.restoreKeyBackup(oldPassword);
+        if (!restoreResult.isOK) {
+          setAccountMessage(
+            restoreResult.message === 'backup-locked'
+              ? t('hooks.message.backupLocked')
+              : t('hooks.message.failedUpdatePassword')
+          );
+          return { isOK: false };
+        }
+        // 包み直すのは端末にある台帳の現行鍵。KMSの中身は古い鍵・古い世代のことがあり、
+        // そのまま作り直すと古いバックアップが新PINで固定されてしまう。台帳を照合できないときだけ従来どおり
+        const current = await migration.findLocalKeyMatchingLedger(user.uid);
+        if (current === undefined && isBackupStale) {
+          setAccountMessage(t('hooks.message.failedUpdatePassword'));
+          return { isOK: false };
+        }
+        // KMSが台帳より新しい世代＝他端末で鍵リセットが台帳publish前に止まっている。
+        // ここで台帳の世代で作り直すと相手の新鍵のバックアップを古い鍵で消してしまうため、書く前に止める
+        const ledgerKeyVersion = current?.keyVersion ?? (await migration.getLedgerKeyVersion(user.uid));
+        if (ledgerKeyVersion !== undefined && restoreResult.keyVersion > ledgerKeyVersion) {
+          setAccountMessage(t('hooks.message.keyResetInProgressElsewhere'));
+          return { isOK: false };
+        }
+        const createResult = await keyBackup.createKeyBackup(
+          password,
+          current?.privateKey ?? restoreResult.privateKey,
+          current?.keyVersion ?? restoreResult.keyVersion
+        );
+        if (!createResult.isOK) {
+          setAccountMessage(keyBackupFailureMessage(createResult.message) ?? t('hooks.message.failedUpdatePassword'));
+          return { isOK: false };
+        }
+        return { isOK: true };
+      } finally {
+        setIsLoading(false);
+      }
     },
     [user.uid]
   );
@@ -618,52 +493,33 @@ export const useAccount = (): UseAccountReturnType => {
   }, []);
 
   const resetEncryptKey = useCallback(async () => {
+    if (!FUNC_ENCRYPTION) return { isOK: true };
+    if (user.uid === undefined) return { isOK: false };
     setIsLoading(true);
-    if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION && user.uid !== undefined) {
-      // 新しい鍵を端末内で作る（Virgil は使わない。Card の作り直しもしない）
-      const isOK = await beginNewKeyOnDevice(user.uid);
-      setIsLoading(false);
-      return { isOK };
-    }
-    const { isOK } = await e3kit.resetEncryptKey();
+    // 新しい鍵を端末内で作る
+    const isOK = await beginNewKeyOnDevice(user.uid);
     setIsLoading(false);
-    if (!isOK) return { isOK: false };
-    return { isOK: true };
+    return { isOK };
   }, [user.uid]);
 
   const registEncryptPassword = useCallback(
     async (password: string) => {
+      if (!FUNC_ENCRYPTION) return { isOK: true };
+      if (user.uid === undefined) return { isOK: false };
       setIsLoading(true);
-      // V2登録: 鍵を端末内で作り、KMSバックアップと台帳publishまで行う（Virgil の Card・keyknox は作らない）
-      const { isOK } =
-        ENABLE_KEY_LEDGER && FUNC_ENCRYPTION && user.uid !== undefined
-          ? await migration.registerIdentityV2(user.uid, password)
-          : await e3kit.registEncrypt(password);
+      // 鍵を端末内で作り、KMSバックアップと台帳publishまで行う
+      const { isOK } = await migration.registerIdentityV2(user.uid, password);
       setIsLoading(false);
-      if (!isOK) return { isOK: false };
-      return { isOK: true };
+      return { isOK };
     },
     [user.uid]
   );
 
+  // 古くなったKMSバックアップの作り直し（端末にある台帳の現行鍵を、入力されたPINで包み直す）
   const migrateEncryptKey = useCallback(
     async (password: string) => {
       if (user.uid === undefined) return { isOK: false };
       setIsLoading(true);
-      // 移行は「これまでのPINをそのまま使う」運用のため、打ち間違い・記憶違いのPINで
-      // バックアップが作られないようkeyknoxと照合する。不一致でも、旧PINを忘れたユーザーが
-      // 移行できなくならないよう、確認の上で入力したPINのまま続行できる
-      const verifyResult = await e3kit.verifyEncryptPassword(password);
-      if (!verifyResult.isOK && verifyResult.message === 'wrong-password') {
-        setIsLoading(false);
-        const proceed = await ConfirmAsync(t('hooks.confirm.migrateEncryptPinMismatch'));
-        if (!proceed) {
-          setAccountMessage(t('hooks.message.migrateEncryptPassword'));
-          return { isOK: false };
-        }
-        setIsLoading(true);
-      }
-      // 照合の通信エラー等はベストエフォート扱いで続行し、移行本体の失敗で拾う
       const { isOK, message } = await migration.migrateIdentityKey(user.uid, password);
       setIsLoading(false);
       if (!isOK) {
@@ -677,59 +533,22 @@ export const useAccount = (): UseAccountReturnType => {
   );
 
   const restoreEncryptKey = useCallback(
-    async (password: string): Promise<{ isOK: boolean; needsMigration?: boolean; retry?: boolean }> => {
-      if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION && user.uid !== undefined) {
-        // モードはサーバー真実で毎回判定する（フォームへの入口がログイン経由とは限らないため）:
-        // 移行済み=移行後のPINでKMSバックアップから復元 / 未移行=旧PINでkeyknoxから復元
-        setIsLoading(true);
-        const statusResult = await keyBackup.getKeyBackupStatus();
-        const migratedOnServer = statusResult.isOK && statusResult.status.exists;
-        if (migratedOnServer) {
-          // 誤PINはフォームに留まって再試行できる（retry=true）
-          const result = await migration.restoreIdentityKeyV2(user.uid, password);
-          setIsLoading(false);
-          if (!result.isOK) {
-            setAccountMessage(
-              result.message === 'backup-locked'
-                ? t('hooks.message.backupLocked')
-                : result.message === 'backup-wrong-pin'
-                ? t('hooks.message.backupWrongPin')
-                : result.message === 'backup-stale'
-                ? t('hooks.message.backupStale')
-                : t('hooks.message.failMigrateEncryptKey')
-            );
-            return { isOK: false, retry: true };
-          }
-          return { isOK: true };
-        }
-        const { isOK: legacyOK, message: legacyMessage } = await e3kit.restoreEncryptKey(password);
-        if (!legacyOK) {
-          setIsLoading(false);
-          // 誤PIN・通信エラーともログアウトせずフォームに留まって再試行できるようにする。
-          // 離脱はpressCloseで可能で、鍵なしログイン状態はnot-localkey判定で再度復元フォームへ誘導される
-          setAccountMessage(
-            legacyMessage === 'wrong-password'
-              ? t('hooks.message.backupWrongPin')
-              : t('hooks.message.failRestoreEncryptKey')
-          );
-          return { isOK: false, retry: true };
-        }
-        // 旧PINで復元できた＝PIN検証済みなので、同じPINでそのまま新方式へ移行する（フォーム省略）。
-        // 移行に失敗した場合のみ移行フォームへ誘導して再試行できるようにする
-        const migrateResult = await migration.migrateIdentityKey(user.uid, password);
-        setIsLoading(false);
-        if (!migrateResult.isOK) {
-          console.log('[restoreEncryptKey] migrate failed', migrateResult.message);
-          return { isOK: true, needsMigration: true };
-        }
-        return { isOK: true };
-      }
+    async (password: string): Promise<{ isOK: boolean; retry?: boolean }> => {
+      if (!FUNC_ENCRYPTION) return { isOK: true };
+      if (user.uid === undefined) return { isOK: false };
+      // KMSバックアップから復元する。誤PINはフォームに留まって再試行できる（retry=true）
       setIsLoading(true);
-      const { isOK, message } = await e3kit.restoreEncryptKey(password);
+      const result = await migration.restoreIdentityKeyV2(user.uid, password);
       setIsLoading(false);
-      if (!isOK) {
+      if (!result.isOK) {
         setAccountMessage(
-          message === 'wrong-password' ? t('hooks.message.backupWrongPin') : t('hooks.message.failRestoreEncryptKey')
+          result.message === 'backup-locked'
+            ? t('hooks.message.backupLocked')
+            : result.message === 'backup-wrong-pin'
+            ? t('hooks.message.backupWrongPin')
+            : result.message === 'backup-stale'
+            ? t('hooks.message.backupStale')
+            : t('hooks.message.failRestoreEncryptKey')
         );
         return { isOK: false, retry: true };
       }
@@ -740,58 +559,28 @@ export const useAccount = (): UseAccountReturnType => {
 
   const backupEncryptPassword = useCallback(
     async (password: string) => {
+      if (!FUNC_ENCRYPTION) return { isOK: true };
+      if (user.uid === undefined) return { isOK: false };
       setIsLoading(true);
-      if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION && user.uid !== undefined) {
-        // 鍵リセット・登録の中断後の続き: 端末の新しい鍵を、このPINでKMSへバックアップして台帳へ載せる。
-        // 鍵が変わっていれば台帳は自動でkeyVersion+1・旧世代をhistoryへ退避する。
-        // Virgil 側（keyknox）のバックアップは作らない
-        const migrateResult = await migration.migrateIdentityKey(user.uid, password);
-        setIsLoading(false);
-        if (!migrateResult.isOK) {
-          return { isOK: false, message: keyBackupFailureMessage(migrateResult.message) };
-        }
-        return { isOK: true };
-      }
-      const { isOK } = await e3kit.backupEncryptKey(password);
+      // 鍵リセット・登録の続き: 端末の新しい鍵を、このPINでKMSへバックアップして台帳へ載せる。
+      // 鍵が変わっていれば台帳は自動でkeyVersion+1・旧世代をhistoryへ退避する
+      const migrateResult = await migration.migrateIdentityKey(user.uid, password);
       setIsLoading(false);
-      if (!isOK) return { isOK: false };
+      if (!migrateResult.isOK) {
+        return { isOK: false, message: keyBackupFailureMessage(migrateResult.message) };
+      }
       return { isOK: true };
     },
     [user.uid]
   );
-
-  const cleanupEncryptKey = useCallback(async () => {
-    await e3kit.cleanupEncryptKey();
-  }, []);
 
   const deleteAllProjects = useCallback(async () => {
     if (!isLoggedIn(user)) {
       return { isOK: false, message: t('hooks.message.pleaseLogin') };
     }
 
-    // アカウント削除のクリーンアップではアーカイブ済みも対象にする（E3Kitグループ削除の漏れを防ぐ）。
-    const {
-      isOK: isProjectsOK,
-      message: getProjectsMessage,
-      projects,
-    } = await projectStore.getAllProjects(user.uid, true, true);
-    if (!isProjectsOK || projects === undefined) {
-      return { isOK: false, message: getProjectsMessage };
-    }
-    //ToDo useE3kitGroup使う？
-    for (const project of projects) {
-      const participants = project.membersUid.filter((v) => v !== project.ownerUid);
-      if (participants.length > 0) {
-        await e3kit.deleteGroupMembers(project.id, project.ownerUid, participants);
-      }
-      const { isOK: deleteGroupOK } = await e3kit.deleteGroup(project.id);
-      // 失敗してもプロジェクト本体の削除は続ける（残るのはクラウドのグループチケットのみ）。掃除漏れの手がかりに残す
-      // eslint-disable-next-line no-console
-      if (!deleteGroupOK) console.log('[deleteAllProjects] failed to delete group', project.id);
-    }
-
     // Storage Rulesがprojectドキュメントを参照するため、ドキュメント削除より先にStorageを削除する。
-    // getAllProjectsは復号失敗プロジェクトを除外するため、IDはクエリで直接取得して漏れを防ぐ。
+    // 一覧の取得（getAllProjects）は復号できないプロジェクトを除くため、IDはクエリで直接取得して漏れを防ぐ。
     const { isOK: idsOK, message: idsMessage, ids: ownedProjectIds } = await projectStore.getOwnedProjectIds(user.uid);
     if (!idsOK || ownedProjectIds === undefined) {
       return { isOK: false, message: idsMessage };
@@ -828,9 +617,8 @@ export const useAccount = (): UseAccountReturnType => {
         setAccountMessage(t('hooks.message.pleaseReLogin'));
         return { isOK: false };
       }
-      // プロジェクト（Virgilグループを含む）を先に消す。鍵を先に消すと、(1) 通信エラーでプロジェクト削除が
-      // 失敗したとき鍵だけ消えて本人の所有プロジェクトが恒久的に読めなくなる、(2) ローカル鍵が無くなった後の
-      // グループ削除が必ず失敗してチケットがクラウドに残る、(3) getAllProjects が復号できず列挙から漏れる
+      // プロジェクトを先に消す。鍵を先に消すと、通信エラーでプロジェクト削除が失敗したとき鍵だけ消えて
+      // 本人の所有プロジェクトが恒久的に読めなくなる
       setIsLoading(true);
       const { isOK: deleteProjectOK } = await deleteAllProjects();
       setIsLoading(false);
@@ -838,26 +626,17 @@ export const useAccount = (): UseAccountReturnType => {
         setAccountMessage(t('hooks.message.failDeleteProject'));
         return { isOK: false };
       }
-      // 鍵の削除と deleteKeyData の callable は認証が要るため、アカウント削除の直前に置く
-      setIsLoading(true);
-      // Virgil 側の鍵（Card・keyknoxバックアップ）の削除。新しい仕組みで登録した利用者には Card が無く必ず失敗し、
-      // Virgil が止まっていても失敗する。残るのは公開鍵と本人にしか開けないバックアップだけなので、止めずに続ける
-      // Virgil が応答しないときに退会を待たせ続けないよう、時間を区切る
-      const { isOK: virgilKeyOK } = await withTimeout(e3kit.deleteEncryptKey(), 15000).catch(() => ({ isOK: false }));
-      const encryptKeyOK = virgilKeyOK || (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION);
-      setIsLoading(false);
-      if (!encryptKeyOK) {
-        setAccountMessage(t('hooks.message.failDeleteEncryptKey'));
-        return { isOK: false };
-      }
-      if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION && user.uid !== undefined) {
-        // 新方式の鍵データも削除（台帳・KMSバックアップはRulesでクライアント削除不可のためFunctions経由）。
-        // 失敗しても残るのは公開鍵と本人にしか開けない暗号化blobのみなので、アカウント削除は続行する
+      if (FUNC_ENCRYPTION && user.uid !== undefined) {
+        // 鍵データの削除（台帳・KMSバックアップはRulesでクライアント削除不可のためFunctions経由。認証が要るので
+        // アカウント削除の直前に置く）。失敗しても残るのは公開鍵と本人にしか開けない暗号化blobのみなので続行する
+        setIsLoading(true);
         await keyBackup.deleteKeyData();
         await deleteIdentityPrivateKey(user.uid);
         await deletePendingIdentityPrivateKey(user.uid);
         await migration.clearMigratedMarker(user.uid);
         await migration.clearKeyResetPending(user.uid);
+        await purgeLegacyLocalKeys();
+        setIsLoading(false);
       }
       setIsLoading(true);
       const { isOK: isDeleteOK } = await firebase.deleteUserAccount(password);
@@ -908,7 +687,6 @@ export const useAccount = (): UseAccountReturnType => {
     registEncryptPassword,
     migrateEncryptKey,
     restoreEncryptKey,
-    cleanupEncryptKey,
     resetEncryptKey,
     deleteAllProjects: deleteAllProjectsWithLoading,
   } as const;

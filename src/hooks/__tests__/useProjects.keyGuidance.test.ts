@@ -24,11 +24,7 @@ jest.mock('../../lib/crypto/backup', () => ({ getKeyBackupStatus: jest.fn() }));
 jest.mock('../../lib/firebase/firestore', () => ({ getAllProjects: jest.fn() }));
 jest.mock('../../lib/crypto/readiness', () => ({ ensureEncryptionReady: jest.fn() }));
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
-jest.mock('../../constants/AppConstants', () => ({
-  FUNC_ENCRYPTION: true,
-  ENABLE_DEK_MIGRATION: false,
-  ENABLE_KEY_LEDGER: true,
-}));
+jest.mock('../../constants/AppConstants', () => ({ FUNC_ENCRYPTION: true }));
 
 const mockGetKeyMigrationState = getKeyMigrationState as jest.MockedFunction<typeof getKeyMigrationState>;
 const mockGetKeyBackupStatus = getKeyBackupStatus as jest.MockedFunction<typeof getKeyBackupStatus>;
@@ -37,11 +33,6 @@ const mockEnsureReady = ensureEncryptionReady as jest.MockedFunction<typeof ensu
 
 describe('resolveKeyGuidance', () => {
   it.each<[string, KeyMigrationState, ReturnType<typeof resolveKeyGuidance>]>([
-    [
-      '未移行は移行フォーム',
-      { state: 'needs-migration' },
-      { accountFormState: 'migrateEncryptPassword', message: 'hooks.message.migrateEncryptPassword' },
-    ],
     [
       '鍵リセット中断はバックアップフォーム',
       { state: 'needs-backup', reason: 'reset-pending' },
@@ -59,8 +50,11 @@ describe('resolveKeyGuidance', () => {
     ],
     ['移行済みは誘導しない', { state: 'migrated' }, undefined],
     ['エラー（オフライン等）は誘導しない', { state: 'error', message: 'offline' }, undefined],
-    // 台帳を照合できなかったときにも返るため、e3kitに鍵がある復帰セッションでは誘導しない
+    // 台帳を照合できなかったときにも返るため、誘導しない
     ['理由なしの要復元は誘導しない', { state: 'migrated-need-restore', lockedUntil: null }, undefined],
+    // 以前の鍵を引き継ぐフォームは無い。新しい鍵の登録への案内は fetchProjects の needsNewKey で行う
+    ['未移行は誘導しない', { state: 'needs-migration' }, undefined],
+    ['未登録は誘導しない', { state: 'not-registered' }, undefined],
   ])('%s', (_label, state, expected) => {
     expect(resolveKeyGuidance(state)).toEqual(expected);
   });
@@ -88,7 +82,6 @@ describe('useProjects.fetchProjects の鍵誘導', () => {
     const { result } = renderHook(() => useProjects());
     const res = await result.current.fetchProjects(false);
     expect(res.isOK).toBe(true);
-    expect(res.needsKeyMigration).toBe(false);
     expect(res.keyGuidance).toEqual({
       accountFormState: 'migrateEncryptPassword',
       message: 'hooks.message.rebackupStaleKey',
@@ -102,14 +95,6 @@ describe('useProjects.fetchProjects の鍵誘導', () => {
     const { result } = renderHook(() => useProjects());
     const res = await result.current.fetchProjects(false);
     expect(res.keyGuidance?.accountFormState).toBe('restoreEncryptKey');
-  });
-
-  it('needs-migration は従来どおり needsKeyMigration も返す', async () => {
-    mockGetKeyMigrationState.mockResolvedValue({ state: 'needs-migration' });
-    const { result } = renderHook(() => useProjects());
-    const res = await result.current.fetchProjects(false);
-    expect(res.needsKeyMigration).toBe(true);
-    expect(res.keyGuidance?.accountFormState).toBe('migrateEncryptPassword');
   });
 
   it('reset-pending はサーバーへ届くときだけバックアップフォームへ誘導する', async () => {
@@ -150,6 +135,34 @@ describe('useProjects.fetchProjects の鍵誘導', () => {
       needsKeyRestore: true,
       restoreMessage: 'hooks.message.inputNewPinRestoreStaleKey',
     });
+    expect(mockGetAllProjects).not.toHaveBeenCalled();
+  });
+
+  it('0.7.0 までの方式の鍵しか無い（needs-new-key）なら、一覧を取得せず needsNewKey を返す', async () => {
+    mockEnsureReady.mockResolvedValue({ isOK: false, message: 'needs-new-key' });
+    const { result } = renderHook(() => useProjects());
+    const res = await result.current.fetchProjects(false);
+    expect(res).toEqual({ isOK: false, message: '', needsNewKey: true });
+    expect(mockGetAllProjects).not.toHaveBeenCalled();
+    expect(mockGetKeyMigrationState).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not-registered', { needsKeyRegist: true }],
+    ['not-backup', { needsKeyBackup: true }],
+  ])('鍵の確認が %s なら、一覧を取得せずそれぞれのフォームへ誘導する', async (message, expected) => {
+    mockEnsureReady.mockResolvedValue({ isOK: false, message });
+    const { result } = renderHook(() => useProjects());
+    const res = await result.current.fetchProjects(false);
+    expect(res).toEqual({ isOK: false, message: '', ...expected });
+    expect(mockGetAllProjects).not.toHaveBeenCalled();
+  });
+
+  it('鍵の状態を判定できなかった（error）ら、暗号の初期化エラーとして返す', async () => {
+    mockEnsureReady.mockResolvedValue({ isOK: false, message: 'error' });
+    const { result } = renderHook(() => useProjects());
+    const res = await result.current.fetchProjects(false);
+    expect(res).toEqual({ isOK: false, message: 'hooks.message.failedInitializeEncrypt' });
     expect(mockGetAllProjects).not.toHaveBeenCalled();
   });
 });

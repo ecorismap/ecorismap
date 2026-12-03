@@ -27,11 +27,7 @@ jest.mock('../../lib/crypto/backup', () => ({ getKeyBackupStatus: jest.fn() }));
 jest.mock('../../lib/firebase/firestore', () => ({ getAllProjects: jest.fn() }));
 jest.mock('../../lib/crypto/readiness', () => ({ ensureEncryptionReady: jest.fn() }));
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
-jest.mock('../../constants/AppConstants', () => ({
-  FUNC_ENCRYPTION: false,
-  ENABLE_DEK_MIGRATION: false,
-  ENABLE_KEY_LEDGER: false,
-}));
+jest.mock('../../constants/AppConstants', () => ({ FUNC_ENCRYPTION: false }));
 
 const mockGetAllProjects = getAllProjects as jest.MockedFunction<typeof getAllProjects>;
 const mockEnsureReady = ensureEncryptionReady as jest.MockedFunction<typeof ensureEncryptionReady>;
@@ -65,31 +61,18 @@ describe('A-M2: fetchProjects は取得前に一覧を空にしない', () => {
     expect(setProjectsPayloads()).toEqual([[{ id: 'p3', name: 'A' }, { id: 'p2', name: 'B' }]]);
   });
 
-  it('今回は読めなかった旧方式のプロジェクトは、前回の一覧にある内容のまま残す', async () => {
-    // 前回の一覧（mockState.projects）には p1 がある。今回の取得では p1 だけ読めなかった（Virgil が遅い・届かない）
+  it('取得できた一覧でそのまま置き換える（前回の一覧にあったプロジェクトを残さない）', async () => {
+    // 前回の一覧（mockState.projects）には p1 がある。今回の取得結果に無ければ一覧から消える
     const fetched = [{ id: 'p2', name: 'B' }] as ProjectType[];
     mockGetAllProjects.mockResolvedValue({
       isOK: true,
       message: 'common.message.cannotLoadLegacyProject',
       projects: fetched,
-      unreadableGroupIds: ['p1'],
     });
     const { result } = renderHook(() => useProjects());
     const res = await result.current.fetchProjects(false);
-    expect(res.isOK).toBe(true);
-    expect(setProjectsPayloads()).toEqual([[{ id: 'p2', name: 'B' }, { id: 'p1', name: 'P1' }]]);
-  });
-
-  it('前回の一覧に無い旧方式のプロジェクトは、読めなければ一覧に出さない', async () => {
-    mockGetAllProjects.mockResolvedValue({
-      isOK: true,
-      message: 'common.message.cannotLoadLegacyProject',
-      projects: [] as ProjectType[],
-      unreadableGroupIds: ['unknown'],
-    });
-    const { result } = renderHook(() => useProjects());
-    await result.current.fetchProjects(false);
-    expect(setProjectsPayloads()).toEqual([[]]);
+    expect(res).toMatchObject({ isOK: true, message: 'common.message.cannotLoadLegacyProject' });
+    expect(setProjectsPayloads()).toEqual([[{ id: 'p2', name: 'B' }]]);
   });
 
   it('復号できないプロジェクトがあるときの案内は isOK:true のまま message で返す（A-M5 の表示元）', async () => {

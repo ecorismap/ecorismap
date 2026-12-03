@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { useDispatch, useStore } from 'react-redux';
 import { AlertAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
@@ -243,7 +243,7 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
     async (password: string) => {
       const checkEncryptPasswordResult = checkEncryptPassword(password);
       if (!checkEncryptPasswordResult.isOK) return;
-      const { isOK, needsMigration, retry } = await restoreEncryptKey(password);
+      const { isOK, retry } = await restoreEncryptKey(password);
       if (!isOK) {
         // 復元失敗は誤PIN・通信エラーともフォームに留まって再試行できる（メッセージはフック側でセット済み）
         if (retry) return;
@@ -253,13 +253,6 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
         // ログアウト後にフォームが残ると、ログアウト状態のまま復元操作ができてしまうため必ずリセットする
         setAccountFormState('loginUserAccount');
         if (Platform.OS !== 'web') navigation.navigate('Home');
-        return;
-      }
-      if (needsMigration) {
-        // 旧PINで復元した未移行ユーザーの保護方式更新はフック側で自動実行される。
-        // ここに来るのは自動移行に失敗した場合のみで、移行フォームから再試行する
-        setAccountMessage(t('hooks.message.migrateEncryptPassword'));
-        setAccountFormState('migrateEncryptPassword');
         return;
       }
       setAccountMessage('');
@@ -284,7 +277,7 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
 
   const pressMigrateEncryptPassword = useCallback(
     async (password: string) => {
-      // 移行はこれまでのPINをそのまま使うため旧4桁も受け付ける（新規設定・自発変更は6桁強制のまま）
+      // 古くなったバックアップの作り直し。これまでのPINをそのまま使えるよう旧4桁も受け付ける（新規設定・自発変更は6桁強制のまま）
       const checkEncryptPasswordResult = checkEncryptPassword(password);
       if (!checkEncryptPasswordResult.isOK) return;
       const { isOK } = await migrateEncryptKey(password);
@@ -446,6 +439,21 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
     setAccountFormState('signupUserAccount');
   }, [setAccountFormState, setAccountMessage]);
 
+  // 暗号化キーの登録（バックアップ）画面が、中断した登録の続きかどうか。画面に入ったときの案内文で見分ける
+  //（入力の失敗などで案内文が変わっても、入ったときの判定を保つ）。
+  // 続き: 鍵リセット後のバックアップ未完了 / 登録を途中でやめた復帰セッション
+  // 新規: 鍵をリセットした直後（案内文なし）/ 以前の方式の鍵しか無い人の登録
+  const [isResumingKeyBackup, setIsResumingKeyBackup] = useState(false);
+  const previousFormStateRef = useRef(accountFormState);
+  useEffect(() => {
+    if (previousFormStateRef.current === accountFormState) return;
+    previousFormStateRef.current = accountFormState;
+    setIsResumingKeyBackup(
+      accountFormState === 'backupEncryptPassword' &&
+        [t('hooks.message.resumeKeyBackupAfterReset'), t('hooks.message.registEncryptPassword')].includes(accountMessage)
+    );
+  }, [accountFormState, accountMessage]);
+
   const changeResetEncryptForm = useCallback(async () => {
     const ret = await confirmEncryptKeyReset();
     if (!ret) return;
@@ -477,6 +485,7 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
         changeSignUpForm,
         changeResetPasswordForm: changeResetForm,
         changeResetEncryptForm,
+        isResumingKeyBackup,
         changeLoginForm,
         changeSelectLoginMethodForm,
         pressConnectGoogle,

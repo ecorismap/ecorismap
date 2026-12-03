@@ -52,8 +52,8 @@ yarn keys:apply    # keys/ディレクトリのAPIキー類を一括反映
 
 別リポジトリ [ecorismap/functions](https://github.com/ecorismap/functions) で管理（ローカルでは`../functions`）:
 - `ecorismap-func.ts` - メイン関数
-- `virgil-func.ts` - 暗号化鍵管理
-- `generate-virgil-jwt.ts` - JWT生成
+- `key-backup-func.ts` - 暗号化キーのPINバックアップ（KMS）
+- `virgil-func.ts`・`generate-virgil-jwt.ts` - 0.7.0以前のアプリ用（アプリ本体は0.7.1でVirgilとの通信を削除。古い版が減ったら削除する）
 - `auth-guard.ts` - 組織アカウント登録制限（`beforeUserCreated` blocking function、許可リストはSecret Managerの`ORG_ALLOWED_DOMAINS`/`ORG_ALLOWED_EMAILS`）
 - Node 22 runtime（2026-10-25に20から更新）
 - デプロイ: `npm run deploy`（functionsディレクトリから）

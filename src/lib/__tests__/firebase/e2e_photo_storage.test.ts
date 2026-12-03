@@ -3,7 +3,7 @@
  * Firestore / Storage エミュレータと本番の firestore.rules・storage.rules で、src/lib/firebase/storage.ts・firestore.ts と
  * useCloudDataManagement の deletePhotosOfDeletedData をそのまま動かす。利用者は rules-unit-testing の認証済みコンテキストで切り替える。
  *
- * - 暗号化は FUNC_ENCRYPTION=false（データは gzip のみ）。写真ファイルの暗号化（e3kit）は1バイトの XOR に置き換えている（暗号方式の検証は対象外）
+ * - 暗号化は FUNC_ENCRYPTION=false（データは gzip のみ）。写真ファイルの暗号化は1バイトの XOR に置き換えている（暗号方式の検証は対象外）
  * - ネイティブの経路（RNFB の putFile・expo-file-system・写真の JPEG 変換）は node で動かないので、
  *   putFile は「ローカルファイルの拡張子から contentType を決めて送る」（RNFB iOS の挙動）、expo-file-system は node の fs、
  *   ネイティブの JPEG 変換モジュールは JPEG の印を付けて書き出すだけの代役にしている。src/utils/Photo.ts の判定（中身・拡張子）は本物
@@ -83,8 +83,6 @@ jest.mock('../../firebase/firebase', () => {
 });
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: false,
-  CREATE_DEK_PROJECTS: false,
-  ENABLE_KEY_LEDGER: false,
   PHOTO_FOLDER: `file://${mockRoot()}/doc/projects`,
 }));
 jest.mock('react-native', () => ({
@@ -141,9 +139,9 @@ jest.mock('expo-file-system/legacy', () => {
     },
   };
 });
-// 写真ファイルの暗号化の代役（1バイトの XOR）。Web は元の Blob の種類を引き継ぐ（e3kit-browser と同じ）。
+// 写真ファイルの暗号化の代役（1バイトの XOR）。Web は元の Blob の種類を引き継ぐ（Web版の実装と同じ）。
 // ネイティブは入力の拡張子を引き継いだ出力先に書く（encryptedOutputPath と同じ）
-jest.mock('../../virgilsecurity/e3kit', () => {
+jest.mock('../../crypto/fileCrypto', () => {
   const pako = jest.requireActual('pako');
   const { Buffer: B } = jest.requireActual('buffer');
   const fsNode = jest.requireActual('fs');
@@ -157,8 +155,59 @@ jest.mock('../../virgilsecurity/e3kit', () => {
   const newKey = () => (1 + Math.floor(Math.random() * 254)).toString(16).padStart(2, '0');
   const cache = () => `${mockRoot()}/cache`;
   return {
-    encryptEThree: async (data: unknown) => [gzip(JSON.stringify(data))],
-    decryptEThree: async (_at: Date, encdata: string[]) => {
+    encodePlain: async (data: unknown) => [gzip(JSON.stringify(data))],
+    decodePlain: (encdata: string[]) => {
+      try {
+        return JSON.parse(unzip(encdata[0]));
+      } catch (e) {
+        return undefined;
+      }
+    },
+    encryptFileEThree: async (uri: string) => {
+      const src = mockBlobs.get(uri);
+      if (src === undefined) return { encdata: undefined, key: undefined };
+      const key = newKey();
+      const enc = xor(new Uint8Array(await src.arrayBuffer()), key);
+      return { encdata: new Blob([enc], { type: src.type }), key };
+    },
+    decryptFileEThree: async (blob: Blob, key: string) => ({
+      decdata: new Blob([xor(new Uint8Array(await blob.arrayBuffer()), key)]),
+    }),
+    encryptFileEThreeRN: async (uri: string) => {
+      const input = uri.replace(/^file:\/\//, '');
+      const key = newKey();
+      const ext = input.match(/(\.[A-Za-z0-9]+)$/)?.[1] ?? '';
+      fsNode.mkdirSync(cache(), { recursive: true });
+      const out = `${cache()}/enc_${mkId()}${ext}`;
+      fsNode.writeFileSync(out, xor(new Uint8Array(fsNode.readFileSync(input)), key));
+      return { encUri: out, key };
+    },
+    decryptFileEThreeRN: async (uri: string, key: string) => {
+      const input = uri.replace(/^file:\/\//, '');
+      fsNode.mkdirSync(cache(), { recursive: true });
+      const out = `${cache()}/dec_${mkId()}`;
+      fsNode.writeFileSync(out, xor(new Uint8Array(fsNode.readFileSync(input)), key));
+      return { decUri: out };
+    },
+  };
+});
+// データの符号化（暗号なしモードは gzip のみ）。中身は上と同じものを別のモジュール名で渡す
+jest.mock('../../crypto/plainCodec', () => {
+  const pako = jest.requireActual('pako');
+  const { Buffer: B } = jest.requireActual('buffer');
+  const fsNode = jest.requireActual('fs');
+  const { ulid: mkId } = jest.requireActual('ulid');
+  const gzip = (str: string) => B.from(pako.deflate(str)).toString('base64');
+  const unzip = (value: string) => B.from(pako.inflate(new Uint8Array(B.from(value, 'base64')))).toString('utf-8');
+  const xor = (bytes: Uint8Array, key: string) => {
+    const k = parseInt(key, 16);
+    return Uint8Array.from(bytes, (b) => b ^ k);
+  };
+  const newKey = () => (1 + Math.floor(Math.random() * 254)).toString(16).padStart(2, '0');
+  const cache = () => `${mockRoot()}/cache`;
+  return {
+    encodePlain: async (data: unknown) => [gzip(JSON.stringify(data))],
+    decodePlain: (encdata: string[]) => {
       try {
         return JSON.parse(unzip(encdata[0]));
       } catch (e) {

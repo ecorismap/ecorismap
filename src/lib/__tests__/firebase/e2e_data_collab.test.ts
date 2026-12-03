@@ -38,21 +38,20 @@ jest.mock('../../firebase/firebase', () => {
 });
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: false,
-  CREATE_DEK_PROJECTS: false,
-  ENABLE_KEY_LEDGER: false,
 }));
 jest.mock('react-native', () => ({
   Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios ?? o.default },
   Dimensions: { get: () => ({ width: 400, height: 800 }) },
 }));
-jest.mock('../../virgilsecurity/e3kit', () => {
+// 暗号なしモードの符号化（gzipのみ）。途中で割り込む・失敗させるための差し込み口を持たせる
+jest.mock('../../crypto/plainCodec', () => {
   const pako = jest.requireActual('pako');
   const { Buffer } = jest.requireActual('buffer');
   const gzip = (str: string) => Buffer.from(pako.deflate(str)).toString('base64');
   const unzip = (value: string) => Buffer.from(pako.inflate(new Uint8Array(Buffer.from(value, 'base64')))).toString('utf-8');
   return {
-    encryptEThree: async (data: unknown) => [gzip(JSON.stringify(data))],
-    decryptEThree: async (_at: Date, encdata: string[]) => {
+    encodePlain: async (data: unknown) => [gzip(JSON.stringify(data))],
+    decodePlain: (encdata: string[]) => {
       try {
         return JSON.parse(unzip(encdata[0]));
       } catch (e) {

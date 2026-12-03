@@ -18,6 +18,7 @@ const createContextValue = (accountFormState: AccountFormStateType) => ({
   isLoading: false,
   changeResetPasswordForm: jest.fn(),
   changeResetEncryptForm: jest.fn(),
+  isResumingKeyBackup: false,
   changeSignUpForm: jest.fn(),
   changeLoginForm: jest.fn(),
   changeSelectLoginMethodForm: jest.fn(),
@@ -83,5 +84,27 @@ describe('Account (loginUserAccount / signupUserAccount)', () => {
     const contextValue = createContextValue('signupUserAccount');
     const { getByText } = await renderAccount(contextValue);
     expect(getByText('Account.text.signupOrgNote')).toBeTruthy();
+  });
+});
+
+describe('Account (backupEncryptPassword) の「PINをお忘れですか？」', () => {
+  it('新しい鍵を作った直後の登録では出さない（これから決めるPINを尋ねることになるため）', async () => {
+    const contextValue = { ...createContextValue('backupEncryptPassword'), isResumingKeyBackup: false };
+    const { queryByTestId, queryByText } = await renderAccount(contextValue);
+    expect(queryByTestId('account-reset-encrypt-key')).toBeNull();
+    expect(queryByText('Account.text.forgetEncryptPassword')).toBeNull();
+  });
+
+  it('中断した登録の続きでは出し、押すと鍵リセットのやり直しへ進める', async () => {
+    const contextValue = { ...createContextValue('backupEncryptPassword'), isResumingKeyBackup: true };
+    const { getByTestId } = await renderAccount(contextValue);
+    await fireEvent.press(getByTestId('account-reset-encrypt-key'));
+    expect(contextValue.changeResetEncryptForm).toHaveBeenCalled();
+  });
+
+  it('鍵の復元フォームでは今までどおり出す', async () => {
+    const contextValue = { ...createContextValue('restoreEncryptKey'), isResumingKeyBackup: false };
+    const { getByTestId } = await renderAccount(contextValue);
+    expect(getByTestId('account-reset-encrypt-key')).toBeTruthy();
   });
 });

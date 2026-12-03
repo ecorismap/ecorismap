@@ -14,7 +14,6 @@ jest.mock('react-redux', () => ({
 
 jest.mock('../../constants/AppConstants', () => ({
   ...jest.requireActual('../../constants/AppConstants'),
-  ENABLE_KEY_LEDGER: true,
   FUNC_ENCRYPTION: true,
 }));
 
@@ -31,23 +30,16 @@ jest.mock('../../lib/firebase/sign-in', () => ({
   initFirebaseAuth: jest.fn(),
 }));
 
-jest.mock('../../lib/virgilsecurity/e3kit', () => ({
-  deleteEncryptKey: jest.fn(),
-  deleteGroup: jest.fn(),
-  deleteGroupMembers: jest.fn(),
-  clearPublicKeyCache: jest.fn(),
-}));
+jest.mock('../../lib/crypto/legacyKeyCleanup', () => ({ purgeLegacyLocalKeys: jest.fn() }));
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
 jest.mock('../../lib/crypto/migration', () => ({ clearMigratedMarker: jest.fn(), clearKeyResetPending: jest.fn() }));
 jest.mock('../../lib/crypto/backup', () => ({ deleteKeyData: jest.fn() }));
-jest.mock('../../lib/crypto/readiness', () => ({ initializeLegacyOrUnregistered: jest.fn() }));
 jest.mock('../../lib/crypto/keyStorage', () => ({
   deleteIdentityPrivateKey: jest.fn(),
   deletePendingIdentityPrivateKey: jest.fn(),
   saveIdentityPrivateKey: jest.fn(),
 }));
 jest.mock('../../lib/firebase/firestore', () => ({
-  getAllProjects: jest.fn(),
   getOwnedProjectIds: jest.fn(),
   deleteAllProjects: jest.fn(),
   clearProjectCryptoCache: jest.fn(),
@@ -61,7 +53,9 @@ jest.mock('../../components/molecules/AlertAsync', () => ({
 import { renderHook, act } from '@testing-library/react-hooks';
 import { useAccount } from '../useAccount';
 import * as firebase from '../../lib/firebase/sign-in';
-import * as e3kit from '../../lib/virgilsecurity/e3kit';
+import * as migration from '../../lib/crypto/migration';
+import { purgeLegacyLocalKeys } from '../../lib/crypto/legacyKeyCleanup';
+import { deleteIdentityPrivateKey, deletePendingIdentityPrivateKey } from '../../lib/crypto/keyStorage';
 import * as projectStore from '../../lib/firebase/firestore';
 import { clearPublicKeyLedgerCache } from '../../lib/crypto';
 
@@ -116,7 +110,6 @@ describe('login: Redux に前の人が残ったまま別の人が入る（セッ
     await act(async () => {
       await result.current.login('b@example.com', 'pw');
     });
-    expect(e3kit.clearPublicKeyCache).toHaveBeenCalled();
     expect(clearPublicKeyLedgerCache).toHaveBeenCalled();
     expect(projectStore.clearProjectCryptoCache).toHaveBeenCalled();
     expect(dispatchedTypes()).toContain('projects/setProjectsAction');
@@ -129,7 +122,38 @@ describe('login: Redux に前の人が残ったまま別の人が入る（セッ
     await act(async () => {
       await result.current.login('a@example.com', 'pw');
     });
-    expect(e3kit.clearPublicKeyCache).not.toHaveBeenCalled();
+    expect(clearPublicKeyLedgerCache).not.toHaveBeenCalled();
+    expect(projectStore.clearProjectCryptoCache).not.toHaveBeenCalled();
     expect(dispatchedTypes()).not.toContain('projects/setProjectsAction');
+  });
+});
+
+describe('logout / deleteLocalEncryptKeys', () => {
+  test('logout: サインアウトし、前の人の公開鍵・DEK のキャッシュとプロジェクト一覧を捨てる', async () => {
+    mockUser = { uid: 'a', email: 'a@example.com', displayName: 'a', photoURL: null };
+    const { result } = renderHook(() => useAccount());
+    await act(async () => {
+      await result.current.logout();
+    });
+    expect(firebase.FBsignOut).toHaveBeenCalledTimes(1);
+    expect(clearPublicKeyLedgerCache).toHaveBeenCalled();
+    expect(projectStore.clearProjectCryptoCache).toHaveBeenCalled();
+    expect(dispatchedTypes()).toEqual(expect.arrayContaining(['user/setUserAction', 'projects/setProjectsAction']));
+    // 内部的なログアウトでは端末の鍵を消さない（消すのは明示的なログアウトの deleteLocalEncryptKeys だけ）
+    expect(deleteIdentityPrivateKey).not.toHaveBeenCalled();
+    expect(purgeLegacyLocalKeys).not.toHaveBeenCalled();
+  });
+
+  test('deleteLocalEncryptKeys: 端末の鍵・作りかけの鍵・印と、以前の版が残した鍵を消す', async () => {
+    mockUser = { uid: 'a', email: 'a@example.com', displayName: 'a', photoURL: null };
+    const { result } = renderHook(() => useAccount());
+    await act(async () => {
+      await result.current.deleteLocalEncryptKeys();
+    });
+    expect(purgeLegacyLocalKeys).toHaveBeenCalledTimes(1);
+    expect(deleteIdentityPrivateKey).toHaveBeenCalledWith('a');
+    expect(deletePendingIdentityPrivateKey).toHaveBeenCalledWith('a');
+    expect(migration.clearMigratedMarker).toHaveBeenCalledWith('a');
+    expect(migration.clearKeyResetPending).toHaveBeenCalledWith('a');
   });
 });

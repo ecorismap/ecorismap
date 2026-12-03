@@ -8,6 +8,8 @@ interface AccountContextType {
   isLoading: boolean;
   changeResetPasswordForm: () => void;
   changeResetEncryptForm: () => void;
+  /** 暗号化キーの登録（バックアップ）画面に「PINをお忘れですか？」を出すか。中断した登録の続きのときだけ出す */
+  isResumingKeyBackup: boolean;
   changeSignUpForm: () => void;
   changeLoginForm: () => void;
   changeSelectLoginMethodForm: () => void;

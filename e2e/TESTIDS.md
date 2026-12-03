@@ -468,7 +468,6 @@ react-native-web では `testID` が `data-testid` になる。
 | testID | 要素 | ファイル |
 |---|---|---|
 | `projects-back` | 戻る | pages/Projects.tsx |
-| `migrate-dek-projects` (既存) | DEK 一括移行（Web） | pages/Projects.tsx |
 | `check-stale-keys` (既存) | 暗号化キー再共有チェック | pages/Projects.tsx |
 | `toggle-show-archive` (既存) | アーカイブを含む切替（Web） | pages/Projects.tsx |
 | `projects-filter-favorites` | ヘッダの★（お気に入りのみ） | pages/Projects.tsx |

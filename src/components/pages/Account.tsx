@@ -17,6 +17,7 @@ export default function Account() {
     isLoading,
     changeResetPasswordForm,
     changeResetEncryptForm,
+    isResumingKeyBackup,
     changeSignUpForm,
     changeLoginForm,
     changeSelectLoginMethodForm,
@@ -374,8 +375,9 @@ export default function Account() {
           )}
           {(accountFormState === 'loginUserAccount' ||
             accountFormState === 'restoreEncryptKey' ||
-            // 鍵リセット後のバックアップ再開で前回のPINを思い出せないとき、リセットをやり直せるようにする
-            accountFormState === 'backupEncryptPassword') && (
+            // 中断した登録（鍵リセット後のバックアップ）の続きで、前回のPINを思い出せないとき、リセットをやり直せるようにする。
+            // 新しい鍵を作った直後の登録では出さない（これから決めるPINを「お忘れですか？」と尋ねることになる）
+            (accountFormState === 'backupEncryptPassword' && isResumingKeyBackup)) && (
             <Pressable
               testID={accountFormState === 'loginUserAccount' ? 'account-reset-password' : 'account-reset-encrypt-key'}
               style={styles.resetText}

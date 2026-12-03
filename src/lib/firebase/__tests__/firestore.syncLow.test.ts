@@ -3,7 +3,8 @@
  * - M9: 同じ管理者の TEMPLATE と PUBLIC の chunk を混ぜずに、両方を取り出す
  * - L7: 新しい世代の encryptedAt は既存の最大値より必ず大きい（端末の時計が遅れていても古い世代が採られない）
  * - L5: 判定に使ったクラウドの版（期待値）と、書く直前の最新の完全世代が違えば書かない
- * - L2: 復号できずに結果から除いたグループを、呼び出し側へ返す（手元の写しを消してよいかの判断に使う）
+ * - L2: 復号できずに結果から除いたグループを、呼び出し側へ返す（手元の写しを消してよいかの判断に使う）。
+ *       旧方式のまま残った記録（印が無く、鍵を持っているのに開けない）には legacy: true を付ける
  */
 import {
   clearProjectCryptoCache,
@@ -14,17 +15,15 @@ import {
   selectCompleteGenerationDocs,
   uploadDataHelper,
 } from '../firestore';
-import { decryptEThree, encryptEThree } from '../../virgilsecurity/e3kit';
+import { unwrapDEK } from '../../crypto';
+import { decryptWithDEK, encryptWithDEK } from '../../virgilsecurity/dek';
 import { getDoc, getDocs, writeBatch } from '../firebase';
 
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: true,
-  CREATE_DEK_PROJECTS: true,
 }));
 
-jest.mock('../../virgilsecurity/e3kit', () => ({
-  decryptEThree: jest.fn(),
-  encryptEThree: jest.fn(),
+jest.mock('../../crypto', () => ({
   wrapDEKForMember: jest.fn(),
   unwrapDEK: jest.fn(),
 }));
@@ -71,8 +70,9 @@ jest.mock('../firebase', () => ({
 const mockedGetDoc = getDoc as jest.Mock;
 const mockedGetDocs = getDocs as jest.Mock;
 const mockedWriteBatch = writeBatch as jest.Mock;
-const mockedDecGroup = decryptEThree as jest.Mock;
-const mockedEncGroup = encryptEThree as jest.Mock;
+const mockedDecryptWithDEK = decryptWithDEK as jest.Mock;
+const mockedEncryptWithDEK = encryptWithDEK as jest.Mock;
+const mockedUnwrapDEK = unwrapDEK as jest.Mock;
 
 const PROJECT_ID = 'project-1';
 const UID = 'admin-a';
@@ -99,12 +99,18 @@ const setupWriteBatch = (deleteFails = false) => {
 const allSetCalls = () => batches.flatMap((b) => b.set.mock.calls);
 const allDeleteCalls = () => batches.flatMap((b) => b.delete.mock.calls);
 
-// group 方式のプロジェクト（暗号化は encryptEThree / decryptEThree を通る）
-const setupGroupProject = () => {
+// DEK方式のプロジェクトで、自分はプロジェクトの鍵（DEK秘密鍵）を持っている
+const setupDekProject = () => {
   mockedGetDoc.mockImplementation(async (path: string) => {
-    if (path === `projects/${PROJECT_ID}`) return { data: () => ({ ownerUid: UID }) };
+    if (path === `projects/${PROJECT_ID}`) {
+      return { data: () => ({ ownerUid: UID, cryptoScheme: 'dek', dekPublicKey: 'PUB_KEY' }) };
+    }
+    if (path === `projects/${PROJECT_ID}/keys/${UID}`) {
+      return { data: () => ({ encDek: 'WRAPPED_DEK', wrapperUid: UID, encryptedAt: { seconds: 0, nanoseconds: 0 } }) };
+    }
     return { data: () => undefined };
   });
+  mockedUnwrapDEK.mockResolvedValue('DEK_PRIV');
 };
 
 const base = { layerId: 'layer-1', userId: UID, permission: 'PRIVATE' };
@@ -112,9 +118,9 @@ const base = { layerId: 'layer-1', userId: UID, permission: 'PRIVATE' };
 beforeEach(() => {
   jest.clearAllMocks();
   clearProjectCryptoCache();
-  setupGroupProject();
+  setupDekProject();
   setupWriteBatch();
-  mockedEncGroup.mockResolvedValue(['ENC']);
+  mockedEncryptWithDEK.mockResolvedValue(['ENC']);
 });
 
 describe('M9: 同じ管理者の TEMPLATE と PUBLIC を混ぜない', () => {
@@ -126,7 +132,7 @@ describe('M9: 同じ管理者の TEMPLATE と PUBLIC を混ぜない', () => {
         dataDoc({ ...base, permission: 'PUBLIC', encdata: ['P'], chunkIndex: 0, chunkCount: 1, encryptedAt: ts }),
       ],
     });
-    mockedDecGroup.mockImplementation(async (_at: Date, encdata: string[]) => ({
+    mockedDecryptWithDEK.mockImplementation(async (encdata: string[]) => ({
       data: encdata.map((v) => ({ id: v })),
     }));
 
@@ -139,7 +145,8 @@ describe('M9: 同じ管理者の TEMPLATE と PUBLIC を混ぜない', () => {
     expect(ids).toEqual([['P'], ['T']]);
     expect(res.data!.every((d) => d.layerId === 'layer-1' && d.userId === UID)).toBe(true);
     // チャンクは混ざらずに、それぞれ1つだけで復号している
-    mockedDecGroup.mock.calls.forEach((c) => expect(c[1]).toHaveLength(1));
+    expect(mockedDecryptWithDEK).toHaveBeenCalledTimes(2);
+    mockedDecryptWithDEK.mock.calls.forEach((c) => expect(c[0]).toHaveLength(1));
   });
 });
 
@@ -174,7 +181,7 @@ describe('L7: 新しい世代の encryptedAt は単調増加', () => {
   });
 
   it('旧世代の削除に失敗し時計が遅れていても、読み側は新しく書いた世代を採る。残った世代は次のアップロードで消す', async () => {
-    mockedEncGroup.mockResolvedValue(bigEncdata(300)); // 約5.9MB → 世代方式（書き切ってから旧世代を削除）
+    mockedEncryptWithDEK.mockResolvedValue(bigEncdata(300)); // 約5.9MB → 世代方式（書き切ってから旧世代を削除）
     setupWriteBatch(true); // 旧世代の削除が失敗する
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const oldGen = dataDoc({ ...base, chunkIndex: 0, chunkCount: 1, encryptedAt: { seconds: 900, nanoseconds: 0 } });
@@ -193,7 +200,7 @@ describe('L7: 新しい世代の encryptedAt は単調増加', () => {
 
     // 次のアップロードは、残った旧世代も含めて既存の doc をすべて消す
     setupWriteBatch();
-    mockedEncGroup.mockResolvedValue(['ENC']);
+    mockedEncryptWithDEK.mockResolvedValue(['ENC']);
     mockedGetDocs.mockResolvedValue({ docs: [oldGen, ...newGen] });
     await uploadDataHelper(PROJECT_ID, { ...base, permission: 'PRIVATE', data: [] });
     expect(allDeleteCalls().map((c) => c[0])).toEqual([oldGen, ...newGen].map((d) => d.ref));
@@ -284,15 +291,17 @@ describe('L5: 判定に使った版と書く直前の版が違えば書かない
 
 describe('L2: 復号できなかったグループを返す', () => {
   const ts = { seconds: 100, nanoseconds: 0 };
+  // 新方式の印（cryptoScheme:'dek'）つきの記録。'NG' は印があるのに開けない（壊れている等）
   const docs = (permission: string) => [
-    dataDoc({ ...base, permission, userId: 'ok-user', encdata: ['OK'], chunkIndex: 0, chunkCount: 1, encryptedAt: ts }),
-    dataDoc({ ...base, permission, userId: 'ng-user', encdata: ['NG'], chunkIndex: 0, chunkCount: 1, encryptedAt: ts }),
+    dataDoc({ ...base, permission, userId: 'ok-user', encdata: ['OK'], chunkIndex: 0, chunkCount: 1, encryptedAt: ts, cryptoScheme: 'dek' }),
+    dataDoc({ ...base, permission, userId: 'ng-user', encdata: ['NG'], chunkIndex: 0, chunkCount: 1, encryptedAt: ts, cryptoScheme: 'dek' }),
   ];
   beforeEach(() => {
-    // 'NG' のチャンクだけ復号できない（鍵が共有されていない等）
-    mockedDecGroup.mockImplementation(async (_at: Date, encdata: string[]) =>
-      encdata.includes('NG') ? undefined : { data: [{ id: 'r1' }] }
-    );
+    // 'NG' のチャンクだけ復号できない
+    mockedDecryptWithDEK.mockImplementation(async (encdata: string[]) => {
+      if (encdata.includes('NG')) throw new Error('cannot decrypt');
+      return { data: [{ id: 'r1' }] };
+    });
   });
 
   it('downloadPublicData は読めたものだけを data に、読めなかったものを undecryptableGroups に返す', async () => {
@@ -315,5 +324,62 @@ describe('L2: 復号できなかったグループを返す', () => {
     mockedGetDocs.mockResolvedValue({ docs: docs('TEMPLATE') });
     const res = await downloadTemplateData(PROJECT_ID);
     expect(res.undecryptableGroups).toEqual([{ layerId: 'layer-1', userId: 'ng-user', permission: 'TEMPLATE' }]);
+  });
+
+  describe('旧方式のまま残った記録の見分け（legacy）', () => {
+    // 同じプロジェクトに、読める記録・印なしで読めない記録（旧方式の残り）・印つきで読めない記録が並ぶ
+    const mixedDocs = (permission: string) => [
+      dataDoc({ ...base, permission, userId: 'ok-user', encdata: ['OK'], chunkIndex: 0, chunkCount: 1, encryptedAt: ts, cryptoScheme: 'dek' }),
+      dataDoc({ ...base, permission, userId: 'old-user', encdata: ['NG'], chunkIndex: 0, encryptedAt: ts }),
+      dataDoc({ ...base, permission, userId: 'ng-user', encdata: ['NG'], chunkIndex: 0, chunkCount: 1, encryptedAt: ts, cryptoScheme: 'dek' }),
+    ];
+
+    it('鍵を持っているのに開けず、新方式の印が無いグループには legacy: true を付ける', async () => {
+      mockedGetDocs.mockResolvedValue({ docs: mixedDocs('PRIVATE') });
+
+      const res = await downloadPrivateData(PROJECT_ID);
+
+      expect(res.isOK).toBe(true);
+      expect(res.data!.map((d) => d.userId)).toEqual(['ok-user']);
+      expect(res.undecryptableGroups).toEqual(
+        expect.arrayContaining([{ layerId: 'layer-1', userId: 'old-user', permission: 'PRIVATE', legacy: true }])
+      );
+    });
+
+    it('新方式の印つきで開けないグループには legacy を付けない（ふつうの「読めなかった」）', async () => {
+      mockedGetDocs.mockResolvedValue({ docs: mixedDocs('PRIVATE') });
+
+      const res = await downloadPrivateData(PROJECT_ID);
+
+      const marked = res.undecryptableGroups!.find((g) => g.userId === 'ng-user');
+      expect(marked).toEqual({ layerId: 'layer-1', userId: 'ng-user', permission: 'PRIVATE' });
+      expect(res.undecryptableGroups).toHaveLength(2);
+    });
+
+    it('downloadPublicData も同じ見分けをする', async () => {
+      mockedGetDocs.mockResolvedValue({ docs: mixedDocs('PUBLIC') });
+
+      const res = await downloadPublicData(PROJECT_ID);
+
+      expect(res.undecryptableGroups).toEqual([
+        { layerId: 'layer-1', userId: 'old-user', permission: 'PUBLIC', legacy: true },
+        { layerId: 'layer-1', userId: 'ng-user', permission: 'PUBLIC' },
+      ]);
+    });
+
+    it('プロジェクトの鍵が無い（再共有待ち）ときは、印の無いグループにも legacy を付けない', async () => {
+      // 自分宛てのラップが今の鍵では開けない
+      mockedUnwrapDEK.mockResolvedValue(undefined);
+      mockedGetDocs.mockResolvedValue({ docs: mixedDocs('PRIVATE') });
+
+      const res = await downloadPrivateData(PROJECT_ID);
+
+      expect(res.isOK).toBe(true);
+      expect(res.data).toEqual([]);
+      // 鍵が無いので復号は試みない
+      expect(mockedDecryptWithDEK).not.toHaveBeenCalled();
+      expect(res.undecryptableGroups).toHaveLength(3);
+      res.undecryptableGroups!.forEach((g) => expect(g).not.toHaveProperty('legacy'));
+    });
   });
 });

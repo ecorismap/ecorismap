@@ -336,7 +336,7 @@ test.describe('16. 共有プロジェクト（共同作業）', () => {
   });
 
   // TODO(tmizu23): エミュレータ接続では通らない。暗号化なしのとき encryptFileEThree は key を '' で返し
-  // （src/lib/virgilsecurity/e3kit.web.ts）、uploadPhoto の `if (!payload || !key)` がそれを暗号化の失敗として
+  // （src/lib/crypto/fileCrypto.web.ts）、uploadPhoto の `if (!payload || !key)` がそれを暗号化の失敗として
   // 扱うため（src/lib/firebase/storage.ts）、写真が Storage へ送られない。そこが通るようになったら fixme を外す
   // （エミュレータでは一度も通せていないので、外すときに手順を確かめ直すこと）
   test.fixme('PROJ-6b 取得した記録の写真を押すと、Storage に送られた元の写真が開く', async ({ page, browser }) => {

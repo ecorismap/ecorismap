@@ -660,12 +660,12 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       if (user.uid && !hasAuthSession()) {
         throw new Error(reloginRequiredMessage(user.uid));
       }
-      // e3kitの初期化チェック
+      // 暗号を使える状態か（端末に現行の鍵があるか）
       if (user.uid) {
-        const { isOK: initE3kitOK, message: initE3kitMessage } = await ensureEncryptionReady();
-        if (!initE3kitOK) {
+        const { isOK: readyOK, message: readyMessage } = await ensureEncryptionReady();
+        if (!readyOK) {
           throw new Error(
-            `${t('hooks.message.failedInitializeEncrypt')}${initE3kitMessage ? `: ${initE3kitMessage}` : ''}`
+            `${t('hooks.message.failedInitializeEncrypt')}${readyMessage ? `: ${readyMessage}` : ''}`
           );
         }
       }
@@ -2128,11 +2128,11 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       if (isConnected === false) return { isOK: false, message: t('Home.alert.noInternet') };
       if (user.uid && !hasAuthSession()) return { isOK: false, message: reloginRequiredMessage(user.uid) };
       if (user.uid) {
-        const { isOK: initE3kitOK, message: initE3kitMessage } = await ensureEncryptionReady();
-        if (!initE3kitOK) {
+        const { isOK: readyOK, message: readyMessage } = await ensureEncryptionReady();
+        if (!readyOK) {
           return {
             isOK: false,
-            message: `${t('hooks.message.failedInitializeEncrypt')}${initE3kitMessage ? `: ${initE3kitMessage}` : ''}`,
+            message: `${t('hooks.message.failedInitializeEncrypt')}${readyMessage ? `: ${readyMessage}` : ''}`,
           };
         }
       }
@@ -2375,12 +2375,12 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
         setIsLoading(false);
         return;
       }
-      // e3kitの初期化チェック
+      // 暗号を使える状態か（端末に現行の鍵があるか）
       if (user.uid) {
-        const { isOK: initE3kitOK, message: initE3kitMessage } = await ensureEncryptionReady();
-        if (!initE3kitOK) {
+        const { isOK: readyOK, message: readyMessage } = await ensureEncryptionReady();
+        if (!readyOK) {
           await AlertAsync(
-            `${t('hooks.message.failedInitializeEncrypt')}${initE3kitMessage ? `: ${initE3kitMessage}` : ''}`
+            `${t('hooks.message.failedInitializeEncrypt')}${readyMessage ? `: ${readyMessage}` : ''}`
           );
           setIsLoading(false);
           return;

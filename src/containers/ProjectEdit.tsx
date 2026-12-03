@@ -9,21 +9,16 @@ import { Platform } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { t } from '../i18n/config';
 import { ProjectEditContext } from '../contexts/ProjectEdit';
-import { useE3kitGroup } from '../hooks/useE3kitGroup';
+import { useProjectKeys } from '../hooks/useProjectKeys';
 import { useRepository } from '../hooks/useRepository';
 import { exportGeoFile } from '../utils/File';
 import { truncateForFileName } from '../utils/General';
 import { pickNewProjectIdForSave } from '../utils/Project';
 import { ProjectType } from '../types';
-import { FUNC_ENCRYPTION, CREATE_DEK_PROJECTS, ENABLE_DEK_SELF_MIGRATION, ENABLE_KEY_LEDGER } from '../constants/AppConstants';
+import { FUNC_ENCRYPTION } from '../constants/AppConstants';
 import { getKeyMigrationState } from '../lib/crypto/migration';
 import { resolveKeyRestoreMessage } from '../hooks/useProjects';
-import {
-  getMemberKeyFreshness,
-  getProjectEncryptedAt,
-  migrateSelfDataToDEK,
-  SelfMigrationInputType,
-} from '../lib/firebase/firestore';
+import { getMemberKeyFreshness, getProjectEncryptedAt } from '../lib/firebase/firestore';
 import { isStaleProjectEdit } from '../utils/projectStaleGuard';
 import dayjs from '../i18n/dayjs';
 import { useEcorisMapFile } from '../hooks/useEcorismapFile';
@@ -33,6 +28,11 @@ import { RootState } from '../store';
 import { backupBeforeReplace } from '../utils/backupBeforeReplace';
 import { useProject } from '../hooks/useProject';
 import { buildOpenFailedMessage, buildOpenReplaceConfirmMessage, hasLocalRecords } from '../utils/projectOpenGuard';
+
+// 鍵の確認（ensureEncryptionReady）が返す符丁は、そのまま見せずに案内文へ直す。それ以外は表示文なのでそのまま
+const KEY_NOT_READY_CODES = ['not-signed-in', 'not-registered', 'not-backup', 'needs-new-key', 'error', ''];
+const keyNotReadyMessage = (message: string) =>
+  KEY_NOT_READY_CODES.includes(message) ? t('hooks.message.failedInitializeEncrypt') : message;
 
 export default function ProjectEditContainer({ navigation, route }: Props_ProjectEdit) {
   const {
@@ -60,7 +60,6 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
   const store = useStore<RootState>();
   const { clearProject } = useProject();
   const [isLoading, setIsLoading] = useState(false);
-  const [migrationProgress, setMigrationProgress] = useState('');
   // 鍵リセット済み（ラップが古く本人が開けない）メンバーのuid。管理者にバッジ表示して再共有を促す
   const [staleKeyUids, setStaleKeyUids] = useState<string[]>([]);
 
@@ -75,8 +74,7 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
   useEffect(() => {
     refreshMemberKeyFreshness();
   }, [refreshMemberKeyFreshness]);
-  const { loadE3kitGroup, deleteE3kitGroup, updateE3kitGroupMembers, createE3kitGroup, reshareMemberKey } =
-    useE3kitGroup();
+  const { prepareProjectKeys, updateProjectMemberKeys, confirmNewProjectMembers, reshareMemberKey } = useProjectKeys();
   const {
     deleteProject,
     fetchProjectSettings,
@@ -105,7 +103,7 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
   }, [downloadCommonData, downloadTemplateData, targetProject]);
 
   const downloadData = useCallback(
-    async ({ isAdmin = false, shouldPhotoDownload = false }): Promise<SelfMigrationInputType> => {
+    async ({ isAdmin = false, shouldPhotoDownload = false }): Promise<void> => {
       const mode = isAdmin ? 'all' : 'own';
 
       const commonDataResult = await downloadCommonData(targetProject, shouldPhotoDownload);
@@ -139,23 +137,15 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
       if (!mergedDataResult.isOK) throw new Error(mergedDataResult.message);
       // 一部を復号できなかったことを知らせる。黙っていると、読めなかった記録が「無い」ように見える
       if (mergedDataResult.warning) await AlertAsync(mergedDataResult.warning);
-
-      // 自己DEK移行(Phase iii)の入力。ここで取得済みの判定情報と復号済みデータを返すことで、
-      // 移行処理からの追加ダウンロードをゼロにする
-      return {
-        unmarkedGroups: [...(privateRes.unmarkedDekGroups ?? []), ...(publicRes.unmarkedDekGroups ?? [])],
-        privateData: privateRes.data,
-        publicData: publicRes.data,
-      };
     },
     [createMergedDataSet, downloadCommonData, fetchPrivateData, fetchPublicData, fetchTemplateData, isOwnerAdmin, targetProject]
   );
 
-  // 端末にE3Kitのローカル鍵がない復帰セッション（機種変更等）は、
+  // 端末に鍵がない復帰セッション（機種変更等）は、
   // エラー表示ではなく鍵の復元フォームへ誘導する（Projects画面のfetchProjectsと同じ扱い）
   const navigateToKeyRestoreIfNeeded = useCallback(
     async (message: string) => {
-      if (!(ENABLE_KEY_LEDGER && FUNC_ENCRYPTION && message === 'not-localkey' && user.uid !== undefined)) {
+      if (!(FUNC_ENCRYPTION && message === 'not-localkey' && user.uid !== undefined)) {
         return false;
       }
       const migrationState = await getKeyMigrationState(user.uid);
@@ -204,13 +194,13 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         if (!proceed) return false;
 
         setIsLoading(true);
-        const loadE3kitGroupResult = await loadE3kitGroup(targetProject);
-        if (!loadE3kitGroupResult.isOK) {
-          if (await navigateToKeyRestoreIfNeeded(loadE3kitGroupResult.message)) {
+        const keysResult = await prepareProjectKeys(targetProject);
+        if (!keysResult.isOK) {
+          if (await navigateToKeyRestoreIfNeeded(keysResult.message)) {
             setIsLoading(false);
             return false;
           }
-          throw new Error(loadE3kitGroupResult.message);
+          throw new Error(keyNotReadyMessage(keysResult.message));
         }
         // 開く前の自動バックアップを作れなかったら、手元に触れる前に続けるかを尋ねる。基準値を捨てる前に尋ねるのは、
         // 取りやめたとき今のプロジェクトの基準値（同期監査 L11 の確認）を残すため。
@@ -231,35 +221,10 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         if (!projectSettingsResult.isOK || projectSettingsResult.region === undefined)
           throw new Error(projectSettingsResult.message);
 
-        // isSetting時はPRIVATE/PUBLICをダウンロードしないため自己移行の入力は無い（通常オープン時に実施される）
-        let selfMigrationInput: SelfMigrationInputType | null = null;
         if (isSetting) {
           await downloadDataForSetting();
         } else {
-          selfMigrationInput = await downloadData({ isAdmin, shouldPhotoDownload: false });
-        }
-
-        // DEKプロジェクトなら自分のPRIVATE/PUBLICをDEKへ自己移行(Phase iii パートA)。
-        // 判定・復号ともダウンロード済みデータを使うため追加の通信は書き戻しのアップロードのみ。
-        // 失敗しても開く処理は継続する(dual-readで復号可能。次回開いた時に自動で再試行される)。
-        if (
-          FUNC_ENCRYPTION &&
-          ENABLE_DEK_SELF_MIGRATION &&
-          targetProject.cryptoScheme === 'dek' &&
-          selfMigrationInput !== null
-        ) {
-          // セルラー回線では書き戻しを行わない（現場の弱い回線・通信量への配慮。
-          // Wi-Fi等で開いた時に自動で再試行される。Webはtypeがcellularにならないため常に実行）。
-          const netState = await NetInfo.fetch();
-          if (netState.type !== 'cellular') {
-            const migrationResult = await migrateSelfDataToDEK(targetProject.id, selfMigrationInput, (done, total) =>
-              setMigrationProgress(t('ProjectEdit.label.migratingData', { done, total }))
-            );
-            setMigrationProgress('');
-            if (!migrationResult.isOK || migrationResult.failedCount > 0) {
-              await AlertAsync(t('ProjectEdit.alert.migrateSelfDataFailed'));
-            }
-          }
+          await downloadData({ isAdmin, shouldPhotoDownload: false });
         }
 
         openProject();
@@ -273,7 +238,6 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         return true;
       } catch (e: any) {
         setIsLoading(false);
-        setMigrationProgress('');
         if (hasTouchedLocal && isProjectOpen) {
           // 元の状態の書き戻しではなく閉じた状態に落とす。差し替えた地図タイルや辞書は戻せず、中途半端な復元になるため。
           // 開く直前の状態は開く処理の自動バックアップ（ネイティブ）に残っている。ここで閉じる前のバックアップを取ると
@@ -295,7 +259,7 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
       isProjectOpen,
       isOwnerAdmin,
       targetProject,
-      loadE3kitGroup,
+      prepareProjectKeys,
       navigateToKeyRestoreIfNeeded,
       downloadProjectSettings,
       openProject,
@@ -362,8 +326,6 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
       setIsLoading(true);
       const deleteProjectResult = await deleteProject(targetProject);
       if (!deleteProjectResult.isOK) throw new Error(deleteProjectResult.message);
-      const deleteE3kitGroupResult = await deleteE3kitGroup(targetProject);
-      if (!deleteE3kitGroupResult.isOK) throw new Error(deleteE3kitGroupResult.message);
       setIsLoading(false);
       await AlertAsync(t('ProjectEdit.alert.deleteProject'));
       navigation.navigate('Projects');
@@ -371,17 +333,17 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
       setIsLoading(false);
       await AlertAsync(e.message);
     }
-  }, [deleteE3kitGroup, deleteProject, isProjectOpen, navigation, targetProject]);
+  }, [deleteProject, isProjectOpen, navigation, targetProject]);
 
   const saveUpdatedProject = useCallback(
     async (project: ProjectType) => {
-      const e3kitGroupResult = await updateE3kitGroupMembers(originalProject, project);
-      if (!e3kitGroupResult.isOK || !e3kitGroupResult.project) throw new Error(e3kitGroupResult.message);
-      const updateProjectResult = await updateProject(e3kitGroupResult.project);
+      const keysResult = await updateProjectMemberKeys(originalProject, project);
+      if (!keysResult.isOK || !keysResult.project) throw new Error(keyNotReadyMessage(keysResult.message));
+      const updateProjectResult = await updateProject(keysResult.project);
       if (!updateProjectResult.isOK) throw new Error(updateProjectResult.message);
-      saveProject(updateProjectResult.project ?? e3kitGroupResult.project);
+      saveProject(updateProjectResult.project ?? keysResult.project);
     },
-    [originalProject, saveProject, updateE3kitGroupMembers, updateProject]
+    [originalProject, saveProject, updateProjectMemberKeys, updateProject]
   );
 
   // 保存を試みた新規プロジェクトの id。失敗の後始末で消した id を再保存で使い回さないために覚える
@@ -390,12 +352,11 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
   const saveNewProject = useCallback(
     async (checked: ProjectType) => {
       const project = { ...checked, id: pickNewProjectIdForSave(checked.id, attemptedNewProjectIdsRef.current, ulid) };
-      const e3kitGroupResult = await createE3kitGroup(project);
-      if (!e3kitGroupResult.isOK || !e3kitGroupResult.project) throw new Error(e3kitGroupResult.message);
-      const createProjectResult = await createProject(e3kitGroupResult.project);
+      const confirmed = confirmNewProjectMembers(project);
+      const createProjectResult = await createProject(confirmed.project);
       if (!createProjectResult.isOK) throw new Error(createProjectResult.message);
     },
-    [createE3kitGroup, createProject]
+    [confirmNewProjectMembers, createProject]
   );
 
   const pressSaveProject = useCallback(async () => {
@@ -421,13 +382,13 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
       }
       // DEK方式でメンバーがいるのに管理者がオーナー1人だけの場合は注意を促す
       // （オーナーが暗号化キーを失った際の通常の復旧経路は管理者による再共有のため）。
-      const willBeDek = isNew ? FUNC_ENCRYPTION && CREATE_DEK_PROJECTS : targetProject.cryptoScheme === 'dek';
+      const willBeDek = isNew ? FUNC_ENCRYPTION : targetProject.cryptoScheme === 'dek';
       const adminCount = targetProject.members.filter((m) => m.role === 'OWNER' || m.role === 'ADMIN').length;
       if (willBeDek && targetProject.members.length >= 2 && adminCount === 1) {
         const ret = await ConfirmAsync(t('ProjectEdit.confirm.singleAdmin'));
         if (!ret) return;
       }
-      // メンバーのuid照会(Functions)と登録確認(Virgil)は数秒かかることがあるので、
+      // メンバーのuid照会(Functions)と登録確認(公開鍵台帳)は数秒かかることがあるので、
       // 照会中からインジケータを出す。checkedProject内の確認ダイアログが出ている間は
       // Loadingが自動で引っ込む（useModalYieldingToDialog）ため重ならない
       setIsLoading(true);
@@ -504,14 +465,14 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
   const pressCloudDataManagement = useCallback(async () => {
     try {
       setIsLoading(true);
-      // E3Kitグループをロード（セッションが切れている場合のため）
-      const loadE3kitGroupResult = await loadE3kitGroup(targetProject);
-      if (!loadE3kitGroupResult.isOK) {
-        if (await navigateToKeyRestoreIfNeeded(loadE3kitGroupResult.message)) {
+      // 端末に鍵があるかを確かめる（セッションが切れている場合のため）
+      const keysResult = await prepareProjectKeys(targetProject);
+      if (!keysResult.isOK) {
+        if (await navigateToKeyRestoreIfNeeded(keysResult.message)) {
           setIsLoading(false);
           return;
         }
-        throw new Error(loadE3kitGroupResult.message);
+        throw new Error(keyNotReadyMessage(keysResult.message));
       }
       setIsLoading(false);
       navigation.navigate('CloudDataManagement', {
@@ -522,7 +483,7 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
       setIsLoading(false);
       await AlertAsync(e.message);
     }
-  }, [loadE3kitGroup, navigateToKeyRestoreIfNeeded, navigation, targetProject]);
+  }, [prepareProjectKeys, navigateToKeyRestoreIfNeeded, navigation, targetProject]);
 
   return (
     <ProjectEditContext.Provider
@@ -533,7 +494,6 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         isOwner,
         isOwnerAdmin,
         isLoading,
-        migrationProgress,
         isNew,
         userUid: user.uid,
         staleKeyUids,

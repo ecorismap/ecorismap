@@ -34,20 +34,19 @@ jest.mock('../../firebase/firebase', () => {
 });
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: false,
-  CREATE_DEK_PROJECTS: false,
-  ENABLE_KEY_LEDGER: false,
 }));
 jest.mock('react-native', () => ({
   Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios ?? o.default },
   Dimensions: { get: () => ({ width: 400, height: 800 }) },
 }));
-jest.mock('../../virgilsecurity/e3kit', () => {
+// 暗号なしモードの符号化（gzipのみ）。途中で割り込む・失敗させるための差し込み口を持たせる
+jest.mock('../../crypto/plainCodec', () => {
   const pako = jest.requireActual('pako');
   const { Buffer } = jest.requireActual('buffer');
   const gzip = (str: string) => Buffer.from(pako.deflate(str)).toString('base64');
   const unzip = (value: string) => Buffer.from(pako.inflate(new Uint8Array(Buffer.from(value, 'base64')))).toString('utf-8');
   return {
-    encryptEThree: async (data: unknown) => {
+    encodePlain: async (data: unknown) => {
       const hook = mockEncryptHook.before;
       if (hook !== undefined) {
         mockEncryptHook.before = undefined;
@@ -56,7 +55,7 @@ jest.mock('../../virgilsecurity/e3kit', () => {
       return [gzip(JSON.stringify(data))];
     },
     // 本物と同じく、復号できないデータは例外にせず undefined を返す
-    decryptEThree: async (_at: Date, encdata: string[]) => {
+    decodePlain: (encdata: string[]) => {
       try {
         return JSON.parse(unzip(encdata[0]));
       } catch (e) {
@@ -392,7 +391,7 @@ describe('M9・L5・L7: 書き込みと読み出しの版', () => {
   test('L7: 時計の進んだ端末が書いた世代が削除し損ねで残っていても、次に書いた世代が採られ、残りは消える', async () => {
     // 1時間先の時刻で書かれた世代（gzip の平文。FUNC_ENCRYPTION=false の経路で読める）
     const future = Timestamp.fromMillis(Date.now() + 60 * 60 * 1000);
-    const { encryptEThree } = jest.requireMock('../../virgilsecurity/e3kit');
+    const { encodePlain: encryptEThree } = jest.requireMock('../../crypto/plainCodec');
     const encdata = await encryptEThree({ data: [rec('stale', M1)] });
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), `projects/${P}/data/futureGen`), {
@@ -446,7 +445,7 @@ describe('L10: クラウドデータ管理のレイヤ削除', () => {
   test('読んでから書き戻すまでの間に別の管理者が保存しても、その変更を消さない（読み直してやり直す）', async () => {
     as(OWNER);
     expect((await projectStore.uploadProjectSettings(P, OWNER, settingsOf(['A', 'B']))).isOK).toBe(true);
-    const { encryptEThree } = jest.requireMock('../../virgilsecurity/e3kit');
+    const { encodePlain: encryptEThree } = jest.requireMock('../../crypto/plainCodec');
     // 削除の書き戻しの暗号化の直前に、もう一人の管理者がレイヤ C を足した設定を保存する（Rules を通さずに直接書く）
     const concurrent = await encryptEThree({ ...(settingsOf(['A', 'B', 'C']) as object), updatedAt: '' });
     mockEncryptHook.before = async () => {

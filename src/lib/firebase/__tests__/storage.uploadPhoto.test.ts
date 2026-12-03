@@ -16,7 +16,7 @@ jest.mock('../firebase', () => ({
   listAll: jest.fn(),
 }));
 jest.mock('../../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
-jest.mock('../../virgilsecurity/e3kit', () => ({
+jest.mock('../../crypto/fileCrypto', () => ({
   encryptFileEThreeRN: jest.fn(async (uri: string) => ({ encUri: uri.replace(/[^/]+$/, 'enc_$&'), key: 'k' })),
   decryptFileEThreeRN: jest.fn(),
   encryptFileEThree: jest.fn(),
@@ -30,7 +30,7 @@ jest.mock('../../../utils/Photo', () => ({
 }));
 
 import { uploadPhoto } from '../storage';
-import { encryptFileEThreeRN } from '../../virgilsecurity/e3kit';
+import { encryptFileEThreeRN } from '../../crypto/fileCrypto';
 import { convertToUploadableJpeg, deletePhotoFile } from '../../../utils/Photo';
 
 const mockConvert = convertToUploadableJpeg as jest.MockedFunction<typeof convertToUploadableJpeg>;
@@ -78,7 +78,7 @@ describe('uploadPhoto（JPEG/PNG以外の写真を送る前にJPEGにする: 写
 describe('uploadPhoto（Webは種類を明示して送る: 写真監査 P-M5）', () => {
   const { Platform } = require('react-native');
   const firebase = require('../firebase');
-  const e3kit = require('../../virgilsecurity/e3kit');
+  const e3kit = require('../../crypto/fileCrypto');
   beforeEach(() => {
     jest.clearAllMocks();
     Platform.OS = 'web';

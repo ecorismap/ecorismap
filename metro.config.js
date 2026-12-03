@@ -11,7 +11,7 @@ const path = require('path');
 const config = getDefaultConfig(__dirname);
 
 config.resolver.assetExts.push('db');
-// .wasm を import するライブラリ（@virgilsecurity/e3kit-browser 等）を
+// .wasm を import するライブラリ（Web版の暗号計算に使う virgil-crypto）を
 // Web でアセット(URL)として解決・出力コピーするため。Native は .wasm を import しないため無害。
 config.resolver.assetExts.push('wasm');
 

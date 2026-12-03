@@ -2,23 +2,19 @@ import {
   selectCompleteGenerationDocs,
   uploadDataHelper,
   clearProjectCryptoCache,
-  collectUnmarkedDekGroups,
   downloadPublicData,
   getMyDataUpdatedAt,
   getCloudDataSummary,
 } from '../firestore';
-import { decryptEThree } from '../../virgilsecurity/e3kit';
-import { encryptWithDEK } from '../../virgilsecurity/dek';
+import { unwrapDEK } from '../../crypto';
+import { decryptWithDEK, encryptWithDEK } from '../../virgilsecurity/dek';
 import { getDoc, getDocs, writeBatch } from '../firebase';
 
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: true,
-  CREATE_DEK_PROJECTS: true,
 }));
 
-jest.mock('../../virgilsecurity/e3kit', () => ({
-  decryptEThree: jest.fn(),
-  encryptEThree: jest.fn(),
+jest.mock('../../crypto', () => ({
   wrapDEKForMember: jest.fn(),
   unwrapDEK: jest.fn(),
 }));
@@ -55,9 +51,8 @@ jest.mock('../firebase', () => ({
 const mockedGetDoc = getDoc as jest.Mock;
 const mockedGetDocs = getDocs as jest.Mock;
 const mockedWriteBatch = writeBatch as jest.Mock;
-const mockedDecGroup = decryptEThree as jest.Mock;
+const mockedDecryptWithDEK = decryptWithDEK as jest.Mock;
 const mockedEncryptWithDEK = encryptWithDEK as jest.Mock;
-const { unwrapDEK } = jest.requireMock('../../virgilsecurity/e3kit');
 
 const PROJECT_ID = 'project-1';
 const UID = 'member-b';
@@ -321,15 +316,9 @@ describe('読み側の世代選別', () => {
     setupWriteBatch();
   });
 
-  it('downloadPublicData: 不完全な新世代を無視し、旧世代のチャンクとencryptedAtで復号する', async () => {
-    // groupプロジェクト（decGroup経路）
-    mockedGetDoc.mockImplementation(async (path: string) => {
-      if (path === `projects/${PROJECT_ID}`) {
-        return { data: () => ({ ownerUid: 'owner-x' }) };
-      }
-      return { data: () => undefined };
-    });
-    mockedDecGroup.mockResolvedValue({ data: [] });
+  it('downloadPublicData: 不完全な新世代を無視し、旧世代のチャンクだけを復号する', async () => {
+    setupDekProject();
+    mockedDecryptWithDEK.mockResolvedValue({ data: [] });
     const oldGen = dataDoc({
       encdata: ['OLD1'],
       layerId: 'layer-1',
@@ -352,8 +341,9 @@ describe('読み側の世代選別', () => {
     const res = await downloadPublicData(PROJECT_ID);
 
     expect(res.isOK).toBe(true);
-    expect(mockedDecGroup).toHaveBeenCalledTimes(1);
-    expect(mockedDecGroup).toHaveBeenCalledWith(new Date(TS_OLD.seconds * 1000), ['OLD1'], 'member-a', PROJECT_ID, 'owner-x');
+    expect(res.data).toHaveLength(1);
+    expect(mockedDecryptWithDEK).toHaveBeenCalledTimes(1);
+    expect(mockedDecryptWithDEK).toHaveBeenCalledWith(['OLD1'], 'DEK_PRIV');
   });
 
   it('getMyDataUpdatedAt: 不完全な新世代の値を基準値に採用しない', async () => {
@@ -386,15 +376,5 @@ describe('読み側の世代選別', () => {
     expect(res.data).toHaveLength(1);
     expect(res.data![0].chunkCount).toBe(2);
     expect(res.data![0].lastUpdatedAt).toEqual(new Date(TS_NEW.seconds * 1000));
-  });
-
-  it('collectUnmarkedDekGroups: 旧世代の無印doc残骸では再移行がトリガーされない', () => {
-    const docs = [
-      // 採用される新世代はdek印付き
-      dataDoc({ layerId: 'layer-1', userId: UID, permission: 'PRIVATE', chunkIndex: 0, chunkCount: 1, encryptedAt: TS_NEW, cryptoScheme: 'dek' }),
-      // 削除し損ねた旧世代（無印レガシー）
-      dataDoc({ layerId: 'layer-1', userId: UID, permission: 'PRIVATE', chunkIndex: 0, encryptedAt: TS_OLD }),
-    ];
-    expect(collectUnmarkedDekGroups(docs, 'PRIVATE')).toEqual([]);
   });
 });

@@ -3,15 +3,6 @@ import { getDoc, getDocsFromServer } from '../firebase';
 
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: true,
-  CREATE_DEK_PROJECTS: true,
-  ENABLE_KEY_LEDGER: true,
-}));
-
-jest.mock('../../virgilsecurity/e3kit', () => ({
-  decryptEThree: jest.fn(),
-  encryptEThree: jest.fn(),
-  wrapDEKForMember: jest.fn(),
-  unwrapDEK: jest.fn(),
 }));
 
 jest.mock('../../crypto', () => ({

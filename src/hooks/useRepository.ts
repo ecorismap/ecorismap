@@ -11,7 +11,7 @@ import {
 } from '../types';
 import { TILE_FOLDER } from '../constants/AppConstants';
 import * as projectStore from '../lib/firebase/firestore';
-import type { UndecryptableGroupType, UnmarkedDekGroupType } from '../lib/firebase/firestore';
+import type { UndecryptableGroupType } from '../lib/firebase/firestore';
 import * as projectStorage from '../lib/firebase/storage';
 import { shallowEqual, useDispatch, useSelector, useStore } from 'react-redux';
 import { RootState } from '../store';
@@ -182,7 +182,6 @@ export type UseRepositoryReturnType = {
     isOK: boolean;
     message: string;
     data: DataType[];
-    unmarkedDekGroups?: UnmarkedDekGroupType[];
     undecryptableGroups?: UndecryptableGroupType[];
   }>;
   fetchPrivateData: (
@@ -193,7 +192,6 @@ export type UseRepositoryReturnType = {
     isOK: boolean;
     message: string;
     data: DataType[];
-    unmarkedDekGroups?: UnmarkedDekGroupType[];
     undecryptableGroups?: UndecryptableGroupType[];
   }>;
   fetchTemplateData: (
@@ -626,11 +624,14 @@ export const useRepository = (): UseRepositoryReturnType & {
             }
           }
         }
-        if (undecryptableGroups.length > 0) {
+        // 旧方式（0.7.0 まで）のまま残った記録は、この版では誰にも開けないので警告に数えない。
+        // 手元の写しを消さない判定（上の isUndecryptable）には、旧方式の分も含めている
+        const warnCount = undecryptableGroups.filter((g) => !g.legacy).length;
+        if (warnCount > 0) {
           return {
             isOK: true,
             message: '',
-            warning: t('hooks.message.someDataUndecryptable', { count: undecryptableGroups.length }),
+            warning: t('hooks.message.someDataUndecryptable', { count: warnCount }),
           };
         }
         return { isOK: true, message: '' };
@@ -1784,7 +1785,7 @@ export const useRepository = (): UseRepositoryReturnType & {
       if (mode === 'others') {
         options.excludeUserId = user.uid;
       }
-      const { isOK, message, data, unmarkedDekGroups, undecryptableGroups } = await projectStore.downloadPublicData(
+      const { isOK, message, data, undecryptableGroups } = await projectStore.downloadPublicData(
         project_.id,
         options
       );
@@ -1794,9 +1795,8 @@ export const useRepository = (): UseRepositoryReturnType & {
       }
       const updatedData = shouldPhotoDownload ? await downloadPhotos(layers, data, project_) : data;
 
-      // unmarkedDekGroupsは自己DEK移行(Phase iii)用。ダウンロード済みdocから算出済みのため追加通信なしで返せる
       // undecryptableGroupsは、復号できずに結果から除いたもの（createMergedDataSet が手元の写しを消さないために使う）
-      return { isOK: true, message: '', data: updatedData, unmarkedDekGroups, undecryptableGroups };
+      return { isOK: true, message: '', data: updatedData, undecryptableGroups };
     },
     [downloadPhotos, layers, user]
   );
@@ -1814,14 +1814,13 @@ export const useRepository = (): UseRepositoryReturnType & {
         options.excludeUserId = user.uid;
       }
       const res = await projectStore.downloadPrivateData(project_.id, options);
-      const { isOK, message, data, unmarkedDekGroups, undecryptableGroups } = res;
+      const { isOK, message, data, undecryptableGroups } = res;
 
       if (!isOK || data === undefined) {
         return { isOK: false, message, data: [] };
       }
       const updatedData = shouldPhotoDownload ? await downloadPhotos(layers, data, project_) : data;
-      // unmarkedDekGroupsは自己DEK移行(Phase iii)用。ダウンロード済みdocから算出済みのため追加通信なしで返せる
-      return { isOK: true, message: '', data: updatedData, unmarkedDekGroups, undecryptableGroups };
+      return { isOK: true, message: '', data: updatedData, undecryptableGroups };
     },
     [downloadPhotos, layers, user]
   );
