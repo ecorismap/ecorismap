@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as wanakana from 'wanakana';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { tokenize } from 'react-native-japanese-text-analyzer';
 import levenshtein from 'fast-levenshtein';
 
 import { Alert } from '../components/atoms/Alert';
 import { t } from 'i18next';
 import { getDatabase, isValidTableName } from '../utils/SQLite';
 import { SQLiteDatabase } from 'expo-sqlite';
+import { isJapaneseReadingAvailable, toKatakanaReading } from '../../modules/japanese-reading/src';
 
 export type UseDictionaryInputReturnType = {
   queryString: string;
@@ -112,25 +112,19 @@ export const useDictionaryInput = (table: string, initialValue: string): UseDict
   }, [initialValue]);
 
   // 音声認識結果を辞書検索用クエリへ変換する。
-  // 日本語形態素解析(tokenize)で漢字を読み(カタカナ)へ変換するが、
-  // Web等でネイティブ解析が使えない場合は認識テキストをそのまま使う。
+  // 認識結果には漢字が混じるので、ネイティブの読み変換でカタカナにする。
+  // Web等でネイティブの変換が使えない場合は認識テキストをそのまま使う。
   const applyVoiceResult = useCallback(
     async (voiceInput: string) => {
       if (!voiceInput) return;
       let katakanaOutput = voiceInput;
-      try {
-        const result = await tokenize(voiceInput);
-        if (result.length > 0) {
-          katakanaOutput = result
-            .map((item) => {
-              return item.pronunciation === '*' || item.pronunciation === '' ? item.surface_form : item.reading;
-            })
-            .join('')
-            .replace(/\s+/g, '')
-            .toLowerCase();
+      if (isJapaneseReadingAvailable()) {
+        try {
+          const reading = await toKatakanaReading(voiceInput);
+          if (reading !== '') katakanaOutput = reading.replace(/\s+/g, '').toLowerCase();
+        } catch {
+          // 変換に失敗したら認識テキストをそのまま使用する
         }
-      } catch {
-        // tokenizeが利用できない環境では認識テキストをそのまま使用する
       }
       const formattedQuery = wanakana.toKatakana(katakanaOutput);
       queryData(formattedQuery);
