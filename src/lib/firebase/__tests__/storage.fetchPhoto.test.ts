@@ -17,7 +17,7 @@ jest.mock('../firebase', () => ({
   getMetadata: jest.fn(),
 }));
 jest.mock('../../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
-jest.mock('../../virgilsecurity/e3kit', () => ({
+jest.mock('../../crypto/fileCrypto', () => ({
   encryptFileEThreeRN: jest.fn(),
   decryptFileEThreeRN: jest.fn(),
   encryptFileEThree: jest.fn(),
@@ -27,7 +27,7 @@ jest.mock('../../../utils/db', () => ({ db: {} }));
 jest.mock('../../../utils/blob', () => ({ blobToBase64: jest.fn() }));
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { decryptFileEThreeRN } from '../../virgilsecurity/e3kit';
+import { decryptFileEThreeRN } from '../../crypto/fileCrypto';
 import { downloadPhoto, fetchPhoto } from '../storage';
 
 // 写真の一括取得で、暗号文の一時ファイルを写真ごとに別の名前にする（写真監査 P-M11）

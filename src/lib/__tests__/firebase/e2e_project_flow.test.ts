@@ -67,9 +67,6 @@ jest.mock('../../firebase/firebase', () => {
 });
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: false,
-  CREATE_DEK_PROJECTS: false,
-  ENABLE_KEY_LEDGER: false,
-  ENABLE_DEK_MIGRATION: false,
   DEFAULT_MAP_LIST_URL: '',
   TILE_FOLDER: 'file:///tiles',
   COLOR: {},
@@ -84,17 +81,54 @@ jest.mock('../../../utils/db', () => ({
 }));
 // storage.ts が読む写真まわり（ネイティブ変換に依存する）はこのファイルでは使わない
 jest.mock('../../../utils/Photo', () => ({ convertToUploadableJpeg: jest.fn(), deletePhotoFile: jest.fn() }));
-jest.mock('../../virgilsecurity/e3kit', () => {
+// 暗号なしモードの符号化（gzipのみ）。途中で割り込む・失敗させるための差し込み口を持たせる
+jest.mock('../../crypto/plainCodec', () => {
   const pako = jest.requireActual('pako');
   const { Buffer } = jest.requireActual('buffer');
   const gzip = (str: string) => Buffer.from(pako.deflate(str)).toString('base64');
   const unzip = (value: string) => Buffer.from(pako.inflate(new Uint8Array(Buffer.from(value, 'base64')))).toString('utf-8');
   return {
-    encryptEThree: async (data: unknown) => {
+    encodePlain: async (data: unknown) => {
       if (mockEnc.failWhen?.(data)) throw new Error('encrypt failed (test)');
       return [gzip(JSON.stringify(data))];
     },
-    decryptEThree: async (_at: Date, encdata: string[]) => {
+    decodePlain: (encdata: string[]) => {
+      try {
+        return JSON.parse(unzip(encdata[0]));
+      } catch (e) {
+        return undefined;
+      }
+    },
+    // Web のファイル暗号化の代役（1バイトの XOR。鍵は毎回変わる＝上げ直すと中身のバイト列も変わる）
+    encryptFileEThree: async (uri: string) => {
+      const json = decodeURIComponent(uri.slice(uri.indexOf(',') + 1));
+      const key = 1 + Math.floor(Math.random() * 254);
+      const bytes = Uint8Array.from(Buffer.from(json, 'utf-8'), (b: number) => b ^ key);
+      return { encdata: new Blob([bytes], { type: 'application/json' }), key: key.toString(16) };
+    },
+    decryptFileEThree: async (blob: Blob, key: string) => {
+      const k = parseInt(key, 16);
+      if (!(k > 0)) return { decdata: undefined };
+      const bytes = Uint8Array.from(new Uint8Array(await blob.arrayBuffer()), (b) => b ^ k);
+      return { decdata: new Blob([bytes]) };
+    },
+    hasRegisterdUser: async (uid: string | null) => uid !== null && mockRegistered.has(uid),
+    isInitialized: () => true,
+    initializeUser: async () => ({ isOK: true, message: '' }),
+  };
+});
+// ファイル暗号（辞書・スタイルなど）の代役。中身は上と同じものを別のモジュール名で渡す
+jest.mock('../../crypto/fileCrypto', () => {
+  const pako = jest.requireActual('pako');
+  const { Buffer } = jest.requireActual('buffer');
+  const gzip = (str: string) => Buffer.from(pako.deflate(str)).toString('base64');
+  const unzip = (value: string) => Buffer.from(pako.inflate(new Uint8Array(Buffer.from(value, 'base64')))).toString('utf-8');
+  return {
+    encodePlain: async (data: unknown) => {
+      if (mockEnc.failWhen?.(data)) throw new Error('encrypt failed (test)');
+      return [gzip(JSON.stringify(data))];
+    },
+    decodePlain: (encdata: string[]) => {
       try {
         return JSON.parse(unzip(encdata[0]));
       } catch (e) {

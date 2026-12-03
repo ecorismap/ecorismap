@@ -14,8 +14,8 @@ const mockOrder: string[] = [];
 const mockDiscardSyncBaselines = jest.fn(() => {
   mockOrder.push('discard');
 });
-const mockLoadE3kitGroup = jest.fn();
-const mockCreateE3kitGroup = jest.fn();
+const mockPrepareProjectKeys = jest.fn();
+const mockConfirmNewProjectMembers = jest.fn();
 const mockCreateProject = jest.fn();
 const mockDownloadProjectSettings = jest.fn();
 const mockProject: ProjectType = {
@@ -60,7 +60,6 @@ jest.mock('../../lib/crypto/migration', () => ({ getKeyMigrationState: jest.fn(a
 jest.mock('../../hooks/useProjects', () => ({ resolveKeyRestoreMessage: jest.fn(() => 'restore') }));
 jest.mock('../../lib/firebase/firestore', () => ({
   getMemberKeyFreshness: jest.fn(async () => ({})),
-  migrateSelfDataToDEK: jest.fn(),
 }));
 jest.mock('../../hooks/useEcorismapFile', () => ({
   useEcorisMapFile: () => ({ generateEcorisMapData: jest.fn(), createExportSettings: jest.fn() }),
@@ -87,12 +86,11 @@ jest.mock('../../hooks/useProjectEdit', () => ({
     startProjectSetting: jest.fn(),
   }),
 }));
-jest.mock('../../hooks/useE3kitGroup', () => ({
-  useE3kitGroup: () => ({
-    loadE3kitGroup: mockLoadE3kitGroup,
-    deleteE3kitGroup: jest.fn(),
-    updateE3kitGroupMembers: jest.fn(),
-    createE3kitGroup: mockCreateE3kitGroup,
+jest.mock('../../hooks/useProjectKeys', () => ({
+  useProjectKeys: () => ({
+    prepareProjectKeys: mockPrepareProjectKeys,
+    updateProjectMemberKeys: jest.fn(),
+    confirmNewProjectMembers: mockConfirmNewProjectMembers,
     reshareMemberKey: jest.fn(),
   }),
 }));
@@ -136,7 +134,7 @@ beforeEach(() => {
 
 describe('pressOpenProject: 基準値を捨てる時機', () => {
   it('鍵などの問題で開く前に中止したら、基準値を捨てない', async () => {
-    mockLoadE3kitGroup.mockResolvedValue({ isOK: false, message: 'network' });
+    mockPrepareProjectKeys.mockResolvedValue({ isOK: false, message: 'network' });
     await renderContainer();
     await act(async () => {
       await mockCaptured.ctx?.pressOpenProject(false);
@@ -146,7 +144,7 @@ describe('pressOpenProject: 基準値を捨てる時機', () => {
   });
 
   it('鍵の読み込みに成功したら、手元を書き換える前に基準値を捨てる', async () => {
-    mockLoadE3kitGroup.mockResolvedValue({ isOK: true, message: '' });
+    mockPrepareProjectKeys.mockResolvedValue({ isOK: true, message: '' });
     mockDownloadProjectSettings.mockImplementation(async () => {
       mockOrder.push('downloadSettings');
       return { isOK: false, message: 'fail' };
@@ -162,7 +160,7 @@ describe('pressOpenProject: 基準値を捨てる時機', () => {
 describe('pressSaveProject（新規）: 再保存では別の id を使う', () => {
   it('1回目に失敗した後の再保存は、1回目と違う id で作る', async () => {
     mockIsNew = true;
-    mockCreateE3kitGroup.mockImplementation(async (project: ProjectType) => ({ isOK: true, message: '', project }));
+    mockConfirmNewProjectMembers.mockImplementation((project: ProjectType) => ({ isOK: true, message: '', project }));
     mockCreateProject.mockResolvedValueOnce({ isOK: false, message: 'fail' });
     mockCreateProject.mockResolvedValueOnce({ isOK: true, message: '' });
     const navigation = await renderContainer();

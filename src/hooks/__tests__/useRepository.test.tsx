@@ -458,7 +458,7 @@ describe('uploadDataToRepository（楽観的ロック）', () => {
     const dialogSpy = jest.spyOn(AlertAsyncModule, 'DataConflictConfirmAsync');
     const downloadSpy = jest
       .spyOn(projectStore, 'downloadPrivateData')
-      .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [localRecord] }], unmarkedDekGroups: [], undecryptableGroups: [] });
+      .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [localRecord] }], undecryptableGroups: [] });
     const uploadSpy = jest
       .spyOn(projectStore, 'uploadDataHelper')
       .mockResolvedValue({ isOK: true, message: '', encryptedAt: 999 });
@@ -508,7 +508,7 @@ describe('uploadDataToRepository（楽観的ロック）', () => {
     const dialogSpy = jest.spyOn(AlertAsyncModule, 'DataConflictConfirmAsync').mockResolvedValue('merge');
     const downloadSpy = jest
       .spyOn(projectStore, 'downloadPrivateData')
-      .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [cloudOnly] }], unmarkedDekGroups: [], undecryptableGroups: [] });
+      .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [cloudOnly] }], undecryptableGroups: [] });
     const uploadSpy = jest
       .spyOn(projectStore, 'uploadDataHelper')
       .mockResolvedValue({ isOK: true, message: '', encryptedAt: 999 });
@@ -535,7 +535,7 @@ describe('uploadDataToRepository（楽観的ロック）', () => {
     jest.spyOn(AlertAsyncModule, 'DataConflictConfirmAsync').mockResolvedValue('cancel');
     jest
       .spyOn(projectStore, 'downloadPrivateData')
-      .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [cloudOnly] }], unmarkedDekGroups: [], undecryptableGroups: [] });
+      .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [cloudOnly] }], undecryptableGroups: [] });
     const uploadSpy = jest.spyOn(projectStore, 'uploadDataHelper');
 
     const store = makeStore({ proj1: { [conflictKey]: 555 } });
@@ -1071,7 +1071,7 @@ describe('同期の high 修正', () => {
         .mockResolvedValue({ isOK: true, message: '', data: new Map([['l1_PRIVATE', 5]]) });
       jest
         .spyOn(projectStore, 'downloadPrivateData')
-        .mockResolvedValue({ isOK: true, message: '', data: [], unmarkedDekGroups: [] } as any);
+        .mockResolvedValue({ isOK: true, message: '', data: [] } as any);
       const uploadSpy = jest.spyOn(projectStore, 'uploadDataHelper').mockResolvedValue({ isOK: true, message: '', encryptedAt: 1 });
       const twoLayers = makeStore({
         layers: [layer, pub],
@@ -1182,7 +1182,7 @@ describe('同期の high 修正', () => {
       jest.spyOn(projectStore, 'getMyDataUpdatedAt').mockResolvedValue({ isOK: true, message: '', data: new Map([['l1_PRIVATE', 5]]) });
       jest
         .spyOn(projectStore, 'downloadPrivateData')
-        .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [cloud, cloudOnly] }], unmarkedDekGroups: [] } as any);
+        .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [cloud, cloudOnly] }] } as any);
       jest.spyOn(AlertAsyncModule, 'DataConflictConfirmAsync').mockResolvedValue('merge');
       (DataUtils.mergeLayerData as jest.Mock).mockImplementationOnce((args: any) => realMergeLayerData(args));
       const uploadSpy = jest.spyOn(projectStore, 'uploadDataHelper').mockResolvedValue({ isOK: true, message: '', encryptedAt: 9 });
@@ -1295,7 +1295,7 @@ describe('同期の medium 修正', () => {
       jest.spyOn(projectStore, 'getMyDataUpdatedAt').mockResolvedValue({ isOK: true, message: '', data: new Map([['l1_PRIVATE', 5]]) });
       jest
         .spyOn(projectStore, 'downloadPrivateData')
-        .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [cloud] }], unmarkedDekGroups: [] } as any);
+        .mockResolvedValue({ isOK: true, message: '', data: [{ layerId: 'l1', userId: 'test-user', data: [cloud] }] } as any);
       jest.spyOn(AlertAsyncModule, 'DataConflictConfirmAsync').mockResolvedValue('merge');
       (DataUtils.mergeLayerData as jest.Mock).mockImplementationOnce((args: any) => realMergeLayerData(args));
       jest.spyOn(projectStore, 'uploadDataHelper').mockResolvedValue({ isOK: true, message: '', encryptedAt: 9 });
@@ -2037,7 +2037,6 @@ describe('M8・L1: 管理者が引き継いだ記録と、元の持ち主のア�
       isOK: true,
       message: '',
       data: [{ layerId: 'l1', userId: 'test-user', data: [kept, takenOriginal] }],
-      unmarkedDekGroups: [],
       undecryptableGroups: [],
     } as any);
     const uploadSpy = jest

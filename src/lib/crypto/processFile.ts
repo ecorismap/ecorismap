@@ -1,4 +1,10 @@
-import { AbortError } from '@virgilsecurity/e3kit-base';
+/** 中断されたときのエラー（E3Kitの AbortError と同じ名前・文面） */
+export class AbortError extends Error {
+  constructor() {
+    super('Operation aborted');
+    this.name = 'AbortError';
+  }
+}
 
 /**
  * @hidden

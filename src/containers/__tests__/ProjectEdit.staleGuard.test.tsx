@@ -14,12 +14,12 @@ const mockOrder: string[] = [];
 const mockDiscardSyncBaselines = jest.fn(() => {
   mockOrder.push('discard');
 });
-const mockLoadE3kitGroup = jest.fn();
-const mockCreateE3kitGroup = jest.fn();
+const mockPrepareProjectKeys = jest.fn();
+const mockConfirmNewProjectMembers = jest.fn();
 const mockCreateProject = jest.fn();
 const mockDownloadProjectSettings = jest.fn();
 const mockUpdateProject = jest.fn();
-const mockUpdateE3kitGroupMembers = jest.fn();
+const mockUpdateProjectMemberKeys = jest.fn();
 const mockSaveProject = jest.fn();
 const mockProject: ProjectType = {
   id: 'p-initial',
@@ -66,7 +66,6 @@ const mockGetProjectEncryptedAt = jest.fn();
 jest.mock('../../lib/firebase/firestore', () => ({
   getMemberKeyFreshness: jest.fn(async () => ({})),
   getProjectEncryptedAt: (...args: unknown[]) => mockGetProjectEncryptedAt(...args),
-  migrateSelfDataToDEK: jest.fn(),
 }));
 jest.mock('../../hooks/useEcorismapFile', () => ({
   useEcorisMapFile: () => ({ generateEcorisMapData: jest.fn(), createExportSettings: jest.fn() }),
@@ -93,12 +92,11 @@ jest.mock('../../hooks/useProjectEdit', () => ({
     startProjectSetting: jest.fn(),
   }),
 }));
-jest.mock('../../hooks/useE3kitGroup', () => ({
-  useE3kitGroup: () => ({
-    loadE3kitGroup: mockLoadE3kitGroup,
-    deleteE3kitGroup: jest.fn(),
-    updateE3kitGroupMembers: mockUpdateE3kitGroupMembers,
-    createE3kitGroup: mockCreateE3kitGroup,
+jest.mock('../../hooks/useProjectKeys', () => ({
+  useProjectKeys: () => ({
+    prepareProjectKeys: mockPrepareProjectKeys,
+    updateProjectMemberKeys: mockUpdateProjectMemberKeys,
+    confirmNewProjectMembers: mockConfirmNewProjectMembers,
     reshareMemberKey: jest.fn(),
   }),
 }));
@@ -137,7 +135,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockIsNew = false;
   mockCaptured.ctx = undefined;
-  mockUpdateE3kitGroupMembers.mockImplementation(async (_o: ProjectType, p: ProjectType) => ({ isOK: true, message: '', project: p }));
+  mockUpdateProjectMemberKeys.mockImplementation(async (_o: ProjectType, p: ProjectType) => ({ isOK: true, message: '', project: p }));
   mockUpdateProject.mockImplementation(async (p: ProjectType) => ({
     isOK: true,
     message: '',
@@ -158,7 +156,7 @@ describe('pressSaveProject: 保存前にクラウドの最新と照合する', (
     await pressSave();
     expect(mockGetProjectEncryptedAt).toHaveBeenCalledWith('p-initial');
     expect(AlertAsync).toHaveBeenCalledWith('ProjectEdit.alert.staleProject');
-    expect(mockUpdateE3kitGroupMembers).not.toHaveBeenCalled();
+    expect(mockUpdateProjectMemberKeys).not.toHaveBeenCalled();
     expect(mockUpdateProject).not.toHaveBeenCalled();
   });
 
@@ -191,7 +189,7 @@ describe('pressSaveProject: 保存前にクラウドの最新と照合する', (
 
   it('新規作成では照合しない', async () => {
     mockIsNew = true;
-    mockCreateE3kitGroup.mockImplementation(async (p: ProjectType) => ({ isOK: true, message: '', project: p }));
+    mockConfirmNewProjectMembers.mockImplementation((p: ProjectType) => ({ isOK: true, message: '', project: p }));
     mockCreateProject.mockResolvedValue({ isOK: true, message: '' });
     await renderContainer();
     await pressSave();

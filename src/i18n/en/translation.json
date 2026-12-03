@@ -142,7 +142,7 @@
     "message": {
       "failGetUids": "Failed to retrieve user ID",
       "cannotLoadProject": "There are some projects that cannot be loaded. \nIf you have reset your encryption key, ask a project administrator or member to re-share the encryption key.",
-      "cannotLoadLegacyProject": "{{num}} project(s) using the previous encryption scheme could not be loaded. Please wait a while and press \"Update\". If they still cannot be loaded, ask the project owner to migrate them to the new encryption scheme.",
+      "cannotLoadLegacyProject": "{{num}} project(s) still using the previous encryption scheme cannot be opened in this version.",
       "failGetProjects": "Failed to retrieve project"
     },
     "project": "project",
@@ -590,10 +590,6 @@
       "includeArchive": "Include archived",
       "archive": "Archive",
       "restore": "Restore",
-      "migrateDek": "Migrate encryption ({{num}})",
-      "migrating": "Migrating projects... ({{done}}/{{total}})",
-      "convertOldData": "Convert old data",
-      "convertingOldData": "Converting old data... ({{done}}/{{total}})",
       "reshareKeysCheck": "Reshare encryption keys",
       "reshareKeysChecking": "Checking members who need a key reshare... ({{done}}/{{total}})",
       "reshareKeysRunning": "Resharing encryption keys... ({{done}}/{{total}})",
@@ -604,17 +600,9 @@
     },
     "confirm": {
       "archive": "Archive this project? Archived projects are hidden from the normal list.",
-      "restore": "Restore this project?",
-      "migrateDek": "Migrate {{num}} projects you own or administer to the new encryption scheme (admins can add members). Older app versions will no longer be able to open these projects. Continue?",
-      "convertOldData": "This checks your projects on the new encryption scheme (including archived ones) and converts any of your data still stored with the previous scheme (shared data too, for projects you own or administer). It may take several minutes. Continue?"
+      "restore": "Restore this project?"
     },
     "alert": {
-      "migrateDekDone": "Migrated {{num}} projects.",
-      "migrateDekFailed": "Migrated {{num}} projects, but the following projects failed: {{failed}}",
-      "convertOldDataDone": "Converted {{num}} data sets.",
-      "convertOldDataFailed": "Converted {{num}} data sets, but some data in the following projects could not be converted: {{failed}}",
-      "convertOldDataSkipped": "The open project \"{{name}}\" was skipped. Close it and run this again, or reopen it to convert its data.",
-      "convertOldDataShared": "Shared data (settings, common, template): {{converted}} converted / {{alreadyDek}} already on the new scheme / {{undecryptable}} could not be decrypted",
       "reshareKeysNone": "No members need a key reshare.",
       "reshareKeysDone": "Reshared {{num}} encryption keys. Ask the members to reopen their projects.",
       "reshareKeysCancelled": "Cancelled: {{num}} were not reshared.",
@@ -630,7 +618,6 @@
       "deleteProjectOpen": "Please close the project before running it.",
       "reshareKey": "The encryption key has been re-shared. Ask the member to reopen the project.",
       "reshareKeyNoUid": "Cannot re-share because this member has not registered an account.",
-      "migrateSelfDataFailed": "Some data could not be migrated to the new encryption. The project will open anyway (migration will be retried next time).",
       "staleProject": "This project was updated on another device. Saving was stopped so the older content does not overwrite it. Refresh the project list and edit again.",
       "projectGone": "This project is no longer in the cloud or you can no longer edit it (it may have been deleted, or you were removed from it). Refresh the project list.",
       "checkLatestFailed": "Saving was stopped because the latest version in the cloud could not be checked. Check your connection and try again."
@@ -655,8 +642,7 @@
       "save": "save",
       "dataManage": "Data",
       "reshareKey": "Re-share encryption key",
-      "keyChanged": "Key changed - reshare needed",
-      "migratingData": "Migrating data to the new encryption... ({{done}}/{{total}})"
+      "keyChanged": "Key changed - reshare needed"
     }
   },
   "CloudDataManagement": {
@@ -779,9 +765,8 @@
       "stopDownload": "Do you want to stop the download?",
       "resumeDownload": "The download was interrupted. Resume from where it left off?",
       "resumeIncompleteDownload": "There is an incomplete map download. Resume from where it left off?",
-      "registerNewKeyWithoutLegacy": "Your previous encryption key could not be verified.\n\nThis may be a temporary connection problem. Please cancel first and log in again after a while.\n\nIf it keeps failing, you can register a new encryption key and continue using the app. In that case, old data saved with the previous method can no longer be read, and to open shared projects the administrator of each project must re-share the encryption key with you.\n\nRegister a new encryption key?",
-      "sendMailForActivate": "Your account has not been activated. \nWould you like to send an activation email?",
-      "migrateEncryptPinMismatch": "The entered PIN does not match your current encryption key. If you continue, this PIN will be used as your encryption key from now on. Continue?"
+      "registerNewKeyWithoutLegacy": "This version can no longer use encryption keys from the previous method (your previous encryption password).\n\nYou can continue by registering a new encryption key. To open shared projects, the administrator of each project needs to re-share the encryption key with you.\n\nRegister a new encryption key?",
+      "sendMailForActivate": "Your account has not been activated. \nWould you like to send an activation email?"
     },
     "alert": {
       "completeDownload": "The map download is complete.",
@@ -815,30 +800,23 @@
       "emailInUse": "That email address is already in use.",
       "signupRestricted": "This email address cannot be registered. Account sign-up requires approval from the operator. You can also use \"Connect with Google\".",
       "signinRestricted": "Sign-in is unavailable because your organization account has been restricted. Please contact your organization's administrator or the operator.",
-      "legacyKeyUnreachable": "Your previous encryption key could not be verified. Please log in again after a while.",
+      "legacyKeyUnreachable": "You need to register a new encryption key to continue. Log in again to proceed to the registration.",
       "registNewKeyAfterLegacyUnreachable": "A new encryption key will be registered. Please enter a new encryption password (PIN). To open shared projects, ask the administrator of each project to re-share the encryption key.",
       "errorInitEncrypt": "There is a problem with the encryption initialization.",
       "failedInitializeEncrypt": "Failed to initialize encryption",
       "reloginRequired": "This data was restored after logging out, so syncing requires signing in again.\nPlease log out, log in, restore the backup again, and then retry download/upload.\n(Your current data will be backed up automatically when you log out.)",
       "failAddGroupMembers": "Failed to add member",
-      "failCreateE3kitGroup": "Failed to create a group.",
       "failDeleteAccount": "Failed to delete the user account.",
-      "failDeleteE3kitGroup": "Failed to delete members of the group",
-      "failDeleteEncryptKey": "Failed to delete the encryption key. \nThis is an unexpected error.",
-      "failDeleteGroup": "Failed to delete the group",
-      "failDeleteGroupMembers": "Failed to delete member",
       "failDeleteProject": "Failed to delete the project. \nThis is an unexpected error.",
       "deleteProjectOwnerOnly": "Only the project owner can delete the project.",
       "failExport": "Export failed.",
       "failGetData": "Failed to get the data.",
       "failGetDekForReshare": "Cannot obtain the project's encryption key. If you have reset your own encryption key, ask another administrator to re-share it with you.",
-      "failLoadE3kitGroup": "Unable to load group.",
       "failReshareKey": "Failed to re-share the encryption key.",
       "failSetProfile": "Failed to set the profile.",
       "failUpdateProfile": "Failed to update your profile.",
       "failUserCheck": "User check failed.",
       "inputEncryptPassword": "Please enter the encrypted password.",
-      "migrateEncryptPassword": "The encryption key protection will be updated. Please enter your current encryption key (PIN).",
       "inputNewPinRestore": "Please enter the PIN you have set.",
       "inputNewPinRestoreStaleKey": "The encryption key on this device is older than the one updated on another device. Please enter the PIN you have set to restore the latest encryption key.",
       "backupStale": "The backed-up encryption key is not the latest, so it cannot be restored. Please log in on a device that has the latest encryption key, update the backup, and try again.",
@@ -907,7 +885,6 @@
       "invalidPoint": "Can't save for invalid point.",
       "cannotInRunningProject": "Not possible when project is open",
       "storageWriteFailed": "Data could not be saved because the device is running out of storage. If the app is closed now, recent changes may be lost. Please free up space, for example by deleting unneeded photos or the map cache.",
-      "encryptKeyFailed": "Check encryption password",
       "saveTracking": "There are unsaved track logs. \nDo you want to save?",
       "saveInterruptedTracking": "Track recording was interrupted at {{time}}. Do you want to save the track recorded up to then?",
       "reducedAccuracyIos": "Precise Location is turned off for this app.",

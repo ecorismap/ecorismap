@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { ProjectsContext } from '../../contexts/Projects';
-import { AlertAsync } from '../../components/molecules/AlertAsync';
+import { AlertAsync, ConfirmAsync } from '../../components/molecules/AlertAsync';
 import ProjectsContainers from '../Projects';
 import { Props_Projects } from '../../routes';
 
@@ -11,6 +11,7 @@ const mockCaptured: { ctx?: React.ContextType<typeof ProjectsContext> } = {};
 const mockFetchProjects = jest.fn();
 const mockToggleShowArchive = jest.fn();
 const mockOrder: string[] = [];
+const mockResetEncryptKey = jest.fn();
 
 jest.mock('../../components/pages/Projects', () => {
   const { useContext: useCtx } = jest.requireActual('react');
@@ -46,19 +47,16 @@ jest.mock('../../hooks/useProjects', () => ({
     toggleShowArchive: mockToggleShowArchive,
     archiveProject: jest.fn(),
     unarchiveProject: jest.fn(),
-    dekMigratableProjects: [],
-    migrateProjectsToDEK: jest.fn(),
   }),
 }));
 jest.mock('../../hooks/usePermission', () => ({ usePermission: () => ({ isSettingProject: false }) }));
-jest.mock('../../hooks/useAccount', () => ({
-  useAccount: () => ({ restoreEncryptKey: jest.fn(), cleanupEncryptKey: jest.fn() }),
-}));
-jest.mock('../../hooks/useE3kitGroup', () => ({ useE3kitGroup: () => ({ reshareMemberKeys: jest.fn() }) }));
+jest.mock('../../hooks/useAccount', () => ({ useAccount: () => ({ resetEncryptKey: mockResetEncryptKey }) }));
+jest.mock('../../hooks/useProjectKeys', () => ({ useProjectKeys: () => ({ reshareMemberKeys: jest.fn() }) }));
 jest.mock('../../lib/firebase/firestore', () => ({ findStaleMemberKeys: jest.fn() }));
 jest.mock('../../components/organisms/ProjectsModalReshareKeys', () => ({}));
 
 const mockAlertAsync = AlertAsync as jest.MockedFunction<typeof AlertAsync>;
+const mockConfirmAsync = ConfirmAsync as jest.MockedFunction<typeof ConfirmAsync>;
 
 const renderContainer = () => {
   const navigation = {
@@ -77,6 +75,8 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 beforeEach(() => {
   jest.clearAllMocks();
   mockOrder.length = 0;
+  mockConfirmAsync.mockResolvedValue(true);
+  mockResetEncryptKey.mockResolvedValue({ isOK: true });
 });
 
 describe('A-M5: 読み込めないプロジェクトの案内', () => {
@@ -115,5 +115,55 @@ describe('A-M5: 読み込めないプロジェクトの案内', () => {
       await mockCaptured.ctx?.toggleShowArchive();
     });
     expect(mockAlertAsync).toHaveBeenCalledWith('common.message.cannotLoadProject');
+  });
+});
+
+describe('0.7.0 までの方式の鍵しか無い復帰セッション（needsNewKey）', () => {
+  beforeEach(() => {
+    mockFetchProjects.mockResolvedValue({ isOK: false, message: '', needsNewKey: true });
+  });
+
+  it('確認に同意したら、新しい鍵を作り始めて、PINの登録フォームへ進める', async () => {
+    const navigation = renderContainer();
+    await waitFor(() => expect(navigation.navigate).toHaveBeenCalled());
+    expect(mockConfirmAsync).toHaveBeenCalledWith('hooks.confirm.registerNewKeyWithoutLegacy');
+    expect(mockResetEncryptKey).toHaveBeenCalledTimes(1);
+    expect(navigation.navigate).toHaveBeenCalledWith('Account', {
+      accountFormState: 'backupEncryptPassword',
+      message: 'hooks.message.registNewKeyAfterLegacyUnreachable',
+      previous: 'Projects',
+    });
+    expect(mockAlertAsync).not.toHaveBeenCalled();
+  });
+
+  it('確認を断ったら、鍵を作らず、案内を出して一覧に留まる', async () => {
+    mockConfirmAsync.mockResolvedValue(false);
+    const navigation = renderContainer();
+    await waitFor(() => expect(mockAlertAsync).toHaveBeenCalledWith('hooks.message.legacyKeyUnreachable'));
+    expect(mockResetEncryptKey).not.toHaveBeenCalled();
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it('新しい鍵を作れなかったら、フォームへ進めずにエラーを出す', async () => {
+    mockResetEncryptKey.mockResolvedValue({ isOK: false });
+    const navigation = renderContainer();
+    await waitFor(() => expect(mockAlertAsync).toHaveBeenCalledWith('hooks.message.errorInitEncrypt'));
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('鍵の登録・復元が要る復帰セッション', () => {
+  it.each([
+    [{ needsKeyRestore: true, restoreMessage: 'restore-msg' }, 'restoreEncryptKey', 'restore-msg'],
+    [{ needsKeyRegist: true }, 'registEncryptPassword', 'hooks.message.registEncryptPassword'],
+    [{ needsKeyBackup: true }, 'backupEncryptPassword', 'hooks.message.registEncryptPassword'],
+  ])('%p なら確認を出さずにフォームへ進める', async (flags, accountFormState, message) => {
+    mockFetchProjects.mockResolvedValue({ isOK: false, message: '', ...flags });
+    const navigation = renderContainer();
+    await waitFor(() =>
+      expect(navigation.navigate).toHaveBeenCalledWith('Account', { accountFormState, message, previous: 'Projects' })
+    );
+    expect(mockConfirmAsync).not.toHaveBeenCalled();
+    expect(mockResetEncryptKey).not.toHaveBeenCalled();
   });
 });

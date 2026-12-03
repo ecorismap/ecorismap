@@ -13,8 +13,8 @@ const mockOrder: string[] = [];
 const mockDiscardSyncBaselines = jest.fn(() => {
   mockOrder.push('discard');
 });
-const mockLoadE3kitGroup = jest.fn();
-const mockCreateE3kitGroup = jest.fn();
+const mockPrepareProjectKeys = jest.fn();
+const mockConfirmNewProjectMembers = jest.fn();
 const mockCreateProject = jest.fn();
 const mockDownloadProjectSettings = jest.fn();
 const mockProject: ProjectType = {
@@ -71,7 +71,6 @@ jest.mock('../../lib/crypto/migration', () => ({ getKeyMigrationState: jest.fn(a
 jest.mock('../../hooks/useProjects', () => ({ resolveKeyRestoreMessage: jest.fn(() => 'restore') }));
 jest.mock('../../lib/firebase/firestore', () => ({
   getMemberKeyFreshness: jest.fn(async () => ({})),
-  migrateSelfDataToDEK: jest.fn(),
 }));
 jest.mock('../../hooks/useEcorismapFile', () => ({
   useEcorisMapFile: () => ({ generateEcorisMapData: jest.fn(), createExportSettings: jest.fn() }),
@@ -98,12 +97,11 @@ jest.mock('../../hooks/useProjectEdit', () => ({
     startProjectSetting: jest.fn(),
   }),
 }));
-jest.mock('../../hooks/useE3kitGroup', () => ({
-  useE3kitGroup: () => ({
-    loadE3kitGroup: mockLoadE3kitGroup,
-    deleteE3kitGroup: jest.fn(),
-    updateE3kitGroupMembers: jest.fn(),
-    createE3kitGroup: mockCreateE3kitGroup,
+jest.mock('../../hooks/useProjectKeys', () => ({
+  useProjectKeys: () => ({
+    prepareProjectKeys: mockPrepareProjectKeys,
+    updateProjectMemberKeys: jest.fn(),
+    confirmNewProjectMembers: mockConfirmNewProjectMembers,
     reshareMemberKey: jest.fn(),
   }),
 }));
@@ -154,7 +152,7 @@ beforeEach(() => {
   mockDataSet = [];
   mockCaptured.ctx = undefined;
   mockConfirmAsync.mockImplementation(async () => true);
-  mockLoadE3kitGroup.mockResolvedValue({ isOK: true, message: '' });
+  mockPrepareProjectKeys.mockResolvedValue({ isOK: true, message: '' });
 });
 
 describe('開く前の自動バックアップ（永続化監査 S-L2）', () => {

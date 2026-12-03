@@ -23,7 +23,7 @@ jest.mock('../firebase', () => ({
   listAll: jest.fn(),
 }));
 jest.mock('../../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
-jest.mock('../../virgilsecurity/e3kit', () => ({
+jest.mock('../../crypto/fileCrypto', () => ({
   encryptFileEThreeRN: jest.fn(),
   decryptFileEThreeRN: jest.fn(async () => ({ decUri: '/cache/dec.sqlite' })),
   encryptFileEThree: jest.fn(async () => ({ encdata: 'ENC', key: 'K2' })),

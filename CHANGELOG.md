@@ -1,5 +1,19 @@
 # Change Log
 
+## [0.7.1]　- Unreleased
+
+- The app no longer communicates with the external encryption service used by earlier versions (Virgil Security). Encryption keys are managed entirely with EcorisMap's own servers and your device. As a result:
+  - Encryption keys registered only with the previous method can no longer be restored. At login, the app asks you to register a new encryption key; shared projects open again after an administrator re-shares the key
+  - Projects still using the previous encryption scheme cannot be opened. "Migrate encryption scheme" and "Convert old data" have been removed from the project list
+  - Records left in the previous encryption format are skipped without a warning when a project is opened
+- Fixed the closed bottom sheet coming back on the web, with its close button no longer working, when keyboard focus moved to the close button
+
+- 以前のバージョンで使っていた外部の暗号サービス（Virgil Security）との通信をやめました。暗号化キーは、EcorisMapのサーバーと端末だけで管理します。これに伴い、次の点が変わります
+  - 以前の方式でだけ登録されている暗号化キーは復元できません。ログイン時に新しい暗号化キーの登録を案内します。共有プロジェクトは、管理者が暗号化キーを再共有すると開けるようになります
+  - 以前の暗号方式のままのプロジェクトは開けません。プロジェクト一覧の「暗号方式の移行」「旧データの変換」は削除しました
+  - 以前の暗号方式のまま残っている記録は、プロジェクトを開くときに警告を出さずに読み飛ばします
+- Web版で、閉じたシートの×にキーボードのフォーカスが移ると、シートが画面に戻って×が効かなくなる不具合を修正しました
+
 ## [0.7.0]　- 2026-12-02
 
 - Added a 3D terrain view to the iOS/Android app. Layer data and vector PMTiles are drawn on the terrain and can be tapped to show their attributes, and the compass, GPS location marker and the track being recorded are shown in 3D

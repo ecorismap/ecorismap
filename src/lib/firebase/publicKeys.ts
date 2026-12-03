@@ -3,7 +3,7 @@ import { PublicKeyFS, PublicKeyHistoryFS } from '../../types';
 
 /**
  * 公開鍵台帳（publicKeys/{uid}）の I/O。Virgil Cards（findUsers）の後継。
- * - 読み取りは Promise キャッシュで並列呼び出しを1回に集約（e3kit.ts の findUsersWithCache と同パターン）
+ * - 読み取りは Promise キャッシュで並列呼び出しを1回に集約
  * - 書き込み（publish）は本人のみ（Rules で強制）。鍵が変わる場合は旧世代を history へ退避して keyVersion を上げる
  */
 

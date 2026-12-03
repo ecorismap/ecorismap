@@ -6,32 +6,10 @@ export const VERSION = 'Version 0.7.1';
 // Firebaseエミュレータへつなぐか（E2E用: yarn e2e:web:emu）。
 // __DEV__ はビルド時定数で、リリースビルドではこの式ごと false に畳まれる。本番のバンドルにエミュレータへの経路は残らない。
 export const USE_FIREBASE_EMULATOR: boolean = __DEV__ && process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR === '1';
-// 暗号化（Virgil）を使うか。エミュレータ接続時だけ切る（Virgilは外部サービスで、エミュレータだけでは完結しないため）。
+// 暗号化を使うか。エミュレータ接続時だけ切る（鍵のバックアップに使うKMSなど、エミュレータだけでは完結しないため）。
+// 切っている間は、暗号化の代わりに gzip だけを掛ける（src/lib/crypto/plainCodec.ts）。
 // 本番のFirebaseへ暗号化なしで書くことが無いよう、エミュレータ接続と必ず対にする。
 export const FUNC_ENCRYPTION: boolean = !USE_FIREBASE_EMULATOR;
-// 新規プロジェクトをエンベロープ暗号(DEK・管理者によるメンバー追加可)で作成するか。
-// false の間も DEK プロジェクトの「読み込み(復号)」は可能。安全なロールアウトのため、
-// 全クライアント(モバイル/Web)に読み込み対応版が行き渡ってから true にして展開する。
-export const CREATE_DEK_PROJECTS = true;
-// 既存のグループ暗号プロジェクトをDEK方式へ移行(Phase ii)するか。トリガーは
-// 管理者のメンバー追加操作（遅延移行）と、プロジェクト一覧の一括移行ボタン。
-// false の間は移行を行わず従来どおり（メンバー追加はオーナーのみ）。dual-read(DEK→グループのフォールバック)
-// 自体は常時有効なので、移行済みプロジェクトはこのフラグに関わらず読める。全クライアントにDEK読み込み対応版が
-// 行き渡ってから true にする。
-export const ENABLE_DEK_MIGRATION = true;
-// DEKプロジェクトを開く際に、自分のPRIVATE/PUBLICデータをDEKへ再暗号化して書き戻すか(Phase iii パートA)。
-// data docに cryptoScheme:'dek' の印を付け、印が揃えば以後スキップ(冪等)。
-// 判定・復号はオープン時のダウンロード結果を使い回すため追加ダウンロードは無く、
-// セルラー回線では書き戻しをスキップする(現場の弱い回線への配慮。Wi-Fi時に自動で再試行)。
-// firestore.rules の data verifyFields に cryptoScheme を追加デプロイしてから有効なビルドを配布すること。
-export const ENABLE_DEK_SELF_MIGRATION = true;
-// 脱Virgil: DEKのラップ/アンラップの公開鍵取得を Firestore の公開鍵台帳(publicKeys/{uid})優先にし、
-// ログイン時の移行フロー(migrateEncryptPassword=これまでのPINを入力→台帳publish+KMSバックアップ)を有効にするか。
-// 移行は既存PIN(旧4桁可)をそのまま使い、新規設定・自発変更のみ6桁を強制する。
-// true でも台帳に無い相手・失敗時は Virgil Cards(findUsers) へフォールバックするため後方互換。
-// 前提: firestore.rules の publicKeys(済) + key-backup Functions(済) + シーディング実行(済・2026-08-16)。
-// false の間は従来どおり e3kit(Virgil) のみを使う＝挙動不変。
-export const ENABLE_KEY_LEDGER = true;
 export const CURRENT_TERMS_VERSION = '2026-08-01';
 
 export const COLOR = {

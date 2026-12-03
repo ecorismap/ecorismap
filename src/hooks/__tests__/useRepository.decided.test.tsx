@@ -220,7 +220,6 @@ describe('L11: 前回同期したのにクラウドから消えているデー�
       isOK: true,
       message: '',
       data: [{ layerId: 'b', userId: 'test-user', data: [rec('y', 'test-user')] }],
-      unmarkedDekGroups: [],
       undecryptableGroups: [],
     });
     const { result } = renderWithStore(setup({}));

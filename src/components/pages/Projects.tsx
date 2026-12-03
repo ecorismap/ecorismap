@@ -17,7 +17,6 @@ import { ProjectsButtons } from '../organisms/ProjectsButtons';
 import { Loading } from '../molecules/Loading';
 import { t } from '../../i18n/config';
 import { ProjectsContext } from '../../contexts/Projects';
-import { ProjectsModalEncryptPassword } from '../organisms/ProjectsModalEncryptPassword';
 import { ProjectsModalReshareKeys } from '../organisms/ProjectsModalReshareKeys';
 import { ProjectType } from '../../types';
 import { ListRenderItemInfo } from 'react-native';
@@ -27,15 +26,12 @@ export default function Projects() {
     projects,
     user,
     isLoading,
-    isEncryptPasswordModalOpen,
     favoriteProjectIds,
     showOnlyFavorites,
     isShowArchive,
     sortField,
     sortOrder,
     changeProjectSort,
-    pressEncryptPasswordOK,
-    pressEncryptPasswordCancel,
     onReloadProjects,
     pressAddProject,
     gotoProject,
@@ -45,11 +41,6 @@ export default function Projects() {
     toggleShowArchive,
     pressArchiveProject,
     pressRestoreProject,
-    dekMigratableCount,
-    migrationProgress,
-    pressMigrateProjects,
-    dekProjectCount,
-    pressConvertOldData,
     reshareProgress,
     isReshareRunning,
     isReshareModalOpen,
@@ -307,30 +298,6 @@ export default function Projects() {
         <Text style={{ fontSize: 16, color: COLOR.TEXT_DARK }}>{t('Projects.navigation.title')}</Text>
         {Platform.OS === 'web' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {dekMigratableCount > 0 && (
-              <TouchableOpacity
-                style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 5, marginRight: 15 }}
-                onPress={pressMigrateProjects}
-                testID="migrate-dek-projects"
-              >
-                <MaterialCommunityIcons name="shield-refresh-outline" size={20} color={COLOR.BLUE} />
-                <Text style={{ fontSize: 12, color: COLOR.BLUE, marginLeft: 2 }}>
-                  {t('Projects.label.migrateDek', { num: dekMigratableCount })}
-                </Text>
-              </TouchableOpacity>
-            )}
-            {dekProjectCount > 0 && (
-              <TouchableOpacity
-                style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 5, marginRight: 15 }}
-                onPress={pressConvertOldData}
-                testID="convert-old-data"
-              >
-                <MaterialCommunityIcons name="database-refresh-outline" size={20} color={COLOR.BLUE} />
-                <Text style={{ fontSize: 12, color: COLOR.BLUE, marginLeft: 2 }}>
-                  {t('Projects.label.convertOldData')}
-                </Text>
-              </TouchableOpacity>
-            )}
             {isAnyAdmin && (
               <TouchableOpacity
                 style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 5, marginRight: 15 }}
@@ -396,7 +363,6 @@ export default function Projects() {
       </View>
 
       <ProjectsButtons createProject={pressAddProject} reloadProjects={onReloadProjects} />
-      <Loading visible={migrationProgress !== ''} text={migrationProgress} />
       <Loading
         visible={reshareProgress !== ''}
         text={reshareProgress}
@@ -407,11 +373,6 @@ export default function Projects() {
         candidates={reshareCandidates}
         pressOK={pressReshareKeysOK}
         pressCancel={pressReshareKeysCancel}
-      />
-      <ProjectsModalEncryptPassword
-        visible={isEncryptPasswordModalOpen}
-        pressOK={pressEncryptPasswordOK}
-        pressCancel={pressEncryptPasswordCancel}
       />
     </View>
   );

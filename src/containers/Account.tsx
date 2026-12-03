@@ -243,7 +243,7 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
     async (password: string) => {
       const checkEncryptPasswordResult = checkEncryptPassword(password);
       if (!checkEncryptPasswordResult.isOK) return;
-      const { isOK, needsMigration, retry } = await restoreEncryptKey(password);
+      const { isOK, retry } = await restoreEncryptKey(password);
       if (!isOK) {
         // 復元失敗は誤PIN・通信エラーともフォームに留まって再試行できる（メッセージはフック側でセット済み）
         if (retry) return;
@@ -253,13 +253,6 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
         // ログアウト後にフォームが残ると、ログアウト状態のまま復元操作ができてしまうため必ずリセットする
         setAccountFormState('loginUserAccount');
         if (Platform.OS !== 'web') navigation.navigate('Home');
-        return;
-      }
-      if (needsMigration) {
-        // 旧PINで復元した未移行ユーザーの保護方式更新はフック側で自動実行される。
-        // ここに来るのは自動移行に失敗した場合のみで、移行フォームから再試行する
-        setAccountMessage(t('hooks.message.migrateEncryptPassword'));
-        setAccountFormState('migrateEncryptPassword');
         return;
       }
       setAccountMessage('');
@@ -284,7 +277,7 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
 
   const pressMigrateEncryptPassword = useCallback(
     async (password: string) => {
-      // 移行はこれまでのPINをそのまま使うため旧4桁も受け付ける（新規設定・自発変更は6桁強制のまま）
+      // 古くなったバックアップの作り直し。これまでのPINをそのまま使えるよう旧4桁も受け付ける（新規設定・自発変更は6桁強制のまま）
       const checkEncryptPasswordResult = checkEncryptPassword(password);
       if (!checkEncryptPasswordResult.isOK) return;
       const { isOK } = await migrateEncryptKey(password);

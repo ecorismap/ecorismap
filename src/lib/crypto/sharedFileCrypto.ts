@@ -1,5 +1,6 @@
 /***
- * ブラウザで一時的なkeypairでファイルを暗号化するために以下を参考に修正
+ * ブラウザで、ファイルごとの使い捨ての鍵ペアでファイルを暗号化する（Web版の写真・辞書・PDF）。
+ * 計算は端末内の virgil-crypto だけで行い、通信はしない。もとは E3Kit の次の実装を参考にしたもの
  * https://github.com/VirgilSecurity/virgil-e3kit-js/blob/22e867b5efe3057274640e817da09572f275023c/packages/e3kit-browser/src/EThree.ts
  */
 import { VirgilCrypto, initCrypto } from 'virgil-crypto';
@@ -31,8 +32,9 @@ async function ensureVirgilCryptoInitialized() {
   }
 }
 
-export type NodeBuffer = import('@virgilsecurity/e3kit-base').NodeBuffer;
-export type Data = import('@virgilsecurity/e3kit-base').Data;
+// virgil-crypto が返す Buffer と、受け取るデータの型（E3Kitの型定義に頼らず、ここで必要な分だけ定義する）
+export type NodeBuffer = InstanceType<typeof globalThis.Buffer>;
+export type Data = Uint8Array | string;
 const toData = (value: ArrayBuffer | string): Data => {
   if (value instanceof ArrayBuffer) {
     return new Uint8Array(value);

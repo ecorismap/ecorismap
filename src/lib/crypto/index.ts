@@ -1,5 +1,4 @@
-import { ENABLE_KEY_LEDGER, FUNC_ENCRYPTION } from '../../constants/AppConstants';
-import * as e3kit from '../virgilsecurity/e3kit';
+import { FUNC_ENCRYPTION } from '../../constants/AppConstants';
 import { authEncryptWithKeys, authDecryptWithKeys } from './identity';
 import { loadIdentityPrivateKey } from './keyStorage';
 import {
@@ -10,94 +9,81 @@ import {
 import { auth } from '../firebase/firebase';
 
 /**
- * DEKラップ/アンラップのファサード（脱Virgil移行の窓口）。
+ * DEKラップ/アンラップの窓口。
  *
- * ENABLE_KEY_LEDGER が true のとき、公開鍵の取得を Firestore の公開鍵台帳(publicKeys/{uid})
- * 優先で行い、台帳に無い・失敗した場合は従来の e3kit(Virgil Cards) へフォールバックする。
- * false のときは常に e3kit を使う（挙動不変）。
+ * 公開鍵は Firestore の公開鍵台帳(publicKeys/{uid})から、自分の秘密鍵は端末の保管領域から取る。
+ * 外部のサービスとは通信しない。
  *
- * ラップ形式は e3kit の authEncrypt と完全互換（identity.ts 参照）なので、
- * どちらの経路で作ったラップも新旧アプリの双方で開封できる。
+ * ラップ形式は 0.7.0 までの E3Kit の authEncrypt と完全互換（identity.ts 参照）なので、
+ * 以前の版が作ったラップもそのまま開封できる。
  */
 
 export { clearPublicKeyLedgerCache };
 
-/** 自分の識別秘密鍵を取得する。新ストレージ → （未移行時）e3kitのローカル鍵の順で探す。 */
-const loadMyIdentityPrivateKey = async (uid: string): Promise<string | undefined> => {
-  const stored = await loadIdentityPrivateKey(uid);
-  if (stored !== undefined) return stored;
-  const exported = await e3kit.exportLocalIdentityKey(uid);
-  return exported?.privateKey;
-};
+/** 相手の公開鍵が台帳に無い（未登録・退会済み）。名前は呼び出し側（firestore.wrapDEKForMembers）が見分けに使う */
+class UsersNotFoundError extends Error {
+  constructor(uid: string) {
+    super(`public key not found in ledger: ${uid}`);
+    this.name = 'UsersNotFoundError';
+  }
+}
 
 /**
- * DEK秘密鍵を指定メンバーの公開鍵でラップする（e3kit.wrapDEKForMember の後継）。
+ * DEK秘密鍵を指定メンバーの公開鍵でラップする。
  * @returns ラップ済み文字列（base64）。失敗時は throw（呼び出し元の catch で処理）。
  */
 export const wrapDEKForMember = async (dekPrivateKeyB64: string, memberUid: string): Promise<string> => {
-  if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION) {
-    try {
-      const myUid = auth?.currentUser?.uid;
-      if (myUid) {
-        const [myPrivateKey, recipient] = await Promise.all([
-          loadMyIdentityPrivateKey(myUid),
-          getPublicKeyFromLedger(memberUid),
-        ]);
-        if (myPrivateKey !== undefined && recipient !== undefined) {
-          return await authEncryptWithKeys(dekPrivateKeyB64, myPrivateKey, recipient.publicKey);
-        }
-      }
-    } catch (e) {
-      console.log('[wrapDEKForMember] ledger path failed, falling back to e3kit', e);
-    }
-  }
-  return e3kit.wrapDEKForMember(dekPrivateKeyB64, memberUid);
+  // 暗号なしモードでは包まない
+  if (!FUNC_ENCRYPTION) return dekPrivateKeyB64;
+  const myUid = auth?.currentUser?.uid;
+  if (!myUid) throw new Error('not signed in');
+  const [myPrivateKey, recipient] = await Promise.all([
+    loadIdentityPrivateKey(myUid),
+    getPublicKeyFromLedger(memberUid),
+  ]);
+  if (myPrivateKey === undefined) throw new Error('identity key not found on this device');
+  if (recipient === undefined) throw new UsersNotFoundError(memberUid);
+  return authEncryptWithKeys(dekPrivateKeyB64, myPrivateKey, recipient.publicKey);
 };
 
 /**
- * 自分宛てにラップされた DEK 秘密鍵を開封する（e3kit.unwrapDEK の後継）。
- * ラッパーが鍵ローテーションしていた場合は台帳の旧世代(history)で署名検証をリトライする。
+ * 自分宛てにラップされた DEK 秘密鍵を開封する。
+ * ラッパーが鍵を作り直していた場合は、台帳の旧世代(history)で署名検証をやり直す。
  * @returns DEK 秘密鍵（base64）。開封できない場合は undefined。
  */
 export const unwrapDEK = async (
   wrapped: string,
   wrapperUid: string,
-  encryptedAt?: Date
+  // 以前の版との引数の互換のために残している（台帳は世代を自分でたどるので使わない）
+  _encryptedAt?: Date
 ): Promise<string | undefined> => {
-  if (ENABLE_KEY_LEDGER && FUNC_ENCRYPTION) {
+  if (!FUNC_ENCRYPTION) return wrapped;
+  try {
+    const myUid = auth?.currentUser?.uid;
+    if (!myUid) return undefined;
+    const [myPrivateKey, wrapper] = await Promise.all([
+      loadIdentityPrivateKey(myUid),
+      getPublicKeyFromLedger(wrapperUid),
+    ]);
+    if (myPrivateKey === undefined || wrapper === undefined) return undefined;
     try {
-      const myUid = auth?.currentUser?.uid;
-      if (myUid) {
-        const [myPrivateKey, wrapper] = await Promise.all([
-          loadMyIdentityPrivateKey(myUid),
-          getPublicKeyFromLedger(wrapperUid),
-        ]);
-        if (myPrivateKey !== undefined && wrapper !== undefined) {
-          try {
-            return await authDecryptWithKeys(wrapped, myPrivateKey, [wrapper.publicKey]);
-          } catch (e) {
-            // 現行鍵で署名検証に失敗: ローテーション前のラップの可能性があるため旧世代でリトライ
-            const historyResult = await fetchPublicKeyHistoryFromLedger(wrapperUid);
-            if (historyResult.isOK) {
-              if (historyResult.history.length > 0) {
-                try {
-                  return await authDecryptWithKeys(wrapped, myPrivateKey, historyResult.history);
-                } catch (retryError) {
-                  console.log('[unwrapDEK] history retry failed', retryError);
-                }
-              }
-              // 自分の鍵とラッパーの公開鍵（現行・旧世代すべて）がそろっていて開けない＝このラップは自分の今の鍵宛てでは
-              // ない（鍵リセット後の再共有待ちなど）。e3kit へ回しても開けるのは端末に残った古い鍵のときだけで、
-              // それ以外は Virgil へ問い合わせて失敗するだけなので回さない
-              return undefined;
-            }
-            console.log('[unwrapDEK] ledger path failed, falling back to e3kit', e);
-          }
+      return await authDecryptWithKeys(wrapped, myPrivateKey, [wrapper.publicKey]);
+    } catch (e) {
+      // 現行鍵で署名検証に失敗: 作り直す前のラップの可能性があるため旧世代でやり直す
+      const historyResult = await fetchPublicKeyHistoryFromLedger(wrapperUid);
+      if (historyResult.isOK && historyResult.history.length > 0) {
+        try {
+          return await authDecryptWithKeys(wrapped, myPrivateKey, historyResult.history);
+        } catch (retryError) {
+          console.log('[unwrapDEK] history retry failed', retryError);
         }
       }
-    } catch (e) {
-      console.log('[unwrapDEK] ledger path error, falling back to e3kit', e);
+      // 自分の鍵とラッパーの公開鍵がそろっていて開けない＝このラップは自分の今の鍵宛てではない
+      //（鍵を作り直したあとの再共有待ちなど）
+      return undefined;
     }
+  } catch (e) {
+    console.log('[unwrapDEK] error', e);
+    return undefined;
   }
-  return e3kit.unwrapDEK(wrapped, wrapperUid, encryptedAt);
 };

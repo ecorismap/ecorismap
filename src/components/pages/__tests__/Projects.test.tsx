@@ -12,7 +12,6 @@ jest.mock('@expo/vector-icons', () => ({
 }));
 // Redux接続を持つ子コンポーネントはモックする（このテストは一覧の表示・ソートのみ対象）
 jest.mock('../../organisms/ProjectsButtons', () => ({ ProjectsButtons: () => null }));
-jest.mock('../../organisms/ProjectsModalEncryptPassword', () => ({ ProjectsModalEncryptPassword: () => null }));
 
 const user: UserType = { uid: 'u1', email: 'a@example.com', displayName: 'me', photoURL: null };
 
@@ -45,12 +44,9 @@ const createContextValue = () => ({
   projects,
   user,
   isLoading: false,
-  isEncryptPasswordModalOpen: false,
   favoriteProjectIds: [],
   showOnlyFavorites: false,
   isShowArchive: true,
-  pressEncryptPasswordOK: jest.fn(),
-  pressEncryptPasswordCancel: jest.fn(),
   onReloadProjects: jest.fn(),
   pressAddProject: jest.fn(),
   gotoProject: jest.fn(),
@@ -60,11 +56,6 @@ const createContextValue = () => ({
   toggleShowArchive: jest.fn(),
   pressArchiveProject: jest.fn(),
   pressRestoreProject: jest.fn(),
-  dekMigratableCount: 0,
-  migrationProgress: '',
-  pressMigrateProjects: jest.fn(),
-  dekProjectCount: 0,
-  pressConvertOldData: jest.fn(),
   reshareProgress: '',
   isReshareRunning: false,
   isReshareModalOpen: false,

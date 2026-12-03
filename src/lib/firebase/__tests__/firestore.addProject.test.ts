@@ -11,12 +11,6 @@ import { ProjectType } from '../../../types';
 
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: true,
-  CREATE_DEK_PROJECTS: true,
-  ENABLE_KEY_LEDGER: true,
-}));
-jest.mock('../../virgilsecurity/e3kit', () => ({
-  decryptEThree: jest.fn(),
-  encryptEThree: jest.fn(),
 }));
 jest.mock('../../crypto', () => ({
   wrapDEKForMember: jest.fn(),

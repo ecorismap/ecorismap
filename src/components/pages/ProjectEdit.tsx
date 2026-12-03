@@ -29,7 +29,6 @@ export default function ProjectEditScreen() {
     isOwner,
     isOwnerAdmin,
     isLoading,
-    migrationProgress,
     userUid,
     staleKeyUids,
     isAddedMember,
@@ -188,7 +187,7 @@ export default function ProjectEditScreen() {
           />
         </View>
 
-        <Loading visible={isLoading} text={migrationProgress} />
+        <Loading visible={isLoading} text="" />
         <ProjectEditButtons
           disabled={isEdited}
           isNew={isNew}

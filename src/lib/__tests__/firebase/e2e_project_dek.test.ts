@@ -1,7 +1,7 @@
 /**
  * 新規プロジェクトの作成が途中で失敗したときの通し確認（アカウント監査 A-M3 の DEK 方式の経路）。
  * Firestore エミュレータと本番の firestore.rules で、src/lib/firebase/firestore.ts の addProject / discardCreatedProject /
- * distributeProjectDEK をそのまま動かす。DEK 方式（FUNC_ENCRYPTION=true・CREATE_DEK_PROJECTS=true）の経路を通すため、
+ * distributeProjectDEK をそのまま動かす。DEK 方式（FUNC_ENCRYPTION=true）の経路を通すため、
  * 暗号そのもの（DEK の生成・暗号化・メンバー公開鍵でのラップ）は対になっているかだけを確かめる偽物に差し替える
  * （暗号方式の検証は対象外。Rules・doc の作成と片付け・暗号情報のキャッシュの扱いを確かめる）。
  *
@@ -36,8 +36,6 @@ jest.mock('../../firebase/firebase', () => {
 });
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: true,
-  CREATE_DEK_PROJECTS: true,
-  ENABLE_KEY_LEDGER: false,
 }));
 jest.mock('react-native', () => ({
   Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios ?? o.default },
@@ -80,11 +78,13 @@ jest.mock('../../crypto', () => ({
     return uid === mockActor.uid ? priv : undefined;
   },
 }));
-jest.mock('../../virgilsecurity/e3kit', () => ({
-  encryptEThree: async () => {
-    throw new Error('group encryption is not used in this test');
+
+// 暗号なしモードの符号化は、このテスト（FUNC_ENCRYPTION=true）では使わない
+jest.mock('../../crypto/plainCodec', () => ({
+  encodePlain: () => {
+    throw new Error('plain codec is not used in this test');
   },
-  decryptEThree: async () => undefined,
+  decodePlain: () => undefined,
 }));
 jest.mock('../../firebase/publicKeys', () => ({ clearPublicKeyLedgerCache: jest.fn(), getPublicKeyFromLedger: jest.fn() }));
 jest.mock('../../../i18n/config', () => ({ t: (key: string) => key }));

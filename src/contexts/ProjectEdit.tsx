@@ -9,7 +9,6 @@ interface ProjectEditContextType {
   isOwnerAdmin: boolean;
   isEdited: boolean;
   isLoading: boolean;
-  migrationProgress: string;
   userUid: string | undefined;
   /** 鍵リセット済み（ラップが古く本人が開けない）で再共有が必要なメンバーのuid */
   staleKeyUids: string[];

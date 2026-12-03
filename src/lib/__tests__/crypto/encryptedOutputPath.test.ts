@@ -1,11 +1,8 @@
-jest.mock('@virgilsecurity/e3kit-native', () => ({ EThree: jest.fn() }));
 jest.mock('react-native-virgil-crypto', () => ({ virgilCrypto: {} }));
-jest.mock('react-native-keychain', () => ({}));
-jest.mock('../../firebase/firebase', () => ({ functions: {}, httpsCallable: jest.fn(), firebaseReady: Promise.resolve() }));
 jest.mock('expo-file-system/legacy', () => ({ cacheDirectory: 'file:///cache/' }));
 
 import { Platform } from 'react-native';
-import { encryptedOutputPath } from '../e3kit';
+import { encryptedOutputPath } from '../../crypto/fileCrypto';
 
 describe('encryptedOutputPath', () => {
   const originalOS = Platform.OS;

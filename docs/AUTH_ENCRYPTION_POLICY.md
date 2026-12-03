@@ -12,6 +12,8 @@
 - Identity Platformへのアップグレードは**完了済み**(2026-07-13確認)
 
 ### 暗号化
+> **2026-12 追記（0.7.1）**: 下の「現状」は方針を立てた時点（2026-07）の記録。その後、DEK方式・公開鍵台帳(`publicKeys/{uid}`)・KMS方式のPINバックアップ(`keyBackups/{uid}`)へ移行し、0.7.1 でアプリから Virgil のサービス（E3Kit）との通信を削除した。暗号計算のライブラリ（`virgil-crypto`・`react-native-virgil-crypto`）は使い続けている。functions の `getVirgilJwt` は、0.7.0 以前のアプリのために当面残す。
+
 - 共有プロジェクトはVirgil E3Kitによるグループ暗号化(`encdata`/`encryptedAt`)
 - 秘密鍵のバックアップ/復元はPINベース(Virgil Keyknox + Pythia。総当たりはVirgilサーバー側でレート制限)
 - **DEK(エンベロープ暗号)移行はPhase i/ii実装済み**(ブランチ`feature/dek-admin-member-add`、フラグ`CREATE_DEK_PROJECTS`/`ENABLE_DEK_MIGRATION`は既定OFF)。プロジェクト毎のDEKでデータを暗号化し、DEKをメンバー各自の公開鍵でラップして`projects/{id}/keys/{uid}`に置く方式

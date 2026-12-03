@@ -1,16 +1,13 @@
 import { decryptProjectData, clearProjectCryptoCache, getAllProjects } from '../firestore';
-import { unwrapDEK, decryptEThree } from '../../virgilsecurity/e3kit';
+import { unwrapDEK } from '../../crypto';
 import { decryptWithDEK, isDEKKeyPair } from '../../virgilsecurity/dek';
 import { getDoc, getDocsFromServer } from '../firebase';
 
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: true,
-  CREATE_DEK_PROJECTS: true,
 }));
 
-jest.mock('../../virgilsecurity/e3kit', () => ({
-  decryptEThree: jest.fn(),
-  encryptEThree: jest.fn(),
+jest.mock('../../crypto', () => ({
   wrapDEKForMember: jest.fn(),
   unwrapDEK: jest.fn(),
 }));
@@ -49,7 +46,6 @@ const mockedGetDoc = getDoc as jest.Mock;
 const mockedUnwrapDEK = unwrapDEK as jest.Mock;
 const mockedDecryptWithDEK = decryptWithDEK as jest.Mock;
 const mockedIsDEKKeyPair = isDEKKeyPair as jest.Mock;
-const mockedDecGroup = decryptEThree as jest.Mock;
 const mockedGetDocsFromServer = getDocsFromServer as jest.Mock;
 
 const PROJECT_ID = 'project-1';
@@ -73,8 +69,6 @@ describe('decryptProjectData (DEKプロジェクトの鍵キャッシュ)', () =
     jest.clearAllMocks();
     clearProjectCryptoCache();
     setupFirestoreDocs();
-    // グループ暗号フォールバックは常に失敗させる（DEKプロジェクトにグループは無い）
-    mockedDecGroup.mockResolvedValue(undefined);
     mockedDecryptWithDEK.mockImplementation(async (_encdata: string[], dekPrivateKey: string) =>
       dekPrivateKey === 'DEK_PRIV' ? { value: 'decrypted' } : undefined
     );
@@ -131,6 +125,8 @@ describe('getAllProjects (復号ペイロードによる平文フィールドの
       encdata: ['enc'],
       ownerUid: 'owner-a',
       encryptedAt: TS,
+      cryptoScheme: 'dek',
+      dekPublicKey: 'PUB_KEY',
       storage: { count: 3 },
       adminsUid: ['owner-a'],
       membersUid: ['owner-a', 'member-b'],
@@ -141,7 +137,7 @@ describe('getAllProjects (復号ペイロードによる平文フィールドの
     // 1回目はプロジェクト一覧、以降は設定の更新日時（設定なし）の取得
     mockedGetDocsFromServer.mockResolvedValueOnce({ docs: [projectDoc] });
     mockedGetDocsFromServer.mockResolvedValue({ empty: true, docs: [] });
-    mockedDecGroup.mockResolvedValue(payload);
+    mockedDecryptWithDEK.mockResolvedValue(payload);
     const { projects } = await getAllProjects('member-b');
     return projects;
   };
@@ -149,6 +145,8 @@ describe('getAllProjects (復号ペイロードによる平文フィールドの
   beforeEach(() => {
     jest.clearAllMocks();
     clearProjectCryptoCache();
+    setupFirestoreDocs();
+    mockedUnwrapDEK.mockResolvedValue('DEK_PRIV');
   });
 
   it('ペイロードに仕込んだ id / ownerUid / storage は無視され、平文の値が使われる', async () => {
@@ -197,7 +195,7 @@ describe('getAllProjects (復号ペイロードによる平文フィールドの
       name: 'P',
       members,
       abstract: 'x',
-      cryptoScheme: 'group',
+      cryptoScheme: 'dek',
       archived: false,
       settingsEncryptedAt: undefined,
     });

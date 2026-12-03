@@ -26,7 +26,7 @@ EcorisMapが備えている機能を、正常系のテスト項目として一�
 - ネイティブのフローは、判定しにくい地図の絵をスクリーンショットに残す（`~/.maestro/tests/<日時>/`）。
   備考に「スクリーンショットを見る」とある行は、流したあとに絵を見る
 - ログインが要る範囲は、Firebaseエミュレータにつないで確かめる（Webは `yarn e2e:web:emu`、iOSは `scripts/e2e-native-emu.sh ios`）。
-  暗号化（Virgil）は使わない。本番のアカウント・暗号化・Google連携が要るものは「手」
+  暗号化は使わない（gzipのみ）。本番のアカウント・暗号化・Google連携が要るものは「手」
 - 本番のパスワード・PINの入力と、Googleへのサインイン・許可は、Claudeは行わない（人が行う）
 - Androidのフローは、実データの入った端末でも流せるように、作ったものだけを消す（データのクリア・キャッシュのクリアはしない）
 - Androidは `DEVICE=<シリアル> scripts/e2e-native.sh android` で実機へも流せる
@@ -49,7 +49,7 @@ Expo／React Nativeのメジャー更新を含むリリースでは、4 と 5 �
 | | 対象 | コマンド | 前提 |
 |---|---|---|---|
 | [ ] | Web（未ログイン範囲） | `yarn e2e:web` | 開発サーバーは自動で起動する（起動済みなら使い回す） |
-| [ ] | Web（ログイン範囲） | `yarn e2e:web:emu` | Firebaseエミュレータ（Java 21）の起動から片付けまで行う。暗号化（Virgil）は使わずに画面の流れを確かめる |
+| [ ] | Web（ログイン範囲） | `yarn e2e:web:emu` | Firebaseエミュレータ（Java 21）の起動から片付けまで行う。暗号化は使わずに画面の流れを確かめる |
 | [ ] | サーバー側の通し（同期・権限・写真） | `yarn testrules` | Firebaseエミュレータ（Java 21） |
 | [ ] | iOSシミュレーター | `yarn e2e:ios` | 下の「ネイティブの前提」 |
 | [ ] | Androidエミュレーター | `yarn e2e:android` | 同上。エミュレーターは先に起動しておく |
@@ -329,7 +329,7 @@ iOSとAndroidは同時に流さず、順番に実行する。
 | ACCT-1 | メールとパスワードでログインでき、アカウントボタンの表示が変わる | 要 | 自 | 自 | 共 | `e2e/web/specs-emu/20-account.spec.ts`, `e2e/maestro/smoke-emu/30-account` | |
 | ACCT-2 | 新規登録できる（許可されたドメインのみ。確認メール） | 要 | 自 | 共 | 共 | `e2e/web/specs-emu/23-account-more.spec.ts` | 登録制限は functions（エミュレータでは確かめられない）。Webの自動は、登録・確認メール・確認前はログインできないこと・重複の拒否まで |
 | ACCT-3 | パスワードの再設定メールを送れる | 要 | 自 | 共 | 共 | `e2e/web/specs-emu/23-account-more.spec.ts` | Webの自動は、Authエミュレータに届いた再設定メールのコードで再設定し、新しいパスワードでログインできるところまで（メールのリンク先の画面は通さない） |
-| ACCT-4 | 暗号化PINを登録できる。別の端末でPINを入れて鍵を復元できる | 要 | 手 | 手 | 手 | | Virgil。本番のPINは人が入力する |
+| ACCT-4 | 暗号化PINを登録できる。別の端末でPINを入れて鍵を復元できる | 要 | 手 | 手 | 手 | | 本番の鍵バックアップ（KMS）が要る。本番のPINは人が入力する |
 | ACCT-5 | PINを変更できる。リセット前に影響する件数が出る | 要 | 手 | 手 | 手 | | 本番のPINは人が入力する |
 | ACCT-6 | プロフィール（表示名）を変えられる。パスワードを変えられる | 要 | 自 | 自 | 共 | `e2e/web/specs-emu/20-account.spec.ts`, `e2e/maestro/smoke-emu/33-member` | 自動は表示名のみ（パスワード変更は手動） |
 | ACCT-7 | ログアウトできる。端末内の鍵が消える | 要 | 自 | 自 | 共 | `e2e/web/specs-emu/20-account.spec.ts`, `e2e/maestro/smoke-emu/30-account`, `e2e/maestro/smoke-emu/32-project-download` | 鍵が消えることは手動（自動は暗号化なし） |
@@ -359,7 +359,7 @@ iOSとAndroidは同時に流さず、順番に実行する。
 | PROJ-15 | クラウドデータ管理で、ユーザー別のデータを一覧・削除できる | 要 | 自 | — | — | `e2e/web/specs-emu/21-projects.spec.ts` | |
 | PROJ-16 | プロジェクトのデータをエクスポートできる | 要 | 自 | — | — | `e2e/web/specs-emu/25-collab.spec.ts` | Webの自動は、ZIPにメンバー全員の記録とレイヤ設定が入るところまで（写真は見ない） |
 | PROJ-17 | プロジェクトを削除できる（オーナーのみ） | 要 | 自 | — | — | `e2e/web/specs-emu/21-projects.spec.ts`、`e2e_photo_storage`（サーバー側） | |
-| PROJ-18 | 暗号化キーの一括再共有ができる | 要 | 手 | — | — | | Virgil |
+| PROJ-18 | 暗号化キーの一括再共有ができる | 要 | 手 | — | — | | 本番の暗号化が要る |
 | PROJ-19 | 共有のPDF地図・スタイルが、メンバーの端末で表示される | 要 | 自 | 共 | 共 | `e2e/web/specs-emu/25-collab.spec.ts` | Webの自動は、メンバーの地図一覧に2つとも入り、スタイルが端末に届くところまで。エミュレータ接続（暗号化なし）では共有PDFを取り込めないので、PDFの表示は実機で確かめる（テストは fixme） |
 
 ## 17. Google Drive の個人プロジェクト

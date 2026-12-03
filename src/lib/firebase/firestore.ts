@@ -16,13 +16,12 @@ import {
 //@ts-ignore
 import sizeof from 'firestore-size';
 import obj_sizeof from 'object-sizeof';
-import { decryptEThree as decGroup, encryptEThree as encGroup } from '../virgilsecurity/e3kit';
-// DEKのラップ/アンラップは脱Virgilファサード経由（ENABLE_KEY_LEDGER で台帳優先、e3kitへフォールバック）
+// DEKのラップ/アンラップは公開鍵台帳（publicKeys/{uid}）を使う
 import { wrapDEKForMember, unwrapDEK } from '../crypto';
+import { decodePlain, encodePlain } from '../crypto/plainCodec';
 import { clearPublicKeyLedgerCache, getPublicKeyFromLedger } from './publicKeys';
 import { createProjectDEK, encryptWithDEK, decryptWithDEK, isDEKKeyPair, ExportedDEK } from '../virgilsecurity/dek';
-import { FUNC_ENCRYPTION, CREATE_DEK_PROJECTS, ENABLE_KEY_LEDGER } from '../../constants/AppConstants';
-import { withTimeout } from '../../utils/promiseTimeout';
+import { FUNC_ENCRYPTION } from '../../constants/AppConstants';
 import {
   auth,
   collection,
@@ -47,33 +46,24 @@ import {
 import { t } from '../../i18n/config';
 
 // ============================================================================
-// 暗号方式（group | dek）の分岐とDEK（エンベロープ暗号）の鍵管理
+// 暗号方式の分岐とDEK（エンベロープ暗号）の鍵管理
 //
 // enc/dec はプロジェクトの暗号方式に応じて分岐する:
-//  - 'group'（従来）: Virgil グループ暗号（encGroup/decGroup）。参加者追加はオーナー専用。
-//  - 'dek'（新方式）: プロジェクト毎のDEK公開鍵で暗号化し、DEK秘密鍵を各メンバーの公開鍵で
-//    ラップして projects/{id}/keys/{uid} に保存。任意の管理者がメンバー追加可能。
-// crypto層（dek.ts/e3kit.ts）は純粋に保ち、Firestore結合（keys読み取り・方式判別）はここに置く。
+//  - 'dek': プロジェクト毎のDEK公開鍵で暗号化し、DEK秘密鍵を各メンバーの公開鍵で
+//    ラップして projects/{id}/keys/{uid} に保存する。任意の管理者がメンバーを追加できる。
+//  - 'plain': 暗号なしモード（FUNC_ENCRYPTION=false。エミュレータにつないだ開発・E2E）。gzip のみ。
+//  - 'legacy': 0.7.0 までの Virgil グループ暗号。この版は Virgil と通信しないので読み書きできない。
+//    （本番の旧方式プロジェクトは 2026-12 に全件を新方式へ移した。残っていても「開けない」として扱う）
+// crypto層（dek.ts）は純粋に保ち、Firestore結合（keys読み取り・方式判別）はここに置く。
 // ============================================================================
 
-// ownerUid: Virgilグループのチケットはプロジェクトオーナー名義で保管されるため、
-// グループ暗号の復号・暗号化時に loadGroup へ渡す照会名義として必要。
-// （データ所有者のuidを渡すと他人のデータでは存在しない棚を照会して必ず失敗する）
-// confirmedAt: group 方式をサーバーで確かめた時刻(ms)。別端末・別管理者がDEKへ移行した後も
-// 古い group キャッシュのままグループ暗号で書き込む（暗号方式のダウングレード）のを防ぐため、
-// enc はこの時刻が古い group キャッシュを使う前にサーバーの cryptoScheme を確かめ直す。
 type ProjectCrypto = {
-  scheme: 'group' | 'dek';
+  scheme: 'dek' | 'plain' | 'legacy';
   ownerUid?: string;
   dekPublicKey?: string;
   dekPrivateKey?: string;
-  confirmedAt?: number;
 };
 const projectCryptoCache = new Map<string, ProjectCrypto>();
-
-// group キャッシュを確かめ直さずに書き込みへ使ってよい時間。一覧取得・プロジェクトを開く処理の直後に続く
-// 連続アップロード（レイヤごと）で毎回 project doc を読まないための猶予で、移行とすれ違う窓はこの長さに収まる。
-const GROUP_SCHEME_CONFIRM_TTL_MS = 10 * 1000;
 
 /** プロジェクトの暗号情報キャッシュをクリア（ログアウト・プロジェクト切替時に呼ぶ）。 */
 export const clearProjectCryptoCache = () => projectCryptoCache.clear();
@@ -105,19 +95,15 @@ const loadProjectDEKForCurrentUser = async (projectId: string, dekPublicKey?: st
 
 /** プロジェクトの暗号方式とDEK鍵を取得（キャッシュ付き）。 */
 const getProjectCrypto = async (projectId: string): Promise<ProjectCrypto> => {
-  // 暗号無効モードでは常にgroup経路（gzipのみ）に委譲する。
-  if (!FUNC_ENCRYPTION) return { scheme: 'group' };
+  // 暗号なしモードでは常に gzip のみ
+  if (!FUNC_ENCRYPTION) return { scheme: 'plain' };
   const cached = projectCryptoCache.get(projectId);
   if (cached) return cached;
   const snap = await getDoc(doc(firestore, 'projects', projectId));
   const pdata = snap.data() as ProjectFS | undefined;
-  if (pdata?.cryptoScheme !== 'dek') {
-    const crypto: ProjectCrypto = { scheme: 'group', ownerUid: pdata?.ownerUid, confirmedAt: Date.now() };
-    projectCryptoCache.set(projectId, crypto);
-    return crypto;
-  }
+  // 旧方式は負キャッシュしない（別の端末で新方式へ移されたあと、古い判定のまま「開けない」にしないため）
+  if (pdata?.cryptoScheme !== 'dek') return { scheme: 'legacy', ownerUid: pdata?.ownerUid };
   // dek: 公開鍵は平文、秘密鍵は keys/{uid} を unwrap して取得
-  // ownerUid は dual-read（旧グループ暗号へのフォールバック復号）の loadGroup 照会に使うため dek でも保持する
   const dekPrivateKey = await loadProjectDEKForCurrentUser(projectId, pdata.dekPublicKey);
   const crypto: ProjectCrypto = { scheme: 'dek', ownerUid: pdata.ownerUid, dekPublicKey: pdata.dekPublicKey, dekPrivateKey };
   // 開封失敗（キーリセット後・再共有待ち等）を負キャッシュすると、キャッシュをクリアできるのが
@@ -129,49 +115,39 @@ const getProjectCrypto = async (projectId: string): Promise<ProjectCrypto> => {
   return crypto;
 };
 
-/** 方式分岐つき暗号化（従来 enc と同シグネチャ）。 */
-const enc = async (data: any, userId: string, projectId: string): Promise<string[]> => {
-  let crypto = await getProjectCrypto(projectId);
-  if (crypto.scheme === 'group' && FUNC_ENCRYPTION && Date.now() - (crypto.confirmedAt ?? 0) > GROUP_SCHEME_CONFIRM_TTL_MS) {
-    // 古い group キャッシュのままグループ暗号で書くと、移行後に追加された（Virgilグループに居ない）
-    // メンバーが読めないデータになる。書き込み前にサーバーの方式を確かめ、dek ならDEKを取り直す。
-    projectCryptoCache.delete(projectId);
-    crypto = await getProjectCrypto(projectId);
-  }
+/** 方式分岐つき暗号化。 */
+const enc = async (data: any, _userId: string, projectId: string): Promise<string[]> => {
+  const crypto = await getProjectCrypto(projectId);
+  if (crypto.scheme === 'plain') return encodePlain(data);
   if (crypto.scheme === 'dek') {
     if (!crypto.dekPublicKey) throw new Error('DEK public key not available');
     return encryptWithDEK(data, crypto.dekPublicKey);
   }
-  return encGroup(data, userId, projectId, crypto.ownerUid);
+  // 旧方式のプロジェクトへは書き込めない（書けば、誰にも読めない記録になる）
+  throw new Error('legacy group encryption is no longer supported');
 };
 
-/** 方式分岐つき復号（従来 dec と同シグネチャ。復号できなければ undefined）。 */
-const dec = async (
-  encryptedAt: Date,
-  encdata: string[],
-  userId: string,
-  projectId: string,
-  // dekOnly: DEK方式のプロジェクトで、必ずDEKで暗号化されているもの（プロジェクト本体）を読むとき。
-  // グループ暗号へのフォールバックをしない。鍵の再共有待ちなどでDEKが無いときにフォールバックすると、
-  // 開けないうえに Virgil へ問い合わせることになり、Virgil が遅いと一覧の取得まで止まる
-  { dekOnly = false }: { dekOnly?: boolean } = {}
-): Promise<any> => {
+/**
+ * 方式分岐つき復号（復号できなければ undefined）。
+ * DEKで開けない記録（鍵の再共有待ち、または旧方式のまま残った記録）は undefined を返す。
+ */
+const dec = async (_encryptedAt: Date, encdata: string[], _userId: string, projectId: string): Promise<any> => {
   const crypto = await getProjectCrypto(projectId);
-  if (crypto.scheme === 'dek') {
-    if (dekOnly && !crypto.dekPrivateKey) return undefined;
-    if (crypto.dekPrivateKey) {
-      try {
-        // try内でawaitしないと復号エラーをcatchできない（rejectされたPromiseをそのまま返してしまう）。
-        return await decryptWithDEK(encdata, crypto.dekPrivateKey);
-      } catch (e) {
-        // 移行(Phase ii)プロジェクトでは一部データ(PRIVATE/PUBLIC等)が旧グループ暗号のまま残る。
-        // DEKで復号できない場合はグループ暗号へフォールバックする(dual-read)。
-        if (dekOnly) return undefined;
-      }
+  if (crypto.scheme === 'plain') {
+    try {
+      return decodePlain(encdata);
+    } catch (e) {
+      console.log('[dec] plain decode error', e);
+      return undefined;
     }
-    return decGroup(encryptedAt, encdata, userId, projectId, crypto.ownerUid);
   }
-  return decGroup(encryptedAt, encdata, userId, projectId, crypto.ownerUid);
+  if (crypto.scheme !== 'dek' || !crypto.dekPrivateKey) return undefined;
+  try {
+    // try内でawaitしないと復号エラーをcatchできない（rejectされたPromiseをそのまま返してしまう）。
+    return await decryptWithDEK(encdata, crypto.dekPrivateKey);
+  } catch (e) {
+    return undefined;
+  }
 };
 
 /** 方式分岐つき復号の公開ラッパー（firestore.ts 外から使う場合）。 */
@@ -343,18 +319,6 @@ export const getTileSignatures = async (urls: string[]) => {
   return merged;
 };
 
-// 旧グループ暗号のプロジェクト本体の復号を待つ上限。復号には Virgil への問い合わせが要り、Virgil が遅いと
-// 1件で1分以上かかることがある（2026-11-24）。一覧は全件の復号を待って表示するので、上限が無いと
-// 新方式のプロジェクトまで巻き添えで表示されない。越えたら「読み込めなかった」として一覧から外す
-//（次の「更新」でやり直せる）。データ本体の復号には上限を付けない: 読めなかったことにすると、
-// 遅いだけで読めるはずの記録が「無い」扱いになり、その状態で送信すると取り返しがつかないため
-//
-// 90秒にしている理由（2026-11-30 実測）: Virgil への最初の問い合わせが「ちょうど60秒止まってから成功する」
-// ことがある。15秒で打ち切っていたときは、遅いだけで読めるプロジェクトが毎回「読み込めなかった」になり、
-// オーナーに「暗号方式の移行」が出ず（一覧に読めた旧方式プロジェクトがあるときだけ出る）、移行できなかった。
-// 60秒の停止を待ち切れる長さにする。旧方式のプロジェクトが無い人はここを通らないので待たされない
-const GROUP_PROJECT_DECRYPT_TIMEOUT_MS = 90000;
-
 export const getAllProjects = async (uid: string, excludeMember = false, includeArchived = false) => {
   // const perfStart = performance.now();
   try {
@@ -389,28 +353,18 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
 
     // 2. 設定取得完了後、復号化を並列で実行
     // const decryptStart = performance.now();
-    // 読めなかった理由は方式で違う: 新方式は自分宛ての鍵が無い（再共有待ち）、旧方式は Virgil に届かない・遅いなど
+    // 読めなかった理由は方式で違う: 新方式は自分宛ての鍵が無い（再共有待ち）、旧方式はこの版では開けない
     let unreadableDekCount = 0;
     const unreadableGroupIds: string[] = [];
     const result = targetDocs.map(async (docSnapshot, index) => {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { encdata, ownerUid, encryptedAt, license, storage, cryptoScheme, dekPublicKey, archived, ...others } =
         docSnapshot.data() as ProjectFS;
-      // group方式は方式が確定しているのでキャッシュへ事前登録し、dec内での余分なproject doc再読み取りを防ぐ
-      // （既存プロジェクトの読み取り回数を従来どおりに保つ）。dek方式はDEK秘密鍵の遅延取得が要るので事前登録しない。
-      if (cryptoScheme !== 'dek') {
-        setProjectCryptoCache(docSnapshot.id, { scheme: 'group', ownerUid, confirmedAt: Date.now() });
-      } else if (projectCryptoCache.get(docSnapshot.id)?.scheme === 'group') {
-        // 別端末・別管理者がDEKへ移行済み。古い group キャッシュを残すと、移行の冪等判定をすり抜けて
-        // 二重移行したり、グループ暗号で書き込んだりするため捨てる（dec が dek として読み直す）。
-        projectCryptoCache.delete(docSnapshot.id);
-      }
-      // プロジェクト本体は、DEK方式なら必ずDEKで暗号化されている（作成時も移行時も、方式の確定と同じ書き込みで載せる）
+      // 旧方式（Virgilのグループ暗号）は、この版では復号を試みない（Virgilと通信しないため）。
+      // 暗号なしモードは方式の印が無いので、そのまま復号（gzipの展開）する
       const isDekProject = cryptoScheme === 'dek';
-      const decrypting = dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id, { dekOnly: isDekProject });
-      const data = isDekProject
-        ? await decrypting
-        : await withTimeout(decrypting, GROUP_PROJECT_DECRYPT_TIMEOUT_MS).catch(() => undefined);
+      const data =
+        isDekProject || !FUNC_ENCRYPTION ? await dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id) : undefined;
       if (data === undefined) {
         if (isDekProject) unreadableDekCount++;
         else unreadableGroupIds.push(docSnapshot.id);
@@ -447,8 +401,7 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
       if (unreadableGroupIds.length > 0) {
         messages.push(t('common.message.cannotLoadLegacyProject', { num: unreadableGroupIds.length }));
       }
-      // unreadableGroupIds: 今回は読めなかった旧方式のプロジェクト。Virgil が遅いだけのことがあるので、
-      // 呼び出し側は前回の一覧にある分を消さずに残せる
+      // unreadableGroupIds: 旧方式のままで、この版では開けないプロジェクト
       return { isOK: true, message: messages.join('\n\n'), projects: filteredProjects, unreadableGroupIds };
     }
     return { isOK: true, message: '', projects: projects as ProjectType[] };
@@ -466,10 +419,8 @@ export const addProject = async (project: ProjectType) => {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { id, ownerUid, adminsUid, membersUid, storage, settingsEncryptedAt, ...others } = project;
 
-    // 新規プロジェクトはエンベロープ暗号（DEK）方式で作成する（管理者によるメンバー追加を可能にするため）。
-    // CREATE_DEK_PROJECTS が有効な場合のみ、新規プロジェクトをエンベロープ暗号(DEK)方式で作成する。
-    // （ロールアウト安全のため。false の間は従来のグループ暗号で作成し、旧クライアントでも開ける。）
-    if (FUNC_ENCRYPTION && CREATE_DEK_PROJECTS) {
+    // 新規プロジェクトはエンベロープ暗号（DEK）方式で作成する
+    if (FUNC_ENCRYPTION) {
       const dek = await createProjectDEK();
       // enc が即DEKを使えるようキャッシュへ事前登録
       setProjectCryptoCache(id, { scheme: 'dek', ownerUid, dekPublicKey: dek.publicKey, dekPrivateKey: dek.privateKey });
@@ -494,10 +445,7 @@ export const addProject = async (project: ProjectType) => {
       return { isOK: true, message: '' };
     }
 
-    // 従来のグループ暗号方式（フラグOFF）または暗号無効モード(gzip)。
-    // グループ暗号の場合、Virgilグループは createE3kitGroup で作成済み。
-    // 作成前の doc は読めない（Rules）ため、作成者として方式を確定済みとして登録する。
-    setProjectCryptoCache(id, { scheme: 'group', ownerUid, confirmedAt: Date.now() });
+    // 暗号なしモード（gzipのみ）
     const encdata = await enc(others, ownerUid, id);
     const projectFS: ProjectFS = {
       ownerUid,
@@ -899,7 +847,15 @@ export const downloadProjectSettings = async (
 };
 
 /** 取得したが復号できなかったグループ（layerId×userId×permission）。取得結果から除いたことを呼び出し側へ伝えるために使う */
-export type UndecryptableGroupType = { layerId: string; userId: string; permission: PermissionType | 'TEMPLATE' };
+// legacy: 0.7.0 までの方式（Virgilのグループ暗号）のまま残った記録。この版では誰にも開けないので、
+//   利用者への警告には数えない。ただし「読めなかった」ことに変わりはないので、手元の写しを消さない・
+//   送信で上書きしない、という保護は印のあるものと同じに扱う
+export type UndecryptableGroupType = {
+  layerId: string;
+  userId: string;
+  permission: PermissionType | 'TEMPLATE';
+  legacy?: boolean;
+};
 
 /**
  * @param undecryptable 渡すと、復号できずに結果から除いたグループをここへ積む。除いたことが呼び出し側に分からないと、
@@ -916,14 +872,17 @@ const projectDataSetToDataSet = async (
   // 上書きし合って片方が欠ける（全件取得するエクスポートで起きる）。返す DataType の形は変えない。
   const dataMap = new Map<string, { [index: number]: string[] }>();
   const metadataMap = new Map<string, { layerId: string; userId: string; encryptedAt: Timestamp; permission: PermissionType | 'TEMPLATE' }>();
+  // 新方式の印（cryptoScheme:'dek'）が1つでも付いているグループ
+  const markedDek = new Set<string>();
 
   // 世代方式アップロードの残骸（不完全な新世代・削除し損ねた旧世代）を除外し、最新の完全世代のみ処理する
   const selectedDocs = selectCompleteGenerationDocs<{ data: () => unknown }>(projectDataSet.docs);
 
   // 各ドキュメントを処理
   selectedDocs.forEach((v: any) => {
-    const { encdata, layerId, chunkIndex, userId, encryptedAt, permission } = v.data() as DataFS;
+    const { encdata, layerId, chunkIndex, userId, encryptedAt, permission, cryptoScheme } = v.data() as DataFS;
     const compositeKey = `${layerId}_${userId}_${permission}`;
+    if (cryptoScheme === 'dek') markedDek.add(compositeKey);
 
     // compositeKey でグループがなければ作成
     if (!dataMap.has(compositeKey)) {
@@ -961,8 +920,14 @@ const projectDataSetToDataSet = async (
           data: recordsWithSyncFlag,
         } as DataType;
       } else {
-        // 復号できない場合は null を返す
-        undecryptable?.push({ layerId, userId, permission });
+        // 復号できない場合は null を返す。
+        // 自分はプロジェクトの鍵を持っているのに開けず、新方式の印も無いものは、旧方式のまま残った記録とみなす
+        //（鍵が無い＝再共有待ちのとき、印のある記録が開けないときは、ふつうの「読めなかった」）
+        if (undecryptable !== undefined) {
+          const crypto = await getProjectCrypto(projectId);
+          const legacy = crypto.scheme === 'dek' && crypto.dekPrivateKey !== undefined && !markedDek.has(compositeKey);
+          undecryptable.push(legacy ? { layerId, userId, permission, legacy: true } : { layerId, userId, permission });
+        }
         return null;
       }
     })
@@ -970,44 +935,6 @@ const projectDataSetToDataSet = async (
 
   // 復号に成功したデータのみを返す
   return dataSet.filter((v: any): v is DataType => v !== null);
-};
-
-/** 自己DEK移行(Phase iii)の対象グループ。cryptoScheme印の無いチャンクを含む userId×layerId。 */
-export type UnmarkedDekGroupType = {
-  userId: string;
-  layerId: string;
-  permission: 'PRIVATE' | 'PUBLIC';
-  /** ダウンロード時点のこのグループの encryptedAt(ms)。書き戻す直前に変わっていないかの照合に使う */
-  encryptedAt?: number;
-};
-
-/**
- * ダウンロード済みのdata docスナップショットから、cryptoScheme印の無いチャンクを含むグループを集める。
- * 自己DEK移行の対象判定用。取得済みのdocsを使い回すため追加クエリ・追加ダウンロードは発生しない。
- */
-export const collectUnmarkedDekGroups = (
-  docs: { data: () => unknown }[],
-  permission: 'PRIVATE' | 'PUBLIC'
-): UnmarkedDekGroupType[] => {
-  const groups = new Map<string, UnmarkedDekGroupType>();
-  // 削除し損ねた旧世代の無印docで移行が毎回再トリガーされないよう、採用世代のdocだけを判定対象にする
-  docs = selectCompleteGenerationDocs(docs);
-  docs.forEach((docSnap) => {
-    const d = docSnap.data() as DataFS;
-    if (d.cryptoScheme === 'dek') return;
-    groups.set(`${d.userId}_${d.layerId}`, { userId: d.userId, layerId: d.layerId, permission });
-  });
-  // 移行の書き戻しは、このダウンロード時点の内容で上書きする。その間に別の端末が同じグループを書いていたら
-  // その変更を消してしまうので、照合用にダウンロード時点の版（getMyDataUpdatedAt と同じ求め方）を持たせる
-  for (const [key, group] of groups) {
-    const groupDocs = docs.filter((docSnap) => {
-      const d = docSnap.data() as DataFS;
-      return `${d.userId}_${d.layerId}` === key;
-    });
-    const encryptedAt = latestGenerationMillis(groupDocs);
-    if (encryptedAt !== undefined) group.encryptedAt = encryptedAt;
-  }
-  return [...groups.values()];
 };
 
 /**
@@ -1361,10 +1288,7 @@ export const downloadPublicData = async (projectId: string, { excludeUserId }: {
     const undecryptableGroups: UndecryptableGroupType[] = [];
     const dataSet = await projectDataSetToDataSet(projectId, { docs }, undecryptableGroups);
 
-    // 自己DEK移行(Phase iii)用: 印なしチャンクを含むグループを取得済みdocsから算出（追加クエリなし）
-    const unmarkedDekGroups = collectUnmarkedDekGroups(docs, 'PUBLIC');
-
-    return { isOK: true, message: '', data: dataSet, unmarkedDekGroups, undecryptableGroups };
+    return { isOK: true, message: '', data: dataSet, undecryptableGroups };
   } catch (error) {
     console.error('データダウンロードエラー:', error);
     return {
@@ -1408,13 +1332,7 @@ export const downloadPrivateData = async (
       undecryptableGroups = undecryptableGroups.filter((g) => g.userId !== excludeUserId);
     }
 
-    // 自己DEK移行(Phase iii)用: 印なしチャンクを含むグループを取得済みdocsから算出（追加クエリなし）
-    let unmarkedDekGroups = collectUnmarkedDekGroups(projectDataSet.docs, 'PRIVATE');
-    if (excludeUserId) {
-      unmarkedDekGroups = unmarkedDekGroups.filter((g) => g.userId !== excludeUserId);
-    }
-
-    return { isOK: true, message: '', data: dataSet, unmarkedDekGroups, undecryptableGroups };
+    return { isOK: true, message: '', data: dataSet, undecryptableGroups };
   } catch (error) {
     console.error('プライベートデータダウンロードエラー:', error);
     return {
@@ -1472,397 +1390,6 @@ export const downloadLayerDataGroups = async (
   } catch (error) {
     console.error('downloadLayerDataGroups Error:', error);
     return { isOK: false, groups: [], complete: false };
-  }
-};
-
-/** DEK移行で再暗号化する共有データ（設定・COMMON・TEMPLATE）を復号したもの。 */
-type SharedDataForDEK = {
-  settings?: { data: ProjectSettingsType; editorUid: string; encryptedAt: Timestamp };
-  common: DataType[];
-  template: DataType[];
-  /** 読んだ時点の各グループの encryptedAt(ms)。キーは sharedVersionKey。書き戻す直前の照合に使う */
-  versions: Map<string, number | undefined>;
-  /** 書き戻さなかったものの内訳（グループ数。設定は1と数える） */
-  stats: { alreadyDek: number; undecryptable: number };
-};
-
-/** 共有データ（設定・COMMON・TEMPLATE）の変換結果。一括変換の結果表示に使う */
-export type SharedMigrationStats = { converted: number; alreadyDek: number; undecryptable: number };
-
-const sharedVersionKey = (permission: 'COMMON' | 'TEMPLATE', userId: string, layerId: string) =>
-  `${permission}_${userId}_${layerId}`;
-
-/** 同じグループのdocのencdataを、チャンクの順に1本へつなぐ（projectDataSetToDataSet と同じ並べ方）。 */
-const assembleEncdata = (docs: { data: () => unknown }[]): string[] =>
-  docs
-    .map((d) => d.data() as DataFS)
-    .sort((a, b) => (a.chunkIndex ?? 0) - (b.chunkIndex ?? 0))
-    .flatMap((d) => d.encdata);
-
-const isDecryptableWithDEK = async (encdata: string[], dekPrivateKey: string): Promise<boolean> => {
-  try {
-    await decryptWithDEK(encdata, dekPrivateKey);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * DEK移行で再暗号化する共有データを読み出して復号する。
- * 読み出しの失敗（getDoc/getDocs の例外＝一時的な障害）はそのまま投げ、呼び出し側で移行失敗にする。
- * 設定が復号できない（dec が undefined。旧グループ暗号の最終編集者が鍵をリセットした等で恒久的に開けない）
- * 場合は警告だけ出して設定をグループ暗号のまま残し、移行は続ける（旧実装と同じ）。ここで失敗にすると
- * そのプロジェクトのメンバー編集と一括移行が永久に通らなくなる。
- * dekPrivateKey を渡すと、既にDEKで暗号化済みのもの（設定はDEKで開けるか、データは cryptoScheme 印）を除く。
- * 途中で失敗した移行の再実行で、残りだけを再暗号化するために使う（cryptoScheme だけでは完了を判定できない）。
- */
-const collectSharedDataForDEK = async (projectId: string, dekPrivateKey?: string): Promise<SharedDataForDEK> => {
-  const settingsFS = (await getDoc(doc(firestore, 'projects', projectId, 'settings', 'default'))).data() as
-    | ProjectSettingsFS
-    | undefined;
-  let settings: SharedDataForDEK['settings'];
-  const stats = { alreadyDek: 0, undecryptable: 0 };
-  if (settingsFS !== undefined) {
-    const alreadyDEK = dekPrivateKey !== undefined && (await isDecryptableWithDEK(settingsFS.encdata, dekPrivateKey));
-    if (alreadyDEK) stats.alreadyDek++;
-    else {
-      const data = await dec(toDate(settingsFS.encryptedAt), settingsFS.encdata, settingsFS.editorUid, projectId);
-      if (data === undefined) {
-        stats.undecryptable++;
-        console.warn('[collectSharedDataForDEK] 設定を復号できないためグループ暗号のまま残す:', projectId);
-      } else {
-        // 更新日時と最終編集者は移行前の値のまま書き戻す（一覧の「更新日時」が移行日時に置き換わらないように）
-        settings = { data, editorUid: settingsFS.editorUid, encryptedAt: settingsFS.encryptedAt };
-      }
-    }
-  }
-
-  const versions = new Map<string, number | undefined>();
-  const collectData = async (permission: 'COMMON' | 'TEMPLATE'): Promise<DataType[]> => {
-    const snap = await getDocs(
-      query(collection(firestore, 'projects', projectId, 'data'), where('permission', '==', permission))
-    );
-    let docs: { data: () => unknown }[] = snap.docs;
-    const byGroup = new Map<string, { data: () => unknown }[]>();
-    docs.forEach((d) => {
-      const { userId, layerId } = d.data() as DataFS;
-      const key = sharedVersionKey(permission, userId, layerId);
-      byGroup.set(key, [...(byGroup.get(key) ?? []), d]);
-    });
-    byGroup.forEach((groupDocs, key) => versions.set(key, latestGenerationMillis(groupDocs)));
-    if (dekPrivateKey !== undefined) {
-      const groupKey = (d: { data: () => unknown }) => {
-        const { userId, layerId } = d.data() as DataFS;
-        return `${userId}_${layerId}`;
-      };
-      const unmarked = new Set(
-        selectCompleteGenerationDocs(docs)
-          .filter((d) => (d.data() as DataFS).cryptoScheme !== 'dek')
-          .map(groupKey)
-      );
-      docs = docs.filter((d) => unmarked.has(groupKey(d)));
-      // 印の付与開始前にDEKで書かれたデータにも印が無い。DEKで開けるものまで書き戻すと、中身は同じなのに
-      // 更新日時だけが進み、他のメンバーに再ダウンロードさせてしまうので、開けないグループだけを残す
-      const stillGroup = new Set<string>();
-      for (const key of unmarked) {
-        const encdata = assembleEncdata(docs.filter((d) => groupKey(d) === key));
-        if (!(await isDecryptableWithDEK(encdata, dekPrivateKey))) stillGroup.add(key);
-      }
-      docs = docs.filter((d) => stillGroup.has(groupKey(d)));
-      stats.alreadyDek += unmarked.size - stillGroup.size;
-    }
-    if (docs.length === 0) return [];
-    const undecryptable: UndecryptableGroupType[] = [];
-    const dataSet = await projectDataSetToDataSet(projectId, { docs }, undecryptable);
-    stats.undecryptable += undecryptable.length;
-    return dataSet;
-  };
-
-  const common = await collectData('COMMON');
-  const template = await collectData('TEMPLATE');
-  return { settings, common, template, versions, stats };
-};
-
-/** 共有データをDEKで再暗号化して書き戻す。1件でも失敗すれば false（移行は未完了として扱う）。 */
-const writeSharedDataWithDEK = async (projectId: string, shared: SharedDataForDEK): Promise<boolean> => {
-  if (shared.settings !== undefined) {
-    const { data, editorUid, encryptedAt } = shared.settings;
-    // 読んでから書き戻すまでの間に管理者が設定を保存していたら、読んだ時点の内容で上書きするとその保存が消える。
-    // 書き戻しは更新日時を据え置くので、encryptedAt が読んだ時点のままなら誰も保存していない。
-    // 違えば（または確かめられなければ）書かずに移行を失敗にする。再実行で、そのとき残っている分だけを再暗号化する
-    const current = await getProjectSettingsMeta(projectId, true);
-    if (
-      current === undefined ||
-      current.encryptedAt.seconds !== encryptedAt.seconds ||
-      current.encryptedAt.nanoseconds !== encryptedAt.nanoseconds
-    ) {
-      console.warn('[writeSharedDataWithDEK] 設定が読んだ後に更新されたため書き戻さない:', projectId);
-      return false;
-    }
-    const res = await uploadProjectSettings(projectId, editorUid, data, encryptedAt);
-    if (!res.isOK) return false;
-  }
-  const targets: [DataType[], 'COMMON' | 'TEMPLATE'][] = [
-    [shared.common, 'COMMON'],
-    [shared.template, 'TEMPLATE'],
-  ];
-  for (const [list, permission] of targets) {
-    for (const d of list) {
-      if (d.userId === undefined) continue;
-      // COMMON/TEMPLATE も同じく、読んだ後に管理者が保存していたら上書きしない（その保存の内容は残し、移行は失敗にする）
-      const res = await uploadDataHelper(
-        projectId,
-        { userId: d.userId, layerId: d.layerId, data: d.data, permission },
-        { expected: { encryptedAt: shared.versions.get(sharedVersionKey(permission, d.userId, d.layerId)) } }
-      );
-      if (!res.isOK) return false;
-    }
-  }
-  return true;
-};
-
-/**
- * 既にDEK方式のプロジェクトで、移行の残り（グループ暗号のままの設定・COMMON・TEMPLATE）を再暗号化する。
- * 前回の移行が書き戻しの途中で失敗した場合と、別端末・別管理者が移行済みだった場合の両方でここに来る。
- */
-const completeDEKMigration = async (
-  projectId: string
-): Promise<{ isOK: boolean; message: string; shared?: SharedMigrationStats }> => {
-  projectCryptoCache.delete(projectId);
-  const crypto = await getProjectCrypto(projectId);
-  if (crypto.scheme !== 'dek' || crypto.dekPrivateKey === undefined) {
-    return { isOK: false, message: t('hooks.message.failGetDekForReshare') };
-  }
-  const shared = await collectSharedDataForDEK(projectId, crypto.dekPrivateKey);
-  if (!(await writeSharedDataWithDEK(projectId, shared))) {
-    return { isOK: false, message: t('common.message.failGetProjects') };
-  }
-  const converted = (shared.settings !== undefined ? 1 : 0) + shared.common.length + shared.template.length;
-  return { isOK: true, message: '', shared: { converted, ...shared.stats } };
-};
-
-/**
- * 既存のグループ暗号プロジェクトをDEK(エンベロープ暗号)方式へ移行する（Phase ii / 遅延移行）。
- * 管理者端末で実行する（E2Eのためクラウド関数では復号できない）。
- *
- * 方針:
- *  - 再暗号化する(DEK化): プロジェクトメタ・設定・COMMON・TEMPLATE（新メンバーに必要な共有データ）。
- *  - そのまま残す: PRIVATE/PUBLIC（各メンバー所有）。Virgilグループも残し、これらは dual-read で復号する。
- *  - DEK秘密鍵は引数 project の membersUid 全員へラップして keys/{uid} に保存する。
- * 冪等: サーバー上で既にDEK方式なら新しいDEKは作らず、再暗号化の残りだけを片付ける。
- *
- * 方式の確定(cryptoScheme/dekPublicKey)と keys の配布は1つのバッチで書く。別々に書くと、
- * 二重移行（古い一覧の端末・2端末同時）の負けた側が keys だけを自分のDEKで上書きし、
- * keys と dekPublicKey が対にならず全員が恒久的に復号できなくなる。既にDEKの doc の
- * dekPublicKey 差し替えは Rules（keepsDekPublicKey）が拒否するので、負けた側はバッチごと失敗し keys も書かれない。
- */
-export const migrateProjectToDEK = async (
-  project: ProjectType
-): Promise<{ isOK: boolean; message: string }> => {
-  try {
-    const wrapperUid = auth?.currentUser?.uid;
-    if (!wrapperUid) return { isOK: false, message: t('hooks.message.pleaseLogin') };
-
-    const { id, ownerUid, membersUid } = project;
-    const projectRef = doc(firestore, 'projects', id);
-
-    // 冪等判定はキャッシュでなくサーバーの doc で行う（キャッシュは別端末での移行を知らない）。
-    const serverProject = (await getDoc(projectRef)).data() as ProjectFS | undefined;
-    if (serverProject === undefined) return { isOK: false, message: t('common.message.failGetProjects') };
-    if (serverProject.cryptoScheme === 'dek') return await completeDEKMigration(id);
-
-    // 1. まだgroup方式のうちに、移行対象データを復号して取り出す（このdecはグループ暗号で動く）。
-    //    読み出しに失敗したら、何も書かないうちに失敗にする（例外は外側の catch へ）。
-    const shared = await collectSharedDataForDEK(id);
-
-    // 2. DEKを生成する。キャッシュの切り替えはバッチの確定後に行う（確定前に切り替えると、
-    //    バッチが拒否された場合に並行する書き込みがサーバーの知らないDEKで暗号化されてしまう）。
-    const dek = await createProjectDEK();
-
-    // 3. プロジェクトメタのDEK再暗号化・方式の確定と、既存の全メンバーへのDEK配布(keys/{uid})を1バッチで書く。
-    //    新メンバーは呼び出し側が addMemberKey で追加する。
-    //    メタはキャッシュ(まだgroup)を経由せず、生成したDEKの公開鍵で直接暗号化する。
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { id: _id, ownerUid: _o, adminsUid: _a, membersUid: _m, storage, settingsEncryptedAt, ...others } = project;
-    const encdata = await encryptWithDEK(others, dek.publicKey);
-    const wrapped = await wrapDEKForMembers(dek.privateKey, membersUid, wrapperUid);
-    if (wrapped.length + 1 > MAX_BATCH_OPS) {
-      return { isOK: false, message: t('hooks.message.failAddGroupMembers') };
-    }
-    const batch = writeBatch(firestore);
-    batch.update(projectRef, {
-      encdata,
-      encryptedAt: Timestamp.now(),
-      cryptoScheme: 'dek',
-      dekPublicKey: dek.publicKey,
-    });
-    for (const { uid, keyFS } of wrapped) {
-      batch.set(doc(firestore, 'projects', id, 'keys', uid), keyFS);
-    }
-    try {
-      await batch.commit();
-    } catch (e) {
-      // 先に別の端末が移行を確定させた場合は、このDEKを捨ててその移行の残りを片付ける。
-      projectCryptoCache.delete(id);
-      const latest = (await getDoc(projectRef)).data() as ProjectFS | undefined;
-      if (latest?.cryptoScheme === 'dek') return await completeDEKMigration(id);
-      throw e;
-    }
-    // 方式が確定したので、以降の暗号化（設定・COMMON・TEMPLATE の書き戻し含む）をDEKへ切り替える。
-    setProjectCryptoCache(id, { scheme: 'dek', ownerUid, dekPublicKey: dek.publicKey, dekPrivateKey: dek.privateKey });
-
-    // 4. 設定・COMMON・TEMPLATE をDEKで再暗号化して書き戻す。失敗しても再実行で残りを片付けられる。
-    if (!(await writeSharedDataWithDEK(id, shared))) {
-      return { isOK: false, message: t('common.message.failGetProjects') };
-    }
-    return { isOK: true, message: '' };
-  } catch (e) {
-    console.log('[migrateProjectToDEK] error', e);
-    // 失敗時はキャッシュを破棄し、次回読み込みでサーバの確定状態に同期させる。
-    clearProjectCryptoCache();
-    return { isOK: false, message: t('common.message.failGetProjects') };
-  }
-};
-
-/**
- * DEK化済みプロジェクトで、自分の PRIVATE/PUBLIC データをDEKで再暗号化して書き戻す（Phase iii パートA / 自己移行）。
- * 対象判定と復号データは「プロジェクトを開く際のダウンロード結果」（SelfMigrationInputType）を受け取って使い回すため、
- * この関数自体は追加ダウンロードを一切行わない（発生する通信は書き戻しのアップロードのみ）。
- * cryptoScheme 印の無いチャンクを含む自分のグループ（layerId×permission）だけを対象にし、
- * 書き戻しで印が付くため2回目以降は対象ゼロで即終了する（冪等）。
- * 印なし＝旧グループ暗号とは限らない（印付与開始前のDEK書き込みも含む）が、DEKで再暗号化するだけなので無害。
- * グループ単位の失敗は failedCount に計上して続行する（dual-readで読み続けられるため、呼び出し側は
- * 失敗してもプロジェクトを開く処理を継続してよい。次回開いた時に自動で再試行される）。
- */
-export type SelfMigrationInputType = {
-  /** ダウンロード時に算出した印なしグループ（自分以外のユーザーのグループが混ざっていてもよい） */
-  unmarkedGroups: UnmarkedDekGroupType[];
-  /** ダウンロード・復号済みのPRIVATEデータ（自分の分を含むこと） */
-  privateData: DataType[];
-  /** ダウンロード・復号済みのPUBLICデータ（自分の分を含むこと） */
-  publicData: DataType[];
-};
-
-export const migrateSelfDataToDEK = async (
-  projectId: string,
-  input: SelfMigrationInputType,
-  onProgress?: (done: number, total: number) => void
-): Promise<{ isOK: boolean; message: string; migratedCount: number; failedCount: number }> => {
-  try {
-    const uid = auth?.currentUser?.uid;
-    if (!uid) return { isOK: false, message: t('hooks.message.pleaseLogin'), migratedCount: 0, failedCount: 0 };
-
-    // プロジェクトを開く際のダウンロードで算出済みの印なしグループから、自分の分だけを対象化。
-    // 判定・復号ともダウンロード済みの情報で完結するため、この関数からの追加ダウンロードはゼロ。
-    const targets = new Map<string, { layerId: string; permission: 'PRIVATE' | 'PUBLIC'; encryptedAt?: number }>();
-    input.unmarkedGroups.forEach((g) => {
-      if (g.userId !== uid) return;
-      targets.set(`${g.layerId}_${g.permission}`, {
-        layerId: g.layerId,
-        permission: g.permission,
-        encryptedAt: g.encryptedAt,
-      });
-    });
-    if (targets.size === 0) return { isOK: true, message: '', migratedCount: 0, failedCount: 0 };
-
-    // DEKプロジェクトで復号鍵が使える時だけ動く（group方式・鍵の再共有待ちでは何もしない）。
-    // ダウンロード直後なのでキャッシュヒットし、通信は発生しない。
-    const crypto = await getProjectCrypto(projectId);
-    if (crypto.scheme !== 'dek' || crypto.dekPrivateKey === undefined) {
-      return { isOK: true, message: '', migratedCount: 0, failedCount: 0 };
-    }
-
-    // グループ単位で書き戻し（uploadDataHelperがDEKで再暗号化し、cryptoScheme印を付ける）。
-    let migratedCount = 0;
-    let failedCount = 0;
-    const targetList = [...targets.values()];
-    for (const [index, { layerId, permission, encryptedAt }] of targetList.entries()) {
-      onProgress?.(index + 1, targetList.length);
-      const source = permission === 'PRIVATE' ? input.privateData : input.publicData;
-      const d = source.find((v) => v.layerId === layerId && v.userId === uid);
-      if (d === undefined) {
-        // 復号できず projectDataSetToDataSet で除外されたグループ。残量計測で検知して個別対応する。
-        failedCount++;
-        continue;
-      }
-      // 書き戻すのはダウンロード時点の内容。その後に別の端末がこのグループを書いていたら、上書きするとその変更が消える。
-      // ダウンロード時点の版と違えばこのグループは飛ばす（失敗には数えない。新しい版を書いた端末が印を付けているか、
-      // 付いていなければ次に開いたときにその版で移行し直す）
-      const res = await uploadDataHelper(
-        projectId,
-        { userId: uid, layerId, permission, data: d.data },
-        { expected: { encryptedAt } }
-      );
-      if (res.isOK) migratedCount++;
-      else if (res.staleExpectation === true) console.info('[migrateSelfDataToDEK] 別の端末で更新されたため飛ばす:', layerId);
-      else failedCount++;
-    }
-    return { isOK: true, message: '', migratedCount, failedCount };
-  } catch (e) {
-    console.log('[migrateSelfDataToDEK] error', e);
-    return { isOK: false, message: t('firebase.message.failDownloadData'), migratedCount: 0, failedCount: 0 };
-  }
-};
-
-/**
- * 現在位置情報を暗号化してアップロードします
- */
-/**
- * DEK化済みプロジェクト1件について、旧グループ暗号のまま残るデータをDEKへ変換する（プロジェクト一覧からの一括変換用）。
- * プロジェクトを開いたときの自己移行（migrateSelfDataToDEK）は開いたプロジェクトでしか走らないので、
- * 開かずに済ませるためにクラウドから自分の PRIVATE/PUBLIC だけを取り、同じ処理へ渡す。
- * includeShared（オーナー・管理者）なら、移行し残した設定・COMMON・TEMPLATE も片付ける。
- * 印なしが無いプロジェクトは復号も書き込みもせずに終わる（読み取りは権限ごとのクエリのみ）。
- */
-export const migrateRemainingDataToDEK = async (
-  projectId: string,
-  { includeShared }: { includeShared: boolean }
-): Promise<{
-  isOK: boolean;
-  message: string;
-  migratedCount: number;
-  failedCount: number;
-  shared: SharedMigrationStats;
-}> => {
-  const none = { migratedCount: 0, failedCount: 0, shared: { converted: 0, alreadyDek: 0, undecryptable: 0 } };
-  try {
-    const uid = auth?.currentUser?.uid;
-    if (!uid) return { isOK: false, message: t('hooks.message.pleaseLogin'), ...none };
-
-    // 別の端末・別の管理者による移行や鍵の再共有を取りこぼさないよう、方式と鍵はサーバーから取り直す
-    projectCryptoCache.delete(projectId);
-    const crypto = await getProjectCrypto(projectId);
-    if (crypto.scheme !== 'dek') return { isOK: true, message: '', ...none };
-    if (crypto.dekPrivateKey === undefined) {
-      return { isOK: false, message: t('hooks.message.failGetDekForReshare'), ...none };
-    }
-
-    const input: SelfMigrationInputType = { unmarkedGroups: [], privateData: [], publicData: [] };
-    const dataCol = collection(firestore, 'projects', projectId, 'data');
-    for (const permission of ['PRIVATE', 'PUBLIC'] as const) {
-      const snap = await getDocs(query(dataCol, where('permission', '==', permission), where('userId', '==', uid)));
-      const unmarked = collectUnmarkedDekGroups(snap.docs, permission);
-      if (unmarked.length === 0) continue;
-      const layerIds = new Set(unmarked.map((g) => g.layerId));
-      const docs = snap.docs.filter((d: { data: () => unknown }) => layerIds.has((d.data() as DataFS).layerId));
-      const data = await projectDataSetToDataSet(projectId, { docs });
-      input.unmarkedGroups.push(...unmarked);
-      if (permission === 'PRIVATE') input.privateData = data;
-      else input.publicData = data;
-    }
-    const own = await migrateSelfDataToDEK(projectId, input);
-    if (!own.isOK) return { ...own, shared: none.shared };
-
-    if (!includeShared) return { ...own, shared: none.shared };
-    const shared = await completeDEKMigration(projectId);
-    if (!shared.isOK || shared.shared === undefined) {
-      return { ...own, isOK: false, message: shared.message, shared: none.shared };
-    }
-    return { ...own, shared: shared.shared };
-  } catch (e) {
-    console.log('[migrateRemainingDataToDEK] error', e);
-    return { isOK: false, message: t('common.message.failGetProjects'), ...none };
   }
 };
 
@@ -2115,7 +1642,7 @@ export const getMemberKeyFreshness = async (
   memberUids: string[]
 ): Promise<{ [uid: string]: 'ok' | 'needs-reshare' | 'unknown' }> => {
   const result: { [uid: string]: 'ok' | 'needs-reshare' | 'unknown' } = {};
-  if (!ENABLE_KEY_LEDGER || !FUNC_ENCRYPTION) {
+  if (!FUNC_ENCRYPTION) {
     memberUids.forEach((uid) => (result[uid] = 'unknown'));
     return result;
   }
@@ -2179,7 +1706,7 @@ export const findStaleMemberKeys = async (
   myUid: string,
   onProgress?: (done: number, total: number) => void
 ): Promise<StaleMemberKey[]> => {
-  if (!ENABLE_KEY_LEDGER || !FUNC_ENCRYPTION) return [];
+  if (!FUNC_ENCRYPTION) return [];
   // 同じセッション中に相手が鍵をリセットしていると、キャッシュの旧世代で「最新」と誤判定するため読み直す
   clearPublicKeyLedgerCache();
   const snapshot = await getDocsFromServer(

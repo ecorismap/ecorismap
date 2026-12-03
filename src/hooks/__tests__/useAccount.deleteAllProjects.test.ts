@@ -20,14 +20,10 @@ jest.mock('../../lib/firebase/sign-in', () => ({
   checkPassword: jest.fn(),
   deleteUserAccount: jest.fn(),
 }));
-jest.mock('../../lib/virgilsecurity/e3kit', () => ({
-  deleteGroupMembers: jest.fn(async () => ({ isOK: true })),
-  deleteGroup: jest.fn(async () => ({ isOK: true })),
-}));
+jest.mock('../../lib/crypto/legacyKeyCleanup', () => ({ purgeLegacyLocalKeys: jest.fn() }));
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
 jest.mock('../../lib/crypto/migration', () => ({}));
 jest.mock('../../lib/crypto/backup', () => ({}));
-jest.mock('../../lib/crypto/readiness', () => ({ initializeLegacyOrUnregistered: jest.fn() }));
 jest.mock('../../lib/crypto/keyStorage', () => ({
   deleteIdentityPrivateKey: jest.fn(),
   deletePendingIdentityPrivateKey: jest.fn(),
@@ -35,12 +31,10 @@ jest.mock('../../lib/crypto/keyStorage', () => ({
 }));
 jest.mock('../../constants/AppConstants', () => ({
   ...jest.requireActual('../../constants/AppConstants'),
-  ENABLE_KEY_LEDGER: false,
   FUNC_ENCRYPTION: false,
 }));
 jest.mock('../../components/molecules/AlertAsync', () => ({ AlertAsync: jest.fn(), ConfirmAsync: jest.fn() }));
 jest.mock('../../lib/firebase/firestore', () => ({
-  getAllProjects: jest.fn(),
   getOwnedProjectIds: jest.fn(),
   deleteAllProjects: jest.fn(),
 }));
@@ -48,7 +42,6 @@ jest.mock('../../lib/firebase/storage', () => ({ deleteAllProjectStorageData: je
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
 jest.mock('@react-native-firebase/auth', () => ({}));
 
-const mockGetAllProjects = projectStore.getAllProjects as jest.Mock;
 const mockGetOwnedProjectIds = projectStore.getOwnedProjectIds as jest.Mock;
 const mockDeleteAllProjects = projectStore.deleteAllProjects as jest.Mock;
 
@@ -61,9 +54,9 @@ beforeEach(() => {
 describe('A-L8: deleteAllProjects の Loading', () => {
   it('削除の間ずっと isLoading=true で、終わったら false に戻す', async () => {
     let release: () => void = () => undefined;
-    mockGetAllProjects.mockReturnValue(
+    mockGetOwnedProjectIds.mockReturnValue(
       new Promise((resolve) => {
-        release = () => resolve({ isOK: true, message: '', projects: [] });
+        release = () => resolve({ isOK: true, message: '', ids: ['p1'] });
       })
     );
     const { result } = renderHook(() => useAccount());
@@ -78,10 +71,11 @@ describe('A-L8: deleteAllProjects の Loading', () => {
     });
     expect(result.current.isLoading).toBe(false);
     await expect(pending).resolves.toEqual({ isOK: true, message: '' });
+    expect(mockDeleteAllProjects).toHaveBeenCalledWith('owner');
   });
 
   it('途中で例外になっても Loading を戻す', async () => {
-    mockGetAllProjects.mockRejectedValue(new Error('common.message.failGetProjects'));
+    mockGetOwnedProjectIds.mockRejectedValue(new Error('common.message.failGetProjects'));
     const { result } = renderHook(() => useAccount());
     await act(async () => {
       await expect(result.current.deleteAllProjects('password')).rejects.toThrow('common.message.failGetProjects');
