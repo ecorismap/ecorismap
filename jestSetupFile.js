@@ -517,11 +517,6 @@ jest.mock('react-native-fs', () => ({
   PicturesDirectoryPath: '',
 }));
 
-// Mock react-native-japanese-text-analyzer
-jest.mock('react-native-japanese-text-analyzer', () => ({
-  tokenize: jest.fn((text) => [{ surface: text, features: [] }]),
-}));
-
 // Mock expo-speech-recognition (辞書の音声入力)
 jest.mock('expo-speech-recognition', () => ({
   ExpoSpeechRecognitionModule: {

@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["JapaneseReadingModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.japanesereading.JapaneseReadingModule"]
+  }
+}

@@ -591,12 +591,6 @@
         "licenseUrl": "https://github.com/ascoders/react-native-image-viewer/raw/master/LICENSE",
         "parents": "ecorismap"
     },
-    "react-native-japanese-text-analyzer": {
-        "licenses": "MIT",
-        "repository": "https://github.com/swkidd/react-native-japanese-text-analyzer",
-        "licenseUrl": "https://github.com/swkidd/react-native-japanese-text-analyzer/raw/master/LICENSE",
-        "parents": "ecorismap"
-    },
     "react-native-keychain": {
         "licenses": "MIT",
         "repository": "https://github.com/oblador/react-native-keychain",
