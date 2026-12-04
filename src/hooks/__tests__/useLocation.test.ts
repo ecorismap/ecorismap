@@ -2386,3 +2386,141 @@ describe('軌跡監査の判断項目（T-M4/T-M5/T-L6）', () => {
     });
   });
 });
+
+describe('診断ログの設定をライブラリへ渡す', () => {
+  const flushPromises = () => new Promise((resolve) => setImmediate(resolve));
+  const { trackLogMMKV } = jest.requireMock('../../utils/mmkvStorage');
+  // ライブラリのLogLevel（Off=0, Verbose=5）
+  const LOG_OFF = 0;
+  const LOG_VERBOSE = 5;
+
+  const createLogStore = (initial: boolean | undefined) =>
+    configureStore({
+      reducer: {
+        settings: (
+          state: { projectId: undefined; gpsAccuracy: string; gpsDiagnosticLog?: boolean } = {
+            projectId: undefined,
+            gpsAccuracy: 'HIGH',
+            gpsDiagnosticLog: initial,
+          },
+          action: { type: string; payload?: boolean }
+        ) => (action.type === 'setDiagnosticLog' ? { ...state, gpsDiagnosticLog: action.payload } : state),
+        user: (state = { uid: 'test-user', displayName: 'Test User' }) => state,
+      },
+    });
+
+  const logConfigs = () =>
+    mockBackgroundGeolocation.setConfig.mock.calls
+      .map(([cfg]: any[]) => cfg)
+      .filter((cfg: any) => cfg?.logLevel !== undefined);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (ConfirmAsync as jest.Mock).mockResolvedValue(false);
+    (AlertAsync as jest.Mock).mockResolvedValue(undefined);
+    mockBackgroundGeolocation.ready.mockResolvedValue({ enabled: false } as any);
+    mockBackgroundGeolocation.getState.mockResolvedValue({ enabled: false } as any);
+    mockBackgroundGeolocation.removeListeners.mockResolvedValue(undefined);
+    mockBackgroundGeolocation.requestPermission.mockResolvedValue(BackgroundGeolocation.AuthorizationStatus.Always);
+    mockBackgroundGeolocation.getCurrentPosition.mockResolvedValue({
+      coords: { latitude: 35.0, longitude: 135.0, altitude: 0, accuracy: 10, altitudeAccuracy: 5, heading: 0, speed: 0 },
+      timestamp: Date.now(),
+    } as any);
+    mockBackgroundGeolocation.start.mockResolvedValue(undefined);
+    mockBackgroundGeolocation.stop.mockResolvedValue(undefined);
+    mockBackgroundGeolocation.setConfig.mockResolvedValue(undefined);
+    mockBackgroundGeolocation.changePace.mockResolvedValue(undefined);
+    mockBackgroundGeolocation.onLocation.mockReturnValue({ remove: jest.fn() } as any);
+    mockLocation.watchHeadingAsync.mockResolvedValue({ remove: jest.fn() });
+    mockLocation.getForegroundPermissionsAsync.mockResolvedValue({ granted: true } as any);
+    mockNotifications.getPermissionsAsync.mockResolvedValue({ status: 'granted', canAskAgain: true } as any);
+    (AppState as any).currentState = 'active';
+    trackLogMMKV.getGpsState.mockReturnValue('off');
+    trackLogMMKV.getTrackingState.mockReturnValue('off');
+    trackLogMMKV.getCurrentLocation.mockReturnValue(null);
+  });
+
+  it('設定がない（既定）ときは、ログをオフにしてready()する', async () => {
+    const store = createLogStore(undefined);
+    const { result } = renderHook(() => useLocation(createMockMapRef() as any), { wrapper: createWrapper(store) });
+    await act(async () => {
+      await flushPromises();
+    });
+    await act(async () => {
+      await result.current.toggleGPS('show');
+    });
+
+    expect(mockBackgroundGeolocation.ready).toHaveBeenLastCalledWith(
+      expect.objectContaining({ logLevel: LOG_OFF, logMaxDays: 3 })
+    );
+  });
+
+  it('設定がオンなら、最も詳しい段階でready()する', async () => {
+    const store = createLogStore(true);
+    const { result } = renderHook(() => useLocation(createMockMapRef() as any), { wrapper: createWrapper(store) });
+    await act(async () => {
+      await flushPromises();
+    });
+    await act(async () => {
+      await result.current.toggleGPS('show');
+    });
+
+    expect(mockBackgroundGeolocation.ready).toHaveBeenLastCalledWith(
+      expect.objectContaining({ logLevel: LOG_VERBOSE, logMaxDays: 3 })
+    );
+  });
+
+  it('サービス稼働中（kill後の復帰）はready()が設定を捨てるので、setConfigでも渡す', async () => {
+    mockBackgroundGeolocation.getState.mockResolvedValue({ enabled: true, isMoving: true } as any);
+    mockBackgroundGeolocation.ready.mockResolvedValue({ enabled: true } as any);
+    const store = createLogStore(true);
+    const { result } = renderHook(() => useLocation(createMockMapRef() as any), { wrapper: createWrapper(store) });
+    await act(async () => {
+      await flushPromises();
+    });
+    await act(async () => {
+      await result.current.toggleGPS('show');
+    });
+
+    expect(logConfigs()).toContainEqual(
+      expect.objectContaining({ logLevel: LOG_VERBOSE, logMaxDays: 3, disableStopDetection: true })
+    );
+  });
+
+  it('GPS ON中に切り替えると、すぐにsetConfigする（サービスは止めない）', async () => {
+    const store = createLogStore(false);
+    const { result } = renderHook(() => useLocation(createMockMapRef() as any), { wrapper: createWrapper(store) });
+    await act(async () => {
+      await flushPromises();
+    });
+    await act(async () => {
+      await result.current.toggleGPS('show');
+    });
+    mockBackgroundGeolocation.setConfig.mockClear();
+
+    await act(async () => {
+      store.dispatch({ type: 'setDiagnosticLog', payload: true });
+      await flushPromises();
+    });
+
+    expect(logConfigs()).toEqual([{ logLevel: LOG_VERBOSE, logMaxDays: 3 }]);
+    expect(mockBackgroundGeolocation.stop).not.toHaveBeenCalled();
+  });
+
+  it('GPS OFFでも初期化済みなら反映する（サービスは動かさない）', async () => {
+    const store = createLogStore(false);
+    renderHook(() => useLocation(createMockMapRef() as any), { wrapper: createWrapper(store) });
+    await act(async () => {
+      await flushPromises();
+    });
+    mockBackgroundGeolocation.setConfig.mockClear();
+
+    await act(async () => {
+      store.dispatch({ type: 'setDiagnosticLog', payload: true });
+      await flushPromises();
+    });
+
+    expect(logConfigs()).toEqual([{ logLevel: LOG_VERBOSE, logMaxDays: 3 }]);
+    expect(mockBackgroundGeolocation.start).not.toHaveBeenCalled();
+  });
+});

@@ -1344,6 +1344,13 @@
         "description": "Reduces battery consumption. Location accuracy is lower."
       }
     },
+    "diagnosticLog": {
+      "sectionTitle": "Diagnostic log (for troubleshooting)",
+      "description": "Keeps a record of how location services behave on this device, to investigate problems such as a track that was not recorded. The record includes your location history and is deleted automatically after 3 days. It becomes a file only when you tap Export, and is never sent automatically. Battery use may increase slightly.",
+      "enable": "Record diagnostic log",
+      "export": "Export diagnostic log",
+      "empty": "There is no diagnostic log yet. Turn on Record diagnostic log, then use GPS."
+    },
     "externalGnss": {
       "sectionTitle": "External GNSS receiver (RTK)",
       "description": "Uses the position from a receiver connected via USB or Bluetooth for the current location, tracks and points. Falls back to the built-in GPS if positions stop for 5 seconds.",

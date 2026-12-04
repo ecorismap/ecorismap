@@ -479,6 +479,8 @@ export interface SettingsType {
   mapListURL: string;
   mapList: TileMapItemType[];
   gpsAccuracy: GpsAccuracyType;
+  //位置情報ライブラリの診断ログを端末に残すか（端末ローカル）。未設定はオフ
+  gpsDiagnosticLog?: boolean;
   //外部GNSS受信機とNTRIPの接続設定（端末ローカル）。未設定の既存ユーザーはキーがないためoptional
   externalGnss?: ExternalGnssSettingsType;
   agreedTermsVersion: string;

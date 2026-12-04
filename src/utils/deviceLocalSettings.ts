@@ -5,7 +5,7 @@ import { SettingsType } from '../types';
  * - tileRegions: 端末に実際にあるタイルの記録。戻すとタイルの無い範囲が「ダウンロード済み」になる
  * - tutrials・agreedTermsVersion・lastSeenVersion: 既読・同意。戻すと規約やチュートリアルがまた出る
  * - externalGnss: アンテナ高・NTRIP・自動接続。戻すと以後の標高がポール高ぶんずれる
- * - gpsAccuracy・isOffline・mapListURL・mapList・isTrackPhotoVisible・trackGnssColorAutoApplied: 端末の使い方の設定
+ * - gpsAccuracy・gpsDiagnosticLog・isOffline・mapListURL・mapList・isTrackPhotoVisible・trackGnssColorAutoApplied: 端末の使い方の設定
  * - proximityAlert: 有効・距離だけ引き継ぐ（対象レイヤはデータ側に合わせる。withDeviceLocalSettings 参照）
  * 新規と復元で同じ一覧を使い、経路で扱いが食い違わないようにする（永続化監査 S-M1・S-M2）
  */
@@ -16,6 +16,7 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   'lastSeenVersion',
   'externalGnss',
   'gpsAccuracy',
+  'gpsDiagnosticLog',
   'isOffline',
   'mapListURL',
   'mapList',

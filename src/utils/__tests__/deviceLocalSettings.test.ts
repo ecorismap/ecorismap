@@ -9,6 +9,7 @@ describe('withDeviceLocalSettings（永続化監査 S-M1・S-M2）', () => {
     agreedTermsVersion: 'now',
     lastSeenVersion: '0.7.0',
     gpsAccuracy: 'LOW',
+    gpsDiagnosticLog: true,
     isOffline: true,
     mapListURL: 'https://example.com/list',
     isTrackPhotoVisible: false,
@@ -27,6 +28,7 @@ describe('withDeviceLocalSettings（永続化監査 S-M1・S-M2）', () => {
     expect(merged.agreedTermsVersion).toBe('now');
     expect(merged.lastSeenVersion).toBe('0.7.0');
     expect(merged.gpsAccuracy).toBe('LOW');
+    expect(merged.gpsDiagnosticLog).toBe(true);
     expect(merged.isOffline).toBe(true);
     expect(merged.mapListURL).toBe('https://example.com/list');
     expect(merged.isTrackPhotoVisible).toBe(false);
