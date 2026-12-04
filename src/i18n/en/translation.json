@@ -1058,7 +1058,7 @@
       "improvements": "Improvements",
       "bugFixes": "Bug Fixes",
       "feature1": "3D terrain view is now available on mobile. \"View from here\" shows the view from a chosen point or your current location",
-      "feature2": "External GNSS receivers can now be used for RTK positioning (Android)",
+      "feature2": "External GNSS receivers can now be used for RTK positioning. Also fixed the Bluetooth connection dropping when NTRIP corrections are used (Android)",
       "feature3": "Fixed the proximity alert voice not playing while the iPhone screen is locked",
       "feature4": "Many other bug fixes and improvements",
       "improvement1": "Improved logout process",

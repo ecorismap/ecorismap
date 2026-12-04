@@ -6,12 +6,20 @@
   - Encryption keys registered only with the previous method can no longer be restored. At login, the app asks you to register a new encryption key; shared projects open again after an administrator re-shares the key
   - Projects still using the previous encryption scheme cannot be opened. "Migrate encryption scheme" and "Convert old data" have been removed from the project list
   - Records left in the previous encryption format are skipped without a warning when a project is opened
+- External GNSS receivers can now also be used on iOS, connected over Bluetooth LE (Nordic UART), with RTK positioning through the built-in NTRIP client. USB and classic Bluetooth (SPP) connections remain Android only
+- On iOS, converting voice input to its reading (katakana) in dictionary fields now uses the OS, and the bundled Japanese dictionary (about 50 MB) has been removed, making the app smaller
+- Fixed the Bluetooth LE connection to an external GNSS receiver being dropped as soon as NTRIP corrections were sent to the receiver, on Android 14 and later
+- Fixed "Forgot your PIN?" being shown on the screen for registering a new encryption key, where the PIN is yet to be chosen. It is now shown only when resuming a registration that was interrupted
 - Fixed the closed bottom sheet coming back on the web, with its close button no longer working, when keyboard focus moved to the close button
 
 - 以前のバージョンで使っていた外部の暗号サービス（Virgil Security）との通信をやめました。暗号化キーは、EcorisMapのサーバーと端末だけで管理します。これに伴い、次の点が変わります
   - 以前の方式でだけ登録されている暗号化キーは復元できません。ログイン時に新しい暗号化キーの登録を案内します。共有プロジェクトは、管理者が暗号化キーを再共有すると開けるようになります
   - 以前の暗号方式のままのプロジェクトは開けません。プロジェクト一覧の「暗号方式の移行」「旧データの変換」は削除しました
   - 以前の暗号方式のまま残っている記録は、プロジェクトを開くときに警告を出さずに読み飛ばします
+- iOSでも外部GNSS受信機を使えるようになりました。Bluetooth（BLE / Nordic UART）でつなぎ、内蔵のNTRIPクライアントでRTK測位ができます。USBと従来のBluetooth（SPP）での接続はAndroidのみです
+- iOSで、辞書入力欄の音声入力を読み（カタカナ）へ直す処理をOSの機能に置き換え、同梱していた日本語辞書（約50MB）を外しました。アプリのサイズが小さくなります
+- Android 14以降で、Bluetooth（BLE）でつないだ外部GNSS受信機にNTRIPの補正を送り始めると、接続が切れる不具合を修正しました
+- 新しい暗号化キーを登録する画面（これからPINを決める画面）に「PINをお忘れですか？」が出ていたのを修正しました。中断した登録を再開するときだけ出します
 - Web版で、閉じたシートの×にキーボードのフォーカスが移ると、シートが画面に戻って×が効かなくなる不具合を修正しました
 
 ## [0.7.0]　- 2026-12-02
