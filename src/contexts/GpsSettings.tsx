@@ -6,6 +6,9 @@ import { RawLogEntry } from '../lib/gnss/rawLog';
 interface GpsSettingsContextType {
   gpsAccuracy: GpsAccuracyType;
   selectGpsAccuracy: (value: GpsAccuracyType) => void;
+  gpsDiagnosticLog: boolean;
+  toggleGpsDiagnosticLog: (enabled: boolean) => void;
+  pressExportGpsDiagnosticLog: () => void;
   gotoBack: () => void;
   externalGnss: UseExternalGnssReturnType;
   pressConnectUsb: (deviceId: number) => void;

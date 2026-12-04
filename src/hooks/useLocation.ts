@@ -59,6 +59,7 @@ import { Linking } from 'react-native';
 import { isLocationType } from '../utils/General';
 import { useProximityAlert } from './useProximityAlert';
 import { STALE_LOCATION_AGE_MS, TRACK_ACCURACY } from '../constants/AppConstants';
+import { diagnosticLogConfig } from '../lib/gps/diagnosticLog';
 import {
   formatTrackTime,
   initialTrackDiscardWatchState,
@@ -387,6 +388,11 @@ export const useLocation = (mapViewRef: React.RefObject<MapView | MapRef | null>
   // サービス遷移キューの中では、キューに積んだ時点ではなく実行時点の最新の精度設定を使う
   const gpsAccuracyOptionRef = useRef(gpsAccuracyOption);
   gpsAccuracyOptionRef.current = gpsAccuracyOption;
+
+  // 診断ログ（GPS設定で切り替える）。サービスの設定に載せるのでrefで最新を読む
+  const gpsDiagnosticLog = useSelector((state: RootState) => state.settings.gpsDiagnosticLog === true);
+  const gpsDiagnosticLogRef = useRef(gpsDiagnosticLog);
+  gpsDiagnosticLogRef.current = gpsDiagnosticLog;
 
   // 方位を間引いて反映する（頻度制限＋最小角度差）。全てのheadingコールバックはこれを使う。
   const pushAzimuth = useCallback((heading: number) => {
@@ -820,6 +826,7 @@ export const useLocation = (mapViewRef: React.RefObject<MapView | MapRef | null>
       disableLocationAuthorizationAlert: true,
       disableMotionActivityUpdates: true,
       ...STOP_DETECTION_DISABLED,
+      ...diagnosticLogConfig(gpsDiagnosticLogRef.current),
       // 既定はGPS用テキスト。トラッキング用テキストはstartTracking/init復帰で明示設定する。
       notification: makeNotification(t('hooks.notification.gpsOn')),
       allowsBackgroundLocationUpdates: true,
@@ -831,9 +838,12 @@ export const useLocation = (mapViewRef: React.RefObject<MapView | MapRef | null>
     const state = await BackgroundGeolocation.ready(config);
 
     // reset:falseの場合（kill後復帰などサービス稼働中）はready()で設定が適用されないため、
-    // 稼働中のサービスにも静止検出の無効化を明示的に反映する。
+    // 稼働中のサービスにも静止検出の無効化と診断ログの設定を明示的に反映する。
     if (isServiceRunning) {
-      await BackgroundGeolocation.setConfig(STOP_DETECTION_DISABLED);
+      await BackgroundGeolocation.setConfig({
+        ...STOP_DETECTION_DISABLED,
+        ...diagnosticLogConfig(gpsDiagnosticLogRef.current),
+      } as FlatStopDetectionConfig);
     }
 
     if (!locationSubscription.current) {
@@ -925,6 +935,23 @@ export const useLocation = (mapViewRef: React.RefObject<MapView | MapRef | null>
       }),
     [ensureBackgroundGeolocation, runExclusive]
   );
+
+  // GPS設定で診断ログを切り替えたら、初期化済みのライブラリへすぐ反映する（キュー経由。初回マウントでは呼ばない）。
+  // 未初期化なら何もしない: 次にGPSを使うときのready()が最新の設定を読む
+  const appliedGpsDiagnosticLogRef = useRef(gpsDiagnosticLog);
+  useEffect(() => {
+    if (appliedGpsDiagnosticLogRef.current === gpsDiagnosticLog) return;
+    appliedGpsDiagnosticLogRef.current = gpsDiagnosticLog;
+    if (Platform.OS === 'web') return;
+    if (!bgReadyRef.current) return;
+    runExclusive(async () => {
+      await BackgroundGeolocation.setConfig(
+        diagnosticLogConfig(gpsDiagnosticLogRef.current) as unknown as FlatStopDetectionConfig
+      );
+    }).catch((error) => {
+      console.error('[gps] failed to apply diagnostic log setting', error);
+    });
+  }, [gpsDiagnosticLog, runExclusive]);
 
   // GPS設定で精度を変えたら、GPS ON中・記録中のサービスへすぐ反映する（キュー経由。初回マウントでは呼ばない）
   const appliedGpsAccuracyRef = useRef(gpsAccuracy);

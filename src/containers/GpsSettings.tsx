@@ -12,11 +12,13 @@ import { AlertAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
 import { MapViewContext } from '../contexts/MapView';
 import { RawLogEntry } from '../lib/gnss/rawLog';
 import { t } from '../i18n/config';
+import { exportDiagnosticLog } from '../lib/gps/diagnosticLog';
 
 export default function GpsSettingsContainers() {
   const { goBack } = useBottomSheetNavigation();
   const dispatch = useDispatch();
   const gpsAccuracy = useSelector((state: RootState) => state.settings.gpsAccuracy);
+  const gpsDiagnosticLog = useSelector((state: RootState) => state.settings.gpsDiagnosticLog === true);
   const externalGnss = useExternalGnss();
   const {
     connectUsb,
@@ -38,6 +40,24 @@ export default function GpsSettingsContainers() {
     },
     [dispatch]
   );
+
+  const toggleGpsDiagnosticLog = useCallback(
+    (enabled: boolean) => {
+      dispatch(editSettingsAction({ gpsDiagnosticLog: enabled }));
+    },
+    [dispatch]
+  );
+
+  // 診断ログには位置の履歴が入る。利用者がここを押したときだけファイルにして外へ出す
+  const pressExportGpsDiagnosticLog = useCallback(async () => {
+    const result = await exportDiagnosticLog().catch((e) => {
+      console.error('[gps] export diagnostic log error', e);
+      return 'error' as const;
+    });
+    if (result === 'saved') await AlertAsync(t('hooks.message.successSaveFile'));
+    else if (result === 'error') await AlertAsync(t('hooks.message.failSaveFile'));
+    else if (result === 'empty') await AlertAsync(t('GpsSettings.diagnosticLog.empty'));
+  }, []);
 
   const pressConnectUsb = useCallback(
     async (deviceId: number) => {
@@ -169,6 +189,9 @@ export default function GpsSettingsContainers() {
       value={{
         gpsAccuracy,
         selectGpsAccuracy,
+        gpsDiagnosticLog,
+        toggleGpsDiagnosticLog,
+        pressExportGpsDiagnosticLog,
         gotoBack,
         externalGnss,
         pressConnectUsb,

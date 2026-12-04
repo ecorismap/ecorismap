@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Switch, Platform } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { COLOR } from '../../constants/AppConstants';
 import { GpsSettingsContext } from '../../contexts/GpsSettings';
@@ -20,7 +20,15 @@ const ACCURACY_OPTIONS: {
 ];
 
 export default function GpsSettings() {
-  const { gpsAccuracy, selectGpsAccuracy, gotoBack, externalGnss } = useContext(GpsSettingsContext);
+  const {
+    gpsAccuracy,
+    selectGpsAccuracy,
+    gotoBack,
+    externalGnss,
+    gpsDiagnosticLog,
+    toggleGpsDiagnosticLog,
+    pressExportGpsDiagnosticLog,
+  } = useContext(GpsSettingsContext);
 
   return (
     <View style={{ flex: 1 }}>
@@ -60,6 +68,30 @@ export default function GpsSettings() {
           <Text style={styles.noteText}>{`${t('GpsSettings.note')}`}</Text>
         </View>
         {externalGnss.isAvailable && <GpsSettingsExternalGnss />}
+        {Platform.OS !== 'web' && (
+          <View>
+            <Text style={[styles.sectionTitle, styles.sectionTitleSpaced]}>{`${t(
+              'GpsSettings.diagnosticLog.sectionTitle'
+            )}`}</Text>
+            <Text style={styles.diagnosticDescription}>{`${t('GpsSettings.diagnosticLog.description')}`}</Text>
+            <View style={styles.diagnosticRow}>
+              <Text style={styles.diagnosticLabel}>{`${t('GpsSettings.diagnosticLog.enable')}`}</Text>
+              <Switch
+                testID="gpssettings-diagnostic-log-enabled"
+                value={gpsDiagnosticLog}
+                onValueChange={toggleGpsDiagnosticLog}
+              />
+            </View>
+            <Pressable
+              testID="gpssettings-diagnostic-log-export"
+              style={styles.diagnosticButton}
+              onPress={pressExportGpsDiagnosticLog}
+            >
+              <MaterialCommunityIcons name="export-variant" size={18} color={COLOR.BLUE} />
+              <Text style={styles.diagnosticButtonText}>{`${t('GpsSettings.diagnosticLog.export')}`}</Text>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
     </View>
   );
@@ -107,6 +139,39 @@ const styles = StyleSheet.create({
   contentContainer: {
     padding: 20,
   },
+  diagnosticButton: {
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: COLOR.WHITE,
+    borderColor: COLOR.BLUE,
+    borderRadius: 5,
+    borderWidth: 1,
+    flexDirection: 'row',
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  diagnosticButtonText: {
+    color: COLOR.BLUE,
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  diagnosticDescription: {
+    color: COLOR.GRAY4,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  diagnosticLabel: {
+    color: COLOR.BLACK,
+    flex: 1,
+    fontSize: 15,
+  },
+  diagnosticRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    marginTop: 8,
+  },
   iconCircle: {
     alignItems: 'center',
     backgroundColor: COLOR.GRAY0,
@@ -137,5 +202,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     marginBottom: 10,
+  },
+  sectionTitleSpaced: {
+    marginBottom: 4,
+    marginTop: 20,
   },
 });
