@@ -23,6 +23,9 @@ private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 private const val CONNECT_TIMEOUT_SEC = 20L
 private const val WRITE_TIMEOUT_MS = 1000L
 private const val REQUESTED_MTU = 247
+// GATTの属性値は512バイトまで。Android 14以降は要求値に関係なくMTU 517で交渉するため、
+// MTU−3（514）をそのまま使うと writeCharacteristic が例外を投げて接続ごと落ちる
+private const val MAX_ATTRIBUTE_LENGTH = 512
 
 /**
  * BLE（NUS）で受信機とつなぐ。生成時に接続・サービス探索・通知の有効化まで済ませる（呼び出し側のスレッドで待つ）。
@@ -60,7 +63,7 @@ class BleLink(
     }
 
     override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-      if (status == BluetoothGatt.GATT_SUCCESS) payloadSize = mtu - 3
+      if (status == BluetoothGatt.GATT_SUCCESS) payloadSize = minOf(mtu - 3, MAX_ATTRIBUTE_LENGTH)
       g.discoverServices()
     }
 
