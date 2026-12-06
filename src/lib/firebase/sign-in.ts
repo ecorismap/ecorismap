@@ -14,6 +14,7 @@ import {
 } from './firebase';
 import { t } from '../../i18n/config';
 import { createAuthSessionTracker } from '../../utils/authSessionTracker';
+import { rememberMultiFactorError } from './mfa';
 
 // 外からのセッション切れ（A-L4）を見分ける。FBsignOut が「アプリ自身のサインアウト」の印を付ける
 const sessionTracker = createAuthSessionTracker();
@@ -23,6 +24,8 @@ export const signInWithEmail = async (email: string, password: string) => {
     const response = await signInWithEmailAndPassword(auth, email, password);
     return { isOK: true, message: '', authUser: response.user };
   } catch (error: any) {
+    // 二段階認証が要る利用者は、ここで「二段階目待ち」を預ける（続きは mfa の startSecondFactorSignIn）
+    rememberMultiFactorError(error);
     const message = isBlockingFunctionError(error) ? 'auth/signin-restricted' : error.code;
     return { isOK: false, message, authUser: undefined };
   }

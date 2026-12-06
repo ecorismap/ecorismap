@@ -110,7 +110,7 @@ export default function AccountSettings() {
               onPress={pressResetEncryptKey}
             />
           )}
-          {FUNC_MFA_ENROLL && Platform.OS === 'web' && (
+          {FUNC_MFA_ENROLL && (
             <TextButton
               testID="accountsettings-second-factor"
               name={ACCOUNT_SETTINGS_BTN.SECOND_FACTOR}
