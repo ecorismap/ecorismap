@@ -507,8 +507,14 @@
       "text": "Delete all projects"
     },
     "second_factor": {
-      "text": "Two-step verification (SMS)",
-      "info": "Also asks for a code sent to your mobile phone when you sign in.",
+      "text": "Two-step verification",
+      "info": "Also asks for a code from an authenticator app or SMS when you sign in.",
+      "totpName": "Authenticator app",
+      "chooseMethod": "Which method do you want to register?\nAn authenticator app (recommended) also works without a signal.",
+      "confirmAddSms": "Register SMS as well? (It serves as a backup if you lose the other.)",
+      "confirmAddTotp": "Register an authenticator app as well? (It serves as a backup if you lose the other.)",
+      "promptTotpEnroll": "Scan the QR code with your authenticator app, then enter the 6-digit code",
+      "totpManualKey": "If you cannot scan it, enter this key in your authenticator app",
       "promptPhone": "Enter your mobile phone number",
       "invalidPhone": "Enter a Japanese mobile number (11 digits starting with 090, 080 or 070).",
       "requiresRecentLogin": "It has been a while since you signed in. Sign in again, then register.",
@@ -778,6 +784,9 @@
       "resumeDownload": "The download was interrupted. Resume from where it left off?",
       "resumeIncompleteDownload": "There is an incomplete map download. Resume from where it left off?",
       "registerNewKeyWithoutLegacy": "This version can no longer use encryption keys from the previous method (your previous encryption password).\n\nYou can continue by registering a new encryption key. To open shared projects, the administrator of each project needs to re-share the encryption key with you.\n\nRegister a new encryption key?",
+      "secondFactorChoose": "Which method do you want to verify with?",
+      "secondFactorTotp": "Authenticator app",
+      "secondFactorSms": "SMS",
       "sendMailForActivate": "Your account has not been activated. \nWould you like to send an activation email?"
     },
     "alert": {
@@ -811,6 +820,7 @@
       "duplicateMemberAccounts": "The same account is registered in more than one member row (e.g. an email alias). Please delete one of the rows.",
       "emailInUse": "That email address is already in use.",
       "signupRestricted": "This email address cannot be registered. Account sign-up requires approval from the operator. You can also use \"Connect with Google\".",
+      "secondFactorPromptTotp": "Enter the 6-digit code shown in your authenticator app",
       "secondFactorPrompt": "Enter the code sent to {{target}}",
       "secondFactorWrongCode": "The code is incorrect.",
       "secondFactorCancelled": "Sign-in was cancelled.",

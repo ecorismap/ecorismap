@@ -12,6 +12,7 @@ import { isClaudeConnectorAllowed, setClaudeConnectorAllowed } from '../lib/conn
 import { CLAUDE_DESKTOP_DOWNLOAD_URL, downloadConnectorExtension } from '../lib/connector/extension';
 import * as mfa from '../lib/firebase/mfa';
 import { TextPromptAsync } from '../components/molecules/TextPromptAsync';
+import { TotpSecretView } from '../components/molecules/TotpSecretView';
 import { toE164Japan } from '../utils/phoneNumber';
 
 export default function AccountSettingsContainers({ navigation }: Props_AccountSettings) {
@@ -75,19 +76,62 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
     }
   }, [navigation, projectId]);
 
-  /** 二段階認証（SMS）。登録済みなら状態を見せ、未登録なら電話番号→確認コードの順に聞いて登録する */
+  /**
+   * 二段階認証。登録済みの要素と今のログインの状態を見せ、未登録の要素（認証アプリ・SMS）があれば登録へ進む。
+   * 両方の登録を勧める設計なので、片方だけ登録済みのときは残りの登録を聞く
+   */
   const pressSecondFactor = useCallback(async () => {
     const status = await mfa.getSecondFactorStatus();
+    const enrolledKinds = status.enrolled.map((f) => f.kind);
+    const hasTotp = enrolledKinds.includes('totp');
+    const hasSms = enrolledKinds.includes('sms');
     if (status.enrolled.length > 0) {
-      const factors = status.enrolled.map((f) => `${f.kind === 'sms' ? 'SMS' : f.kind} ${f.label}`).join(' / ');
+      const factors = status.enrolled
+        .map((f) => (f.kind === 'sms' ? `SMS ${f.label}` : t('AccountSettings.second_factor.totpName')))
+        .join(' / ');
       const session = t(
         status.signedInWith !== undefined
           ? 'AccountSettings.second_factor.sessionVerified'
           : 'AccountSettings.second_factor.sessionNotVerified'
       );
       await AlertAsync(t('AccountSettings.second_factor.status', { factors, session }));
+      if (hasTotp && hasSms) return;
+      const addOther = await ConfirmAsync(
+        t(hasTotp ? 'AccountSettings.second_factor.confirmAddSms' : 'AccountSettings.second_factor.confirmAddTotp')
+      );
+      if (!addOther) return;
+    }
+    let useTotp = !hasTotp;
+    if (!hasTotp && !hasSms) {
+      useTotp = await ConfirmAsync(t('AccountSettings.second_factor.chooseMethod'), {
+        true: t('hooks.confirm.secondFactorTotp'),
+        false: t('hooks.confirm.secondFactorSms'),
+      });
+    }
+    const failMessage = (code: string) =>
+      code === 'auth/requires-recent-login'
+        ? t('AccountSettings.second_factor.requiresRecentLogin')
+        : code === 'auth/invalid-verification-code'
+        ? t('hooks.message.secondFactorWrongCode')
+        : t('AccountSettings.second_factor.failed', { code });
+
+    if (useTotp) {
+      const started = await mfa.startTotpEnrollment();
+      if (!started.isOK) {
+        await AlertAsync(failMessage(started.message));
+        return;
+      }
+      const code = await TextPromptAsync({
+        title: t('AccountSettings.second_factor.promptTotpEnroll'),
+        keyboardType: 'number-pad',
+        content: <TotpSecretView qrCodeUrl={started.qrCodeUrl} secretKey={started.secretKey} />,
+      });
+      if (code === undefined) return;
+      const finished = await mfa.finishTotpEnrollment(code);
+      await AlertAsync(finished.isOK ? t('AccountSettings.second_factor.enrolled') : failMessage(finished.message));
       return;
     }
+
     const input = await TextPromptAsync({
       title: t('AccountSettings.second_factor.promptPhone'),
       placeholder: '09012345678',
@@ -99,12 +143,6 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
       await AlertAsync(t('AccountSettings.second_factor.invalidPhone'));
       return;
     }
-    const failMessage = (code: string) =>
-      code === 'auth/requires-recent-login'
-        ? t('AccountSettings.second_factor.requiresRecentLogin')
-        : code === 'auth/invalid-verification-code'
-        ? t('hooks.message.secondFactorWrongCode')
-        : t('AccountSettings.second_factor.failed', { code });
     const started = await mfa.startSmsEnrollment(phoneNumber);
     if (!started.isOK) {
       await AlertAsync(failMessage(started.message));

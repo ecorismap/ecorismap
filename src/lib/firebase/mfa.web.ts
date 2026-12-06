@@ -1,5 +1,5 @@
-// 二段階認証（SMS）の試作。Web版のみ。設計は docs/SERVER_MANAGED_KEY_DESIGN.md の5章。
-// TOTPはAuthエミュレータが未対応のため、ここではまだ扱わない。
+// 二段階認証（SMS・TOTP）の試作。Web版のみ。設計は docs/SERVER_MANAGED_KEY_DESIGN.md の5章。
+// TOTPはAuthエミュレータが未対応なので、実際のプロジェクトにつないだときだけ動く。
 import {
   Auth,
   getMultiFactorResolver,
@@ -11,6 +11,8 @@ import {
   PhoneMultiFactorGenerator,
   PhoneMultiFactorInfo,
   RecaptchaVerifier,
+  TotpMultiFactorGenerator,
+  TotpSecret,
   User,
 } from 'firebase/auth';
 import { auth as sharedAuth } from './firebase';
@@ -28,8 +30,10 @@ export type SecondFactorInfo = { kind: SecondFactorKind; label: string };
 
 // パスワードが通ったあとの「二段階目待ち」。signInWithEmail が失敗時に預け、続きの関数が使う
 let pendingResolver: MultiFactorResolver | undefined;
+let pendingSignInKind: SecondFactorKind | undefined;
 let pendingSignInVerificationId: string | undefined;
 let pendingEnrollVerificationId: string | undefined;
+let pendingTotpSecret: TotpSecret | undefined;
 
 const errorCode = (error: unknown): string => {
   const code = (error as { code?: unknown } | null)?.code;
@@ -40,7 +44,7 @@ const toInfo = (info: MultiFactorInfo): SecondFactorInfo => {
   if (info.factorId === PhoneMultiFactorGenerator.FACTOR_ID) {
     return { kind: 'sms', label: (info as PhoneMultiFactorInfo).phoneNumber };
   }
-  if (info.factorId === 'totp') return { kind: 'totp', label: info.displayName ?? '' };
+  if (info.factorId === TotpMultiFactorGenerator.FACTOR_ID) return { kind: 'totp', label: info.displayName ?? '' };
   return { kind: 'unknown', label: info.displayName ?? '' };
 };
 
@@ -63,28 +67,43 @@ const withRecaptcha = async <T>(fn: (verifier: RecaptchaVerifier) => Promise<T>)
 export const rememberMultiFactorError = (error: unknown): void => {
   if (errorCode(error) !== MFA_REQUIRED) return;
   pendingResolver = getMultiFactorResolver(webAuth(), error as MultiFactorError);
+  pendingSignInKind = undefined;
   pendingSignInVerificationId = undefined;
 };
 
 export const cancelSecondFactorSignIn = (): void => {
   pendingResolver = undefined;
+  pendingSignInKind = undefined;
   pendingSignInVerificationId = undefined;
 };
 
-/** 二段階目を始める（SMSを送る）。送り先の表示用の情報を返す */
-export const startSecondFactorSignIn = async (): Promise<{
+const factorIdOf = (kind: SecondFactorKind): string | undefined =>
+  kind === 'sms' ? PhoneMultiFactorGenerator.FACTOR_ID : kind === 'totp' ? TotpMultiFactorGenerator.FACTOR_ID : undefined;
+
+/** 二段階目待ちの利用者が登録している要素（ログインでどれを使うかを選ばせるため） */
+export const getPendingSecondFactors = (): SecondFactorInfo[] => (pendingResolver?.hints ?? []).map(toInfo);
+
+/** 二段階目を始める。SMSは確認コードを送る。TOTPは送るものがないので、使う要素を覚えるだけ */
+export const startSecondFactorSignIn = async (
+  kind: SecondFactorKind
+): Promise<{
   isOK: boolean;
   message: string;
   factor: SecondFactorInfo | undefined;
 }> => {
   const resolver = pendingResolver;
   if (resolver === undefined) return { isOK: false, message: MFA_NO_PENDING, factor: undefined };
-  const hint = resolver.hints.find((h) => h.factorId === PhoneMultiFactorGenerator.FACTOR_ID);
+  const hint = resolver.hints.find((h) => h.factorId === factorIdOf(kind));
   if (hint === undefined) return { isOK: false, message: MFA_UNSUPPORTED_FACTOR, factor: undefined };
+  if (kind === 'totp') {
+    pendingSignInKind = 'totp';
+    return { isOK: true, message: '', factor: toInfo(hint) };
+  }
   try {
     pendingSignInVerificationId = await withRecaptcha((verifier) =>
       new PhoneAuthProvider(webAuth()).verifyPhoneNumber({ multiFactorHint: hint, session: resolver.session }, verifier)
     );
+    pendingSignInKind = 'sms';
     return { isOK: true, message: '', factor: toInfo(hint) };
   } catch (error) {
     console.log(error);
@@ -96,12 +115,21 @@ export const startSecondFactorSignIn = async (): Promise<{
 export const finishSecondFactorSignIn = async (
   code: string
 ): Promise<{ isOK: boolean; message: string; authUser: User | undefined }> => {
-  if (pendingResolver === undefined || pendingSignInVerificationId === undefined) {
+  const resolver = pendingResolver;
+  if (resolver === undefined || pendingSignInKind === undefined) {
     return { isOK: false, message: MFA_NO_PENDING, authUser: undefined };
   }
   try {
-    const credential = PhoneAuthProvider.credential(pendingSignInVerificationId, code);
-    const result = await pendingResolver.resolveSignIn(PhoneMultiFactorGenerator.assertion(credential));
+    let assertion;
+    if (pendingSignInKind === 'totp') {
+      const hint = resolver.hints.find((h) => h.factorId === TotpMultiFactorGenerator.FACTOR_ID);
+      if (hint === undefined) return { isOK: false, message: MFA_NO_PENDING, authUser: undefined };
+      assertion = TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code);
+    } else {
+      if (pendingSignInVerificationId === undefined) return { isOK: false, message: MFA_NO_PENDING, authUser: undefined };
+      assertion = PhoneMultiFactorGenerator.assertion(PhoneAuthProvider.credential(pendingSignInVerificationId, code));
+    }
+    const result = await resolver.resolveSignIn(assertion);
     cancelSecondFactorSignIn();
     return { isOK: true, message: '', authUser: result.user };
   } catch (error) {
@@ -148,6 +176,47 @@ export const finishSmsEnrollment = async (code: string): Promise<{ isOK: boolean
     const credential = PhoneAuthProvider.credential(pendingEnrollVerificationId, code);
     await multiFactor(user).enroll(PhoneMultiFactorGenerator.assertion(credential), 'SMS');
     pendingEnrollVerificationId = undefined;
+    return { isOK: true, message: '' };
+  } catch (error) {
+    console.log(error);
+    return { isOK: false, message: errorCode(error) };
+  }
+};
+
+/**
+ * TOTPの登録を始める。認証アプリに読ませるQRコードの中身（otpauth://…）と、手で入れるための秘密の文字列を返す。
+ * 秘密の文字列は画面に見せるだけで、保存しない
+ */
+export const startTotpEnrollment = async (): Promise<{
+  isOK: boolean;
+  message: string;
+  qrCodeUrl: string;
+  secretKey: string;
+}> => {
+  const user = webAuth().currentUser;
+  if (user === null) return { isOK: false, message: 'auth/no-current-user', qrCodeUrl: '', secretKey: '' };
+  try {
+    const session = await multiFactor(user).getSession();
+    pendingTotpSecret = await TotpMultiFactorGenerator.generateSecret(session);
+    return {
+      isOK: true,
+      message: '',
+      qrCodeUrl: pendingTotpSecret.generateQrCodeUrl(user.email ?? undefined, 'EcorisMap'),
+      secretKey: pendingTotpSecret.secretKey,
+    };
+  } catch (error) {
+    console.log(error);
+    return { isOK: false, message: errorCode(error), qrCodeUrl: '', secretKey: '' };
+  }
+};
+
+/** 認証アプリに出た確認コードでTOTPの登録を終える */
+export const finishTotpEnrollment = async (code: string): Promise<{ isOK: boolean; message: string }> => {
+  const user = webAuth().currentUser;
+  if (user === null || pendingTotpSecret === undefined) return { isOK: false, message: MFA_NO_PENDING };
+  try {
+    await multiFactor(user).enroll(TotpMultiFactorGenerator.assertionForEnrollment(pendingTotpSecret, code), 'TOTP');
+    pendingTotpSecret = undefined;
     return { isOK: true, message: '' };
   } catch (error) {
     console.log(error);

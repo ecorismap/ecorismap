@@ -80,13 +80,26 @@ const SECOND_FACTOR_CANCELLED = 'mfa/cancelled';
 const completeSecondFactor = async (
   setIsLoading: (value: boolean) => void
 ): Promise<{ isOK: boolean; message: string; authUser: FirebaseAuthTypes.User | undefined }> => {
+  // 認証アプリとSMSの両方を登録している人には、どちらで確かめるかを聞く
+  const kinds = mfa.getPendingSecondFactors().map((f) => f.kind);
+  let kind: mfa.SecondFactorKind = kinds.includes('totp') ? 'totp' : kinds.includes('sms') ? 'sms' : 'unknown';
+  if (kinds.includes('totp') && kinds.includes('sms')) {
+    const useTotp = await ConfirmAsync(t('hooks.confirm.secondFactorChoose'), {
+      true: t('hooks.confirm.secondFactorTotp'),
+      false: t('hooks.confirm.secondFactorSms'),
+    });
+    kind = useTotp ? 'totp' : 'sms';
+  }
   setIsLoading(true);
-  const started = await mfa.startSecondFactorSignIn();
+  const started = await mfa.startSecondFactorSignIn(kind);
   setIsLoading(false);
   if (!started.isOK) return { isOK: false, message: started.message, authUser: undefined };
   for (;;) {
     const code = await TextPromptAsync({
-      title: t('hooks.message.secondFactorPrompt', { target: started.factor?.label ?? '' }),
+      title:
+        kind === 'totp'
+          ? t('hooks.message.secondFactorPromptTotp')
+          : t('hooks.message.secondFactorPrompt', { target: started.factor?.label ?? '' }),
       keyboardType: 'number-pad',
     });
     if (code === undefined) {

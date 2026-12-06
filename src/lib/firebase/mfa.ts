@@ -1,4 +1,4 @@
-// 二段階認証（SMS）の試作はWeb版のみ（mfa.web.ts）。ネイティブは同じ名前で「未対応」を返す。
+// 二段階認証（SMS・TOTP）の試作はWeb版のみ（mfa.web.ts）。ネイティブは同じ名前で「未対応」を返す。
 import { FirebaseAuthTypes } from '@react-native-firebase/auth';
 
 export const MFA_REQUIRED = 'auth/multi-factor-auth-required';
@@ -12,7 +12,11 @@ export const rememberMultiFactorError = (_error: unknown): void => {};
 
 export const cancelSecondFactorSignIn = (): void => {};
 
-export const startSecondFactorSignIn = async (): Promise<{
+export const getPendingSecondFactors = (): SecondFactorInfo[] => [];
+
+export const startSecondFactorSignIn = async (
+  _kind: SecondFactorKind
+): Promise<{
   isOK: boolean;
   message: string;
   factor: SecondFactorInfo | undefined;
@@ -37,6 +41,18 @@ export const startSmsEnrollment = async (_phoneNumber: string): Promise<{ isOK: 
 });
 
 export const finishSmsEnrollment = async (_code: string): Promise<{ isOK: boolean; message: string }> => ({
+  isOK: false,
+  message: MFA_NO_PENDING,
+});
+
+export const startTotpEnrollment = async (): Promise<{
+  isOK: boolean;
+  message: string;
+  qrCodeUrl: string;
+  secretKey: string;
+}> => ({ isOK: false, message: MFA_UNSUPPORTED_FACTOR, qrCodeUrl: '', secretKey: '' });
+
+export const finishTotpEnrollment = async (_code: string): Promise<{ isOK: boolean; message: string }> => ({
   isOK: false,
   message: MFA_NO_PENDING,
 });
