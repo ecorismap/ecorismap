@@ -1,6 +1,6 @@
 # Change Log
 
-## [0.7.1]　- Unreleased
+## [0.7.1]　- 2026-12-06
 
 - The app no longer communicates with the external encryption service used by earlier versions (Virgil Security). Encryption keys are managed entirely with EcorisMap's own servers and your device. As a result:
   - Encryption keys registered only with the previous method can no longer be restored. At login, the app asks you to register a new encryption key; shared projects open again after an administrator re-shares the key
