@@ -12,6 +12,7 @@ import {
   updateProfile,
 } from './firebase';
 import { t } from '../../i18n/config';
+import { rememberMultiFactorError } from './mfa';
 
 export const initFirebaseAuth = () => {
   return new Promise((resolve) => {
@@ -27,6 +28,8 @@ export const signInWithEmail = async (email: string, password: string) => {
     const response = await signInWithEmailAndPassword(auth, email, password);
     return { isOK: true, message: '', authUser: response.user };
   } catch (error: any) {
+    // 二段階認証が要る利用者は、ここで「二段階目待ち」を預ける（続きは mfa の startSecondFactorSignIn）
+    rememberMultiFactorError(error);
     const message = isBlockingFunctionError(error) ? 'auth/signin-restricted' : error.code;
     return { isOK: false, message, authUser: undefined };
   }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Modal, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardTypeOptions, Modal, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Pressable } from '../atoms/Pressable';
 import { COLOR } from '../../constants/AppConstants';
 import { useDialogPresence } from './StyledDialog';
@@ -9,6 +9,7 @@ interface Props {
   visible: boolean;
   title: string;
   placeholder?: string;
+  keyboardType?: KeyboardTypeOptions;
   //ダイアログ協調機構(useDialogPresence)のキー。画面ごとに一意にする
   presenceKey: string;
   onSubmit: (text: string) => void;
@@ -16,7 +17,7 @@ interface Props {
 }
 
 export const TextInputDialog = React.memo((props: Props) => {
-  const { visible, title, placeholder, presenceKey, onSubmit, onCancel } = props;
+  const { visible, title, placeholder, keyboardType, presenceKey, onSubmit, onCancel } = props;
   const shown = useDialogPresence(presenceKey, visible);
   const [text, setText] = useState('');
 
@@ -44,6 +45,7 @@ export const TextInputDialog = React.memo((props: Props) => {
             value={text}
             placeholder={placeholder}
             placeholderTextColor={COLOR.GRAY3}
+            keyboardType={keyboardType}
             autoFocus={true}
             onChangeText={setText}
             onSubmitEditing={submit}

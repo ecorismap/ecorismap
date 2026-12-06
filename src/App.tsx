@@ -11,6 +11,7 @@ import { persistor, store } from './store';
 import { StatusBarOverlay } from './components/atoms/StatusBarOverlay';
 import { ExportDestinationModal } from './components/organisms/ExportDestinationModal';
 import { StyledDialog } from './components/molecules/StyledDialog';
+import { TextPromptHost } from './components/molecules/TextPromptAsync';
 import { TileSignatureSync } from './components/atoms/TileSignatureSync';
 import { UnsyncedChangesGuard } from './components/atoms/UnsyncedChangesGuard';
 import { ConnectorHandoff } from './components/atoms/ConnectorHandoff';
@@ -60,6 +61,7 @@ export default function App() {
               <StatusBarOverlay />
               <ExportDestinationModal />
               <StyledDialog />
+              <TextPromptHost />
               <ConnectorHandoff />
             </>
           </PersistGate>

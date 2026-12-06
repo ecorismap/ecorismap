@@ -10,6 +10,9 @@ import { useEncryptKeyResetConfirm } from '../hooks/useEncryptKeyResetConfirm';
 import { AccountSettingsContext } from '../contexts/AccountSettings';
 import { isClaudeConnectorAllowed, setClaudeConnectorAllowed } from '../lib/connector/permission';
 import { CLAUDE_DESKTOP_DOWNLOAD_URL, downloadConnectorExtension } from '../lib/connector/extension';
+import * as mfa from '../lib/firebase/mfa';
+import { TextPromptAsync } from '../components/molecules/TextPromptAsync';
+import { toE164Japan } from '../utils/phoneNumber';
 
 export default function AccountSettingsContainers({ navigation }: Props_AccountSettings) {
   const projectId = useSelector((state: RootState) => state.settings.projectId, shallowEqual);
@@ -72,6 +75,50 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
     }
   }, [navigation, projectId]);
 
+  /** 二段階認証（SMS）。登録済みなら状態を見せ、未登録なら電話番号→確認コードの順に聞いて登録する */
+  const pressSecondFactor = useCallback(async () => {
+    const status = await mfa.getSecondFactorStatus();
+    if (status.enrolled.length > 0) {
+      const factors = status.enrolled.map((f) => `${f.kind === 'sms' ? 'SMS' : f.kind} ${f.label}`).join(' / ');
+      const session = t(
+        status.signedInWith !== undefined
+          ? 'AccountSettings.second_factor.sessionVerified'
+          : 'AccountSettings.second_factor.sessionNotVerified'
+      );
+      await AlertAsync(t('AccountSettings.second_factor.status', { factors, session }));
+      return;
+    }
+    const input = await TextPromptAsync({
+      title: t('AccountSettings.second_factor.promptPhone'),
+      placeholder: '09012345678',
+      keyboardType: 'phone-pad',
+    });
+    if (input === undefined) return;
+    const phoneNumber = toE164Japan(input);
+    if (phoneNumber === undefined) {
+      await AlertAsync(t('AccountSettings.second_factor.invalidPhone'));
+      return;
+    }
+    const failMessage = (code: string) =>
+      code === 'auth/requires-recent-login'
+        ? t('AccountSettings.second_factor.requiresRecentLogin')
+        : code === 'auth/invalid-verification-code'
+        ? t('hooks.message.secondFactorWrongCode')
+        : t('AccountSettings.second_factor.failed', { code });
+    const started = await mfa.startSmsEnrollment(phoneNumber);
+    if (!started.isOK) {
+      await AlertAsync(failMessage(started.message));
+      return;
+    }
+    const code = await TextPromptAsync({
+      title: t('hooks.message.secondFactorPrompt', { target: phoneNumber }),
+      keyboardType: 'number-pad',
+    });
+    if (code === undefined) return;
+    const finished = await mfa.finishSmsEnrollment(code);
+    await AlertAsync(finished.isOK ? t('AccountSettings.second_factor.enrolled') : failMessage(finished.message));
+  }, []);
+
   const pressOpenClaudeConnector = useCallback(() => setClaudeConnectorVisible(true), []);
   const pressCloseClaudeConnector = useCallback(() => setClaudeConnectorVisible(false), []);
 
@@ -114,6 +161,7 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
         pressResetEncryptKey,
         pressDeleteUserAccount,
         pressDeleteAllProjects,
+        pressSecondFactor,
         claudeConnectorAllowed,
         claudeConnectorVisible,
         pressOpenClaudeConnector,

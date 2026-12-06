@@ -1,0 +1,156 @@
+// 二段階認証（SMS）の試作。Web版のみ。設計は docs/SERVER_MANAGED_KEY_DESIGN.md の5章。
+// TOTPはAuthエミュレータが未対応のため、ここではまだ扱わない。
+import {
+  Auth,
+  getMultiFactorResolver,
+  multiFactor,
+  MultiFactorError,
+  MultiFactorInfo,
+  MultiFactorResolver,
+  PhoneAuthProvider,
+  PhoneMultiFactorGenerator,
+  PhoneMultiFactorInfo,
+  RecaptchaVerifier,
+  User,
+} from 'firebase/auth';
+import { auth as sharedAuth } from './firebase';
+
+// 型チェックは './firebase' をネイティブ版（firebase.ts）で解決するため、Web SDKの型へ読み替える。
+// 実行時にWebで読まれるのは firebase.web.ts で、中身は firebase/auth の Auth
+const webAuth = (): Auth => sharedAuth as unknown as Auth;
+
+export const MFA_REQUIRED = 'auth/multi-factor-auth-required';
+export const MFA_UNSUPPORTED_FACTOR = 'mfa/unsupported-factor';
+export const MFA_NO_PENDING = 'mfa/no-pending';
+
+export type SecondFactorKind = 'sms' | 'totp' | 'unknown';
+export type SecondFactorInfo = { kind: SecondFactorKind; label: string };
+
+// パスワードが通ったあとの「二段階目待ち」。signInWithEmail が失敗時に預け、続きの関数が使う
+let pendingResolver: MultiFactorResolver | undefined;
+let pendingSignInVerificationId: string | undefined;
+let pendingEnrollVerificationId: string | undefined;
+
+const errorCode = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : '';
+};
+
+const toInfo = (info: MultiFactorInfo): SecondFactorInfo => {
+  if (info.factorId === PhoneMultiFactorGenerator.FACTOR_ID) {
+    return { kind: 'sms', label: (info as PhoneMultiFactorInfo).phoneNumber };
+  }
+  if (info.factorId === 'totp') return { kind: 'totp', label: info.displayName ?? '' };
+  return { kind: 'unknown', label: info.displayName ?? '' };
+};
+
+// SMS送信の前に要るreCAPTCHA。画面に出さない型を、その都度つくって捨てる。
+// エミュレータではSDKが偽物に差し替える。本番での動作は未確認
+const withRecaptcha = async <T>(fn: (verifier: RecaptchaVerifier) => Promise<T>): Promise<T> => {
+  const container = document.createElement('div');
+  container.style.display = 'none';
+  document.body.appendChild(container);
+  const verifier = new RecaptchaVerifier(webAuth(), container, { size: 'invisible' });
+  try {
+    return await fn(verifier);
+  } finally {
+    verifier.clear();
+    container.remove();
+  }
+};
+
+/** signInWithEmail が受けたエラーを預ける。二段階認証の要求でなければ何もしない */
+export const rememberMultiFactorError = (error: unknown): void => {
+  if (errorCode(error) !== MFA_REQUIRED) return;
+  pendingResolver = getMultiFactorResolver(webAuth(), error as MultiFactorError);
+  pendingSignInVerificationId = undefined;
+};
+
+export const cancelSecondFactorSignIn = (): void => {
+  pendingResolver = undefined;
+  pendingSignInVerificationId = undefined;
+};
+
+/** 二段階目を始める（SMSを送る）。送り先の表示用の情報を返す */
+export const startSecondFactorSignIn = async (): Promise<{
+  isOK: boolean;
+  message: string;
+  factor: SecondFactorInfo | undefined;
+}> => {
+  const resolver = pendingResolver;
+  if (resolver === undefined) return { isOK: false, message: MFA_NO_PENDING, factor: undefined };
+  const hint = resolver.hints.find((h) => h.factorId === PhoneMultiFactorGenerator.FACTOR_ID);
+  if (hint === undefined) return { isOK: false, message: MFA_UNSUPPORTED_FACTOR, factor: undefined };
+  try {
+    pendingSignInVerificationId = await withRecaptcha((verifier) =>
+      new PhoneAuthProvider(webAuth()).verifyPhoneNumber({ multiFactorHint: hint, session: resolver.session }, verifier)
+    );
+    return { isOK: true, message: '', factor: toInfo(hint) };
+  } catch (error) {
+    console.log(error);
+    return { isOK: false, message: errorCode(error), factor: undefined };
+  }
+};
+
+/** 確認コードで二段階目を終え、ログインを完了する */
+export const finishSecondFactorSignIn = async (
+  code: string
+): Promise<{ isOK: boolean; message: string; authUser: User | undefined }> => {
+  if (pendingResolver === undefined || pendingSignInVerificationId === undefined) {
+    return { isOK: false, message: MFA_NO_PENDING, authUser: undefined };
+  }
+  try {
+    const credential = PhoneAuthProvider.credential(pendingSignInVerificationId, code);
+    const result = await pendingResolver.resolveSignIn(PhoneMultiFactorGenerator.assertion(credential));
+    cancelSecondFactorSignIn();
+    return { isOK: true, message: '', authUser: result.user };
+  } catch (error) {
+    console.log(error);
+    return { isOK: false, message: errorCode(error), authUser: undefined };
+  }
+};
+
+/** 登録済みの要素と、今のログインが二段階認証を通ったものかを返す */
+export const getSecondFactorStatus = async (): Promise<{
+  enrolled: SecondFactorInfo[];
+  signedInWith: string | undefined;
+}> => {
+  const user = webAuth().currentUser;
+  if (user === null) return { enrolled: [], signedInWith: undefined };
+  const token = await user.getIdTokenResult();
+  return {
+    enrolled: multiFactor(user).enrolledFactors.map(toInfo),
+    signedInWith: token.signInSecondFactor ?? undefined,
+  };
+};
+
+/** SMSの登録を始める（確認コードを送る）。phoneNumber は +81… の形 */
+export const startSmsEnrollment = async (phoneNumber: string): Promise<{ isOK: boolean; message: string }> => {
+  const user = webAuth().currentUser;
+  if (user === null) return { isOK: false, message: 'auth/no-current-user' };
+  try {
+    const session = await multiFactor(user).getSession();
+    pendingEnrollVerificationId = await withRecaptcha((verifier) =>
+      new PhoneAuthProvider(webAuth()).verifyPhoneNumber({ phoneNumber, session }, verifier)
+    );
+    return { isOK: true, message: '' };
+  } catch (error) {
+    console.log(error);
+    return { isOK: false, message: errorCode(error) };
+  }
+};
+
+/** 確認コードでSMSの登録を終える */
+export const finishSmsEnrollment = async (code: string): Promise<{ isOK: boolean; message: string }> => {
+  const user = webAuth().currentUser;
+  if (user === null || pendingEnrollVerificationId === undefined) return { isOK: false, message: MFA_NO_PENDING };
+  try {
+    const credential = PhoneAuthProvider.credential(pendingEnrollVerificationId, code);
+    await multiFactor(user).enroll(PhoneMultiFactorGenerator.assertion(credential), 'SMS');
+    pendingEnrollVerificationId = undefined;
+    return { isOK: true, message: '' };
+  } catch (error) {
+    console.log(error);
+    return { isOK: false, message: errorCode(error) };
+  }
+};

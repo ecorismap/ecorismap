@@ -18,6 +18,8 @@ import {
 } from '../lib/crypto/keyStorage';
 import { FUNC_ENCRYPTION } from '../constants/AppConstants';
 import { AlertAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
+import { TextPromptAsync } from '../components/molecules/TextPromptAsync';
+import * as mfa from '../lib/firebase/mfa';
 import { isLoggedIn } from '../utils/Account';
 import { projectsInitialState, setProjectsAction } from '../modules/projects';
 import * as projectStore from '../lib/firebase/firestore';
@@ -67,6 +69,36 @@ export const authErrorMessage = (code: unknown): string | undefined => {
   if (code === 'auth/network-request-failed') return t('hooks.message.authNetworkError');
   if (code === 'auth/too-many-requests') return t('hooks.message.authTooManyRequests');
   return undefined;
+};
+
+const SECOND_FACTOR_CANCELLED = 'mfa/cancelled';
+
+/**
+ * 二段階目のログイン。確認コードを送り、入力を聞いて確かめる。
+ * コード違いは聞き直し、取り消されたら SECOND_FACTOR_CANCELLED を返す。
+ */
+const completeSecondFactor = async (
+  setIsLoading: (value: boolean) => void
+): Promise<{ isOK: boolean; message: string; authUser: FirebaseAuthTypes.User | undefined }> => {
+  setIsLoading(true);
+  const started = await mfa.startSecondFactorSignIn();
+  setIsLoading(false);
+  if (!started.isOK) return { isOK: false, message: started.message, authUser: undefined };
+  for (;;) {
+    const code = await TextPromptAsync({
+      title: t('hooks.message.secondFactorPrompt', { target: started.factor?.label ?? '' }),
+      keyboardType: 'number-pad',
+    });
+    if (code === undefined) {
+      mfa.cancelSecondFactorSignIn();
+      return { isOK: false, message: SECOND_FACTOR_CANCELLED, authUser: undefined };
+    }
+    setIsLoading(true);
+    const finished = await mfa.finishSecondFactorSignIn(code);
+    setIsLoading(false);
+    if (finished.isOK || finished.message !== 'auth/invalid-verification-code') return finished;
+    await AlertAsync(t('hooks.message.secondFactorWrongCode'));
+  }
 };
 
 export type UseAccountReturnType = {
@@ -236,8 +268,20 @@ export const useAccount = (): UseAccountReturnType => {
     async (email: string, password: string, options?: LoginOptions) => {
       //ログイン処理
       setIsLoading(true);
-      const { isOK: signInOK, message: signInMessage, authUser } = await firebase.signInWithEmail(email, password);
+      let { isOK: signInOK, message: signInMessage, authUser } = await firebase.signInWithEmail(email, password);
       setIsLoading(false);
+      if (signInMessage === mfa.MFA_REQUIRED) {
+        // パスワードは通った。二段階目（SMSの確認コード）を聞いてログインを完了する
+        ({ isOK: signInOK, message: signInMessage, authUser } = await completeSecondFactor(setIsLoading));
+        if (signInMessage === SECOND_FACTOR_CANCELLED) {
+          setAccountMessage(t('hooks.message.secondFactorCancelled'));
+          return { isOK: false, authUser: undefined };
+        }
+        if (signInMessage === mfa.MFA_UNSUPPORTED_FACTOR) {
+          setAccountMessage(t('hooks.message.secondFactorUnsupported'));
+          return { isOK: false, authUser: undefined };
+        }
+      }
       if (!signInOK || authUser === undefined) {
         if (signInMessage === 'auth/signin-restricted') {
           // beforeSignIn blocking functionによる拒否（組織の契約終了・停止など）

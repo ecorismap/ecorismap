@@ -506,6 +506,18 @@
       "info": "Erase all data in your own project.",
       "text": "Delete all projects"
     },
+    "second_factor": {
+      "text": "Two-step verification (SMS)",
+      "info": "Also asks for a code sent to your mobile phone when you sign in.",
+      "promptPhone": "Enter your mobile phone number",
+      "invalidPhone": "Enter a Japanese mobile number (11 digits starting with 090, 080 or 070).",
+      "requiresRecentLogin": "It has been a while since you signed in. Sign in again, then register.",
+      "failed": "Could not register. ({{code}})",
+      "enrolled": "Two-step verification is registered. You will be asked for a code from your next sign-in.",
+      "status": "Registered: {{factors}}\n{{session}}",
+      "sessionVerified": "This sign-in passed two-step verification.",
+      "sessionNotVerified": "This sign-in did not pass two-step verification. Please sign in again."
+    },
     "claude_connector": {
       "text": "Connect with Claude desktop",
       "info": "Lets Claude desktop on your computer read your EcorisMap shared projects (read only). Download the extension and connect from the setup screen.",
@@ -799,6 +811,10 @@
       "duplicateMemberAccounts": "The same account is registered in more than one member row (e.g. an email alias). Please delete one of the rows.",
       "emailInUse": "That email address is already in use.",
       "signupRestricted": "This email address cannot be registered. Account sign-up requires approval from the operator. You can also use \"Connect with Google\".",
+      "secondFactorPrompt": "Enter the code sent to {{target}}",
+      "secondFactorWrongCode": "The code is incorrect.",
+      "secondFactorCancelled": "Sign-in was cancelled.",
+      "secondFactorUnsupported": "This account's two-step verification method is not supported yet.",
       "signinRestricted": "Sign-in is unavailable because your organization account has been restricted. Please contact your organization's administrator or the operator.",
       "legacyKeyUnreachable": "You need to register a new encryption key to continue. Log in again to proceed to the registration.",
       "registNewKeyAfterLegacyUnreachable": "A new encryption key will be registered. Please enter a new encryption password (PIN). To open shared projects, ask the administrator of each project to re-share the encryption key.",

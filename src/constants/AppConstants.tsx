@@ -10,6 +10,8 @@ export const USE_FIREBASE_EMULATOR: boolean = __DEV__ && process.env.EXPO_PUBLIC
 // 切っている間は、暗号化の代わりに gzip だけを掛ける（src/lib/crypto/plainCodec.ts）。
 // 本番のFirebaseへ暗号化なしで書くことが無いよう、エミュレータ接続と必ず対にする。
 export const FUNC_ENCRYPTION: boolean = !USE_FIREBASE_EMULATOR;
+// 二段階認証（SMS）の登録画面。試作中のためエミュレータ接続時だけ出す（本番は設定が無効で登録できない）
+export const FUNC_MFA_ENROLL: boolean = USE_FIREBASE_EMULATOR;
 export const CURRENT_TERMS_VERSION = '2026-08-01';
 
 export const COLOR = {
@@ -431,6 +433,7 @@ export const ACCOUNT_SETTINGS_BTN = {
   PROJECT_IMPORT: 'folder-open',
   PROJECT_DELETE_ALL: 'database-remove',
   CLAUDE_CONNECTOR: 'robot-outline',
+  SECOND_FACTOR: 'two-factor-authentication',
 } as const;
 
 export const NAV_BTN = {

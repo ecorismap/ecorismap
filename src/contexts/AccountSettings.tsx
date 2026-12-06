@@ -7,6 +7,8 @@ interface AccountSettingsContextType {
   pressResetEncryptKey: () => void;
   pressDeleteUserAccount: () => void;
   pressDeleteAllProjects: () => void;
+  /** 二段階認証（SMS）の登録・状態表示（試作。Web版のエミュレータ接続時のみ） */
+  pressSecondFactor: () => void;
   /** Claudeデスクトップからの接続を許可しているか（Web版のみ） */
   claudeConnectorAllowed: boolean;
   /** 「Claudeデスクトップと接続」の手順画面を出しているか */
