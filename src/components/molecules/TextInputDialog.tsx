@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyboardTypeOptions, Modal, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardTypeOptions, Modal, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Pressable } from '../atoms/Pressable';
 import { COLOR } from '../../constants/AppConstants';
 import { useDialogPresence } from './StyledDialog';
@@ -10,6 +10,10 @@ interface Props {
   title: string;
   placeholder?: string;
   keyboardType?: KeyboardTypeOptions;
+  /** 題の下に出す説明（何を入力すればよいか） */
+  message?: string;
+  /** 確認コードの入力欄にする（SMSで届いたコードをキーボードの候補に出す） */
+  oneTimeCode?: boolean;
   /** 題と入力欄の間に出す中身（QRコードなど） */
   content?: React.ReactNode;
   //ダイアログ協調機構(useDialogPresence)のキー。画面ごとに一意にする
@@ -19,7 +23,8 @@ interface Props {
 }
 
 export const TextInputDialog = React.memo((props: Props) => {
-  const { visible, title, placeholder, keyboardType, content, presenceKey, onSubmit, onCancel } = props;
+  const { visible, title, placeholder, keyboardType, message, oneTimeCode, content, presenceKey, onSubmit, onCancel } =
+    props;
   const shown = useDialogPresence(presenceKey, visible);
   const [text, setText] = useState('');
 
@@ -41,6 +46,11 @@ export const TextInputDialog = React.memo((props: Props) => {
       <Pressable style={styles.modalOverlay} onPress={onCancel} disablePressedAnimation accessible={false}>
         <Pressable style={styles.modalCard} onPress={() => null} disablePressedAnimation accessible={false}>
           <Text style={styles.title}>{title}</Text>
+          {message !== undefined && (
+            <Text testID="textdialog-message" style={styles.message}>
+              {message}
+            </Text>
+          )}
           {content}
           <TextInput
             testID="textdialog-input"
@@ -49,6 +59,8 @@ export const TextInputDialog = React.memo((props: Props) => {
             placeholder={placeholder}
             placeholderTextColor={COLOR.GRAY3}
             keyboardType={keyboardType}
+            textContentType={oneTimeCode ? 'oneTimeCode' : undefined}
+            autoComplete={oneTimeCode ? (Platform.OS === 'android' ? 'sms-otp' : 'one-time-code') : undefined}
             autoFocus={true}
             onChangeText={setText}
             onSubmitEditing={submit}
@@ -107,6 +119,14 @@ const styles = StyleSheet.create({
   },
   buttonTextPrimary: {
     color: COLOR.WHITE,
+  },
+  message: {
+    color: COLOR.GRAY4,
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 12,
+    textAlign: 'left',
+    width: '100%',
   },
   modalCard: {
     alignItems: 'center',

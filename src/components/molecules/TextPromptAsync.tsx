@@ -6,6 +6,10 @@ type PromptOptions = {
   title: string;
   placeholder?: string;
   keyboardType?: KeyboardTypeOptions;
+  /** 題の下に出す説明（何を入力すればよいか） */
+  message?: string;
+  /** 確認コードの入力欄にする */
+  oneTimeCode?: boolean;
   /** 題と入力欄の間に出す中身（QRコードなど） */
   content?: React.ReactNode;
 };
@@ -52,6 +56,8 @@ export const TextPromptHost = React.memo(() => {
       title={request?.title ?? ''}
       placeholder={request?.placeholder}
       keyboardType={request?.keyboardType}
+      message={request?.message}
+      oneTimeCode={request?.oneTimeCode}
       content={request?.content}
       presenceKey="text-prompt-async"
       onSubmit={onSubmit}
