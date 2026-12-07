@@ -80,7 +80,8 @@ const completeSecondFactor = async (
   // 認証アプリとSMSの両方を登録している人には、どちらで確かめるかを聞く
   const kinds = mfa.getPendingSecondFactors().map((f) => f.kind);
   let kind: mfa.SecondFactorKind = kinds.includes('totp') ? 'totp' : kinds.includes('sms') ? 'sms' : 'unknown';
-  if (kinds.includes('totp') && kinds.includes('sms')) {
+  const hasBoth = kinds.includes('totp') && kinds.includes('sms');
+  if (hasBoth) {
     const useTotp = await ConfirmAsync(t('hooks.confirm.secondFactorChoose'), {
       true: t('hooks.confirm.secondFactorTotp'),
       false: t('hooks.confirm.secondFactorSms'),
@@ -95,10 +96,12 @@ const completeSecondFactor = async (
     const code = await TextPromptAsync({
       // 初めて聞かれた人は「確認コード」が何か分からない。どこを見ればよいかを添える
       title: t('hooks.message.secondFactorTitle'),
-      message:
+      // 最後に、確認できないとき（機種変更・紛失）にどうすればよいかを添える
+      message: `${
         kind === 'totp'
           ? t('hooks.message.secondFactorGuideTotp')
-          : t('hooks.message.secondFactorGuideSms', { target: started.factor?.label ?? '' }),
+          : t('hooks.message.secondFactorGuideSms', { target: started.factor?.label ?? '' })
+      }\n\n${t(hasBoth ? 'hooks.message.secondFactorLostOther' : 'hooks.message.secondFactorLost')}`,
       keyboardType: 'number-pad',
       oneTimeCode: true,
     });

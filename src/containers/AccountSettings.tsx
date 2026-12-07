@@ -155,46 +155,69 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
           ? t('hooks.message.secondFactorWrongCode')
           : t('AccountSettings.second_factor.enrollFailed', { code });
 
-    if (useTotp) {
+    // どちらも、登録できたら true を返す（失敗の理由はここで知らせる。取り消しは黙って false）
+    const enrollTotp = async (): Promise<boolean> => {
       const started = await mfa.startTotpEnrollment();
       if (!started.isOK) {
         await AlertAsync(failMessage(started.message));
-        return;
+        return false;
       }
       const code = await TextPromptAsync({
         title: t('AccountSettings.second_factor.promptTotpEnroll'),
         keyboardType: 'number-pad',
         content: <TotpSecretView qrCodeUrl={started.qrCodeUrl} secretKey={started.secretKey} />,
       });
-      if (code === undefined) return;
+      if (code === undefined) return false;
       const finished = await mfa.finishTotpEnrollment(code);
-      await AlertAsync(finished.isOK ? t('AccountSettings.second_factor.enrolled') : failMessage(finished.message));
-      return;
-    }
+      if (!finished.isOK) await AlertAsync(failMessage(finished.message));
+      return finished.isOK;
+    };
+    const enrollSms = async (): Promise<boolean> => {
+      const input = await TextPromptAsync({
+        title: t('AccountSettings.second_factor.promptPhone'),
+        placeholder: '09012345678',
+        keyboardType: 'phone-pad',
+      });
+      if (input === undefined) return false;
+      const phoneNumber = toE164Japan(input);
+      if (phoneNumber === undefined) {
+        await AlertAsync(t('AccountSettings.second_factor.invalidPhone'));
+        return false;
+      }
+      const started = await mfa.startSmsEnrollment(phoneNumber);
+      if (!started.isOK) {
+        await AlertAsync(failMessage(started.message));
+        return false;
+      }
+      const code = await TextPromptAsync({
+        title: t('hooks.message.secondFactorPrompt', { target: phoneNumber }),
+        keyboardType: 'number-pad',
+        oneTimeCode: true,
+      });
+      if (code === undefined) return false;
+      const finished = await mfa.finishSmsEnrollment(code);
+      if (!finished.isOK) await AlertAsync(failMessage(finished.message));
+      return finished.isOK;
+    };
 
-    const input = await TextPromptAsync({
-      title: t('AccountSettings.second_factor.promptPhone'),
-      placeholder: '09012345678',
-      keyboardType: 'phone-pad',
-    });
-    if (input === undefined) return;
-    const phoneNumber = toE164Japan(input);
-    if (phoneNumber === undefined) {
-      await AlertAsync(t('AccountSettings.second_factor.invalidPhone'));
+    if (!(useTotp ? await enrollTotp() : await enrollSms())) return;
+    if (useTotp ? hasSms : hasTotp) {
+      await AlertAsync(t('AccountSettings.second_factor.enrolledBoth'));
       return;
     }
-    const started = await mfa.startSmsEnrollment(phoneNumber);
-    if (!started.isOK) {
-      await AlertAsync(failMessage(started.message));
-      return;
+    // 1つ目を登録した直後に、予備も続けて登録してもらう。片方だけだと、機種変更や紛失で自分では戻れなくなり、
+    // 運営者による解除（本人確認が要る）しか手がなくなる。断ることはできる
+    const addBackup = await ConfirmAsync(
+      t(`AccountSettings.second_factor.${useTotp ? 'enrolledAskSms' : 'enrolledAskTotp'}`),
+      {
+        true: t(`AccountSettings.second_factor.${useTotp ? 'addSms' : 'addTotp'}`),
+        false: t('AccountSettings.second_factor.later'),
+      }
+    );
+    if (!addBackup) return;
+    if (useTotp ? await enrollSms() : await enrollTotp()) {
+      await AlertAsync(t('AccountSettings.second_factor.enrolledBoth'));
     }
-    const code = await TextPromptAsync({
-      title: t('hooks.message.secondFactorPrompt', { target: phoneNumber }),
-      keyboardType: 'number-pad',
-    });
-    if (code === undefined) return;
-    const finished = await mfa.finishSmsEnrollment(code);
-    await AlertAsync(finished.isOK ? t('AccountSettings.second_factor.enrolled') : failMessage(finished.message));
   }, []);
 
   const pressOpenClaudeConnector = useCallback(() => setClaudeConnectorVisible(true), []);
