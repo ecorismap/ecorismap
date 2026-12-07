@@ -17,7 +17,8 @@ export const MFA_UNSUPPORTED_FACTOR = 'mfa/unsupported-factor';
 export const MFA_NO_PENDING = 'mfa/no-pending';
 
 export type SecondFactorKind = 'sms' | 'totp' | 'unknown';
-export type SecondFactorInfo = { kind: SecondFactorKind; label: string };
+/** id は登録ごとの識別子（登録を外すときに使う） */
+export type SecondFactorInfo = { id: string; kind: SecondFactorKind; label: string };
 
 // パスワードが通ったあとの「二段階目待ち」。signInWithEmail が失敗時に預け、続きの関数が使う
 let pendingResolver: FirebaseAuthTypes.MultiFactorResolver | undefined;
@@ -33,10 +34,10 @@ const errorCode = (error: unknown): string => {
 
 const toInfo = (info: FirebaseAuthTypes.MultiFactorInfo): SecondFactorInfo => {
   if (info.factorId === PhoneMultiFactorGenerator.FACTOR_ID) {
-    return { kind: 'sms', label: (info as FirebaseAuthTypes.PhoneMultiFactorInfo).phoneNumber ?? '' };
+    return { id: info.uid, kind: 'sms', label: (info as FirebaseAuthTypes.PhoneMultiFactorInfo).phoneNumber ?? '' };
   }
-  if (info.factorId === TotpMultiFactorGenerator.FACTOR_ID) return { kind: 'totp', label: info.displayName ?? '' };
-  return { kind: 'unknown', label: info.displayName ?? '' };
+  if (info.factorId === TotpMultiFactorGenerator.FACTOR_ID) return { id: info.uid, kind: 'totp', label: info.displayName ?? '' };
+  return { id: info.uid, kind: 'unknown', label: info.displayName ?? '' };
 };
 
 const factorIdOf = (kind: SecondFactorKind): string | undefined =>
@@ -194,6 +195,22 @@ export const finishTotpEnrollment = async (code: string): Promise<{ isOK: boolea
   try {
     await multiFactor(user).enroll(TotpMultiFactorGenerator.assertionForEnrollment(pendingTotpSecret, code), 'TOTP');
     pendingTotpSecret = undefined;
+    return { isOK: true, message: '' };
+  } catch (error) {
+    console.log(error);
+    return { isOK: false, message: errorCode(error) };
+  }
+};
+
+/**
+ * 登録済みの要素を外す。id は getSecondFactorStatus が返す登録ごとの識別子。
+ * 今のログインに使った要素を外すと、サーバー側でこのログインが無効になることがある（呼び出し側でログインし直しを案内する）
+ */
+export const unenrollSecondFactor = async (id: string): Promise<{ isOK: boolean; message: string }> => {
+  const user = auth.currentUser;
+  if (user === null) return { isOK: false, message: 'auth/no-current-user' };
+  try {
+    await multiFactor(user).unenroll(id);
     return { isOK: true, message: '' };
   } catch (error) {
     console.log(error);

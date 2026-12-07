@@ -95,11 +95,36 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
           : 'AccountSettings.second_factor.sessionNotVerified'
       );
       await AlertAsync(t('AccountSettings.second_factor.status', { factors, session }));
-      if (hasTotp && hasSms) return;
-      const addOther = await ConfirmAsync(
-        t(hasTotp ? 'AccountSettings.second_factor.confirmAddSms' : 'AccountSettings.second_factor.confirmAddTotp')
-      );
-      if (!addOther) return;
+      const addOther =
+        !(hasTotp && hasSms) &&
+        (await ConfirmAsync(
+          t(hasTotp ? 'AccountSettings.second_factor.confirmAddSms' : 'AccountSettings.second_factor.confirmAddTotp')
+        ));
+      if (!addOther) {
+        // 追加しないなら、登録を外すかを聞く（自分で外せないと、試したあと元に戻せない）
+        const remove = await ConfirmAsync(t('AccountSettings.second_factor.confirmUnenroll'), {
+          true: t('AccountSettings.second_factor.unenroll'),
+          false: t('AccountSettings.second_factor.keep'),
+        });
+        if (!remove) return;
+        let target = status.enrolled[0];
+        if (hasTotp && hasSms) {
+          const removeTotp = await ConfirmAsync(t('AccountSettings.second_factor.chooseUnenroll'), {
+            true: t('hooks.confirm.secondFactorTotp'),
+            false: t('hooks.confirm.secondFactorSms'),
+          });
+          target = status.enrolled.find((f) => f.kind === (removeTotp ? 'totp' : 'sms')) ?? target;
+        }
+        const removed = await mfa.unenrollSecondFactor(target.id);
+        await AlertAsync(
+          removed.isOK
+            ? t('AccountSettings.second_factor.unenrolled')
+            : removed.message === 'auth/requires-recent-login'
+            ? t('AccountSettings.second_factor.requiresRecentLogin')
+            : t('AccountSettings.second_factor.failed', { code: removed.message })
+        );
+        return;
+      }
     }
     let useTotp = !hasTotp;
     if (!hasTotp && !hasSms) {
@@ -113,7 +138,7 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
         ? t('AccountSettings.second_factor.requiresRecentLogin')
         : code === 'auth/invalid-verification-code'
         ? t('hooks.message.secondFactorWrongCode')
-        : t('AccountSettings.second_factor.failed', { code });
+        : t('AccountSettings.second_factor.enrollFailed', { code });
 
     if (useTotp) {
       const started = await mfa.startTotpEnrollment();
