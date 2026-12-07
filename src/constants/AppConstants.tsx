@@ -10,8 +10,10 @@ export const USE_FIREBASE_EMULATOR: boolean = __DEV__ && process.env.EXPO_PUBLIC
 // 切っている間は、暗号化の代わりに gzip だけを掛ける（src/lib/crypto/plainCodec.ts）。
 // 本番のFirebaseへ暗号化なしで書くことが無いよう、エミュレータ接続と必ず対にする。
 export const FUNC_ENCRYPTION: boolean = !USE_FIREBASE_EMULATOR;
-// 二段階認証（SMS・TOTP）の登録画面。試作中のため開発ビルドだけに出す（__DEV__ はビルド時定数で、本番のバンドルからは消える）
-export const FUNC_MFA_ENROLL: boolean = __DEV__;
+// 二段階認証（SMS・TOTP）の登録画面を出すか。試作中だが、実機と開発サーバーで確かめるために出している（2026-12-07）。
+// 利用者が登録すると、二段階目に対応していない版（0.7.1以前）ではログインできなくなる。
+// ストアへ出す前に、出したままでよいかを決めること（docs/SERVER_MANAGED_KEY_DESIGN.md の5章・9章）
+export const FUNC_MFA_ENROLL: boolean = true;
 export const CURRENT_TERMS_VERSION = '2026-08-01';
 
 export const COLOR = {
