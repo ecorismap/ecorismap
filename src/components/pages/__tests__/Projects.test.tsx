@@ -44,6 +44,7 @@ const createContextValue = () => ({
   projects,
   user,
   isLoading: false,
+  cancelLoadProjects: jest.fn(),
   favoriteProjectIds: [],
   showOnlyFavorites: false,
   isShowArchive: true,
@@ -126,5 +127,28 @@ describe('Projects ソート', () => {
     const { getByText, queryByTestId } = await renderProjects();
     await userEvent.press(getByText('common.owner'));
     expect([rowName(queryByTestId, 0), rowName(queryByTestId, 1), rowName(queryByTestId, 2)]).toEqual(['A', 'C', 'B']);
+  });
+});
+
+describe('Projects 一覧の取得中', () => {
+  it('キャンセルを押すと、取得のキャンセルが呼ばれる', async () => {
+    const cancelLoadProjects = jest.fn();
+    const value = {
+      ...createContextValue(),
+      sortField: projectsUIInitialState.sortField,
+      sortOrder: projectsUIInitialState.sortOrder,
+      changeProjectSort: jest.fn(),
+      isLoading: true,
+      cancelLoadProjects,
+    };
+    const { findByText } = await render(
+      <ProjectsContext.Provider value={value}>
+        <Projects />
+      </ProjectsContext.Provider>
+    );
+    // Loading はダイアログと重ならないよう少し遅れて出る
+    expect(await findByText('Projects.label.loading')).toBeTruthy();
+    await userEvent.press(await findByText('common.cancel'));
+    expect(cancelLoadProjects).toHaveBeenCalledTimes(1);
   });
 });

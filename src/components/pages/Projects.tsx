@@ -26,6 +26,7 @@ export default function Projects() {
     projects,
     user,
     isLoading,
+    cancelLoadProjects,
     favoriteProjectIds,
     showOnlyFavorites,
     isShowArchive,
@@ -346,7 +347,7 @@ export default function Projects() {
       {/* Table */}
       <View style={{ flex: 1 }}>
         {isLoading ? (
-          <Loading visible={isLoading} text="" />
+          <Loading visible={isLoading} text={t('Projects.label.loading')} onCancel={cancelLoadProjects} />
         ) : (
           <ScrollView horizontal={true} contentContainerStyle={{ flexGrow: 1 }} style={{ marginBottom: insets.bottom }}>
             <View style={{ flexDirection: 'column', flex: 1 }}>

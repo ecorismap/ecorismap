@@ -7,6 +7,8 @@ interface ProjectsContextType {
   projects: ProjectType[];
   user: UserType;
   isLoading: boolean;
+  /** 一覧の取得をキャンセルする（取得中の表示を消し、届いた結果は捨てる） */
+  cancelLoadProjects: () => void;
   favoriteProjectIds: string[];
   showOnlyFavorites: boolean;
   isShowArchive: boolean;

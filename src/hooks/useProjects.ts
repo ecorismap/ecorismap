@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { AccountFormStateType, ProjectType, UserType } from '../types';
 import * as projectRepository from '../lib/firebase/firestore';
 import { setProjectsAction, updateProjectAction } from '../modules/projects';
@@ -25,7 +25,10 @@ import { ensureEncryptionReady } from '../lib/crypto/readiness';
 
 /** 鍵の状態に応じて誘導する暗号化キーのフォームと、そこで表示するメッセージ */
 export type KeyGuidanceType = {
-  accountFormState: Extract<AccountFormStateType, 'migrateEncryptPassword' | 'backupEncryptPassword' | 'restoreEncryptKey'>;
+  accountFormState: Extract<
+    AccountFormStateType,
+    'migrateEncryptPassword' | 'backupEncryptPassword' | 'restoreEncryptKey'
+  >;
   message: string;
 };
 
@@ -92,11 +95,14 @@ export type UseProjectsReturnType = {
     restoreMessage?: string;
     /** 復帰セッションで鍵の移行・再バックアップ・復元が必要なときの誘導先（isOK=trueでも返る） */
     keyGuidance?: KeyGuidanceType;
+    /** 取得中にキャンセルされた（または後から始めた取得に置き換えられた）。一覧は変えず、案内も出さない */
+    cancelled?: boolean;
   }>;
+  cancelFetchProjects: () => void;
   generateProject: () => ProjectType;
   toggleFavorite: (projectId: string) => void;
   toggleShowOnlyFavorites: () => void;
-  toggleShowArchive: () => Promise<{ isOK: boolean; message: string }>;
+  toggleShowArchive: () => Promise<{ isOK: boolean; message: string; cancelled?: boolean }>;
   archiveProject: (projectId: string) => Promise<{ isOK: boolean; message: string }>;
   unarchiveProject: (projectId: string) => Promise<{ isOK: boolean; message: string }>;
 };
@@ -108,6 +114,9 @@ export const useProjects = (): UseProjectsReturnType => {
   const favoriteProjectIds = useSelector((state: RootState) => state.favoriteProjects?.projectIds || []);
   const showOnlyFavorites = useSelector((state: RootState) => state.favoriteProjects?.showOnlyFavorites || false);
   const [isLoading, setIsLoading] = useState(false);
+  // 取得の世代。Firestoreの取得そのものは途中で止められないため、キャンセルは「結果を捨てる」ことで実現する。
+  // 取得を始めるたび・キャンセルするたびに進め、終わった時点で世代が違えば結果を反映しない
+  const fetchGenerationRef = useRef(0);
   // アーカイブ表示とソートは画面遷移後も維持するためReduxで永続化する
   const isShowArchive = useSelector(
     (state: RootState) => state.projectsUI?.isShowArchive ?? projectsUIInitialState.isShowArchive
@@ -132,83 +141,99 @@ export const useProjects = (): UseProjectsReturnType => {
 
   const fetchProjects = useCallback(
     async (includeArchived: boolean = isShowArchive) => {
-    if (!isLoggedIn(user)) return { isOK: false, message: t('hooks.message.pleaseLogin') };
+      if (!isLoggedIn(user)) return { isOK: false, message: t('hooks.message.pleaseLogin') };
 
-    // const perfStart = performance.now();
-    setIsLoading(true);
-    try {
-      // 暗号を使える状態か（端末に現行の鍵があるか）
-      {
-        const { isOK: readyOK, message: readyMessage } = await ensureEncryptionReady();
-        if (!readyOK) {
-          if (readyMessage === 'not-localkey') {
-            // 端末に鍵がない復帰セッション（機種変更でアプリデータだけ引き継がれた場合等）:
-            // 鍵なしで先へ進むと復号が全滅するため、復元フォームへ誘導する
+      // const perfStart = performance.now();
+      const generation = ++fetchGenerationRef.current;
+      const isCancelled = () => fetchGenerationRef.current !== generation;
+      const cancelledResult = { isOK: false, message: '', cancelled: true };
+      setIsLoading(true);
+      try {
+        const result = await (async () => {
+          // 暗号を使える状態か（端末に現行の鍵があるか）
+          {
+            const { isOK: readyOK, message: readyMessage } = await ensureEncryptionReady();
+            if (!readyOK) {
+              if (readyMessage === 'not-localkey') {
+                // 端末に鍵がない復帰セッション（機種変更でアプリデータだけ引き継がれた場合等）:
+                // 鍵なしで先へ進むと復号が全滅するため、復元フォームへ誘導する
+                const migrationState = await getKeyMigrationState(user.uid);
+                return {
+                  isOK: false,
+                  message: '',
+                  needsKeyRestore: true,
+                  restoreMessage: resolveKeyRestoreMessage(migrationState),
+                };
+              }
+              if (readyMessage === 'not-registered') {
+                // 暗号化キー未登録のまま復帰したセッション（PIN登録フォームを表示したまま
+                // アプリ終了した場合等）: 進んでも何も復号できないため登録フォームへ誘導する
+                return { isOK: false, message: '', needsKeyRegist: true };
+              }
+              if (readyMessage === 'not-backup') {
+                // 登録済みだがバックアップ未作成で中断したセッション: ログイン時と同じ誘導
+                return { isOK: false, message: '', needsKeyBackup: true };
+              }
+              if (readyMessage === 'needs-new-key') {
+                // 0.7.0 までの方式の鍵しか無いままの復帰セッション: この版では以前の鍵を使えないので、
+                // ログイン時と同じく、確認のうえ新しい鍵の登録へ誘導する
+                return { isOK: false, message: '', needsNewKey: true };
+              }
+              throw new Error(t('hooks.message.failedInitializeEncrypt'));
+            }
+          }
+
+          // 取得の前に一覧を空にしない。圏外などで取得に失敗すると空のまま残り（永続化される）、開いている
+          // プロジェクトが一覧から引けなくなって送信・受信などがすべて失敗する。成功したときだけ置き換える
+          const {
+            isOK,
+            projects: fetchedProjects,
+            message,
+          } = await projectRepository.getAllProjects(user.uid, false, includeArchived);
+          if (!isOK || fetchedProjects === undefined) {
+            return { isOK: false, message };
+          }
+          // キャンセル後に届いた結果で一覧を置き換えない
+          if (isCancelled()) return cancelledResult;
+          const updatedProjects = [...fetchedProjects];
+          //nameでソート
+
+          const sortedProjects = updatedProjects.sort((a, b) => {
+            if (a.name > b.name) return 1;
+            if (a.name < b.name) return -1;
+            return 0; //同じ場合
+          });
+          dispatch(setProjectsAction(sortedProjects));
+          // const perfEnd = performance.now();
+          // console.log(`[PERF] === fetchProjects TOTAL: ${(perfEnd - perfStart).toFixed(0)}ms ===`);
+
+          // ログインフォームを通らない復帰セッション（Webのリロード・アプリの自動復帰等）でも、
+          // バックアップの再作成・古い鍵の復元が必要な状態を検知し、呼び出し元でログイン時と同じフォームへ誘導する
+          let keyGuidance: KeyGuidanceType | undefined;
+          if (FUNC_ENCRYPTION) {
             const migrationState = await getKeyMigrationState(user.uid);
-            return {
-              isOK: false,
-              message: '',
-              needsKeyRestore: true,
-              restoreMessage: resolveKeyRestoreMessage(migrationState),
-            };
+            const guidance = resolveKeyGuidance(migrationState);
+            if (guidance !== undefined && (await isGuidanceReachable(migrationState))) keyGuidance = guidance;
           }
-          if (readyMessage === 'not-registered') {
-            // 暗号化キー未登録のまま復帰したセッション（PIN登録フォームを表示したまま
-            // アプリ終了した場合等）: 進んでも何も復号できないため登録フォームへ誘導する
-            return { isOK: false, message: '', needsKeyRegist: true };
-          }
-          if (readyMessage === 'not-backup') {
-            // 登録済みだがバックアップ未作成で中断したセッション: ログイン時と同じ誘導
-            return { isOK: false, message: '', needsKeyBackup: true };
-          }
-          if (readyMessage === 'needs-new-key') {
-            // 0.7.0 までの方式の鍵しか無いままの復帰セッション: この版では以前の鍵を使えないので、
-            // ログイン時と同じく、確認のうえ新しい鍵の登録へ誘導する
-            return { isOK: false, message: '', needsNewKey: true };
-          }
-          throw new Error(t('hooks.message.failedInitializeEncrypt'));
-        }
+          return { isOK: true, message, keyGuidance };
+        })();
+        // キャンセル後は、鍵の誘導や案内も呼び出し元に返さない
+        return isCancelled() ? cancelledResult : result;
+      } catch (e: any) {
+        if (isCancelled()) return cancelledResult;
+        return { isOK: false, message: e.message };
+      } finally {
+        // キャンセル済みなら表示は cancelFetchProjects か後続の取得が持っている
+        if (!isCancelled()) setIsLoading(false);
       }
-
-      // 取得の前に一覧を空にしない。圏外などで取得に失敗すると空のまま残り（永続化される）、開いている
-      // プロジェクトが一覧から引けなくなって送信・受信などがすべて失敗する。成功したときだけ置き換える
-      const {
-        isOK,
-        projects: fetchedProjects,
-        message,
-      } = await projectRepository.getAllProjects(user.uid, false, includeArchived);
-      if (!isOK || fetchedProjects === undefined) {
-        return { isOK: false, message };
-      }
-      const updatedProjects = [...fetchedProjects];
-      //nameでソート
-
-      const sortedProjects = updatedProjects.sort((a, b) => {
-        if (a.name > b.name) return 1;
-        if (a.name < b.name) return -1;
-        return 0; //同じ場合
-      });
-      dispatch(setProjectsAction(sortedProjects));
-      // const perfEnd = performance.now();
-      // console.log(`[PERF] === fetchProjects TOTAL: ${(perfEnd - perfStart).toFixed(0)}ms ===`);
-
-      // ログインフォームを通らない復帰セッション（Webのリロード・アプリの自動復帰等）でも、
-      // バックアップの再作成・古い鍵の復元が必要な状態を検知し、呼び出し元でログイン時と同じフォームへ誘導する
-      let keyGuidance: KeyGuidanceType | undefined;
-      if (FUNC_ENCRYPTION) {
-        const migrationState = await getKeyMigrationState(user.uid);
-        const guidance = resolveKeyGuidance(migrationState);
-        if (guidance !== undefined && (await isGuidanceReachable(migrationState))) keyGuidance = guidance;
-      }
-      return { isOK: true, message, keyGuidance };
-    } catch (e: any) {
-      return { isOK: false, message: e.message };
-    } finally {
-      setIsLoading(false);
-    }
     },
     [dispatch, isShowArchive, user]
   );
+
+  const cancelFetchProjects = useCallback(() => {
+    fetchGenerationRef.current++;
+    setIsLoading(false);
+  }, []);
 
   const toggleFavorite = useCallback(
     (projectId: string) => {
@@ -225,7 +250,10 @@ export const useProjects = (): UseProjectsReturnType => {
   const toggleShowArchive = useCallback(async () => {
     const next = !isShowArchive;
     dispatch(setShowArchiveAction(next));
-    return fetchProjects(next);
+    const result = await fetchProjects(next);
+    // キャンセルしたら一覧は元のままなので、トグルも元に戻す
+    if ('cancelled' in result && result.cancelled) dispatch(setShowArchiveAction(!next));
+    return result;
   }, [dispatch, fetchProjects, isShowArchive]);
 
   const changeProjectSort = useCallback(
@@ -270,6 +298,7 @@ export const useProjects = (): UseProjectsReturnType => {
     sortOrder,
     changeProjectSort,
     fetchProjects,
+    cancelFetchProjects,
     generateProject,
     toggleFavorite,
     toggleShowOnlyFavorites,

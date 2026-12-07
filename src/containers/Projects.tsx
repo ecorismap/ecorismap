@@ -37,6 +37,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
     sortOrder,
     changeProjectSort,
     fetchProjects,
+    cancelFetchProjects,
     generateProject,
     toggleFavorite,
     toggleShowOnlyFavorites,
@@ -76,8 +77,19 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
 
   const reloadProjects = useCallback(async () => {
     try {
-      const { isOK, message, needsKeyRestore, needsKeyRegist, needsKeyBackup, needsNewKey, restoreMessage, keyGuidance } =
-        await fetchProjects();
+      const {
+        isOK,
+        message,
+        needsKeyRestore,
+        needsKeyRegist,
+        needsKeyBackup,
+        needsNewKey,
+        restoreMessage,
+        keyGuidance,
+        cancelled,
+      } = await fetchProjects();
+      // キャンセルしたときは何も出さない
+      if (cancelled) return;
       if (!isOK) {
         if (needsKeyRestore) {
           // 端末に鍵がない復帰セッション: 復元フォームへ
@@ -139,7 +151,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
 
   const onToggleShowArchive = useCallback(async () => {
     try {
-      const { isOK, message } = await toggleShowArchive();
+      const { isOK, message, cancelled } = await toggleShowArchive();
+      if (cancelled) return;
       // 成功時の message は「読み込めないプロジェクトがある」案内なので、失敗時と同じく表示する
       if (!isOK || message) {
         await AlertAsync(message);
@@ -337,6 +350,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
         projects,
         user,
         isLoading,
+        cancelLoadProjects: cancelFetchProjects,
         favoriteProjectIds,
         showOnlyFavorites,
         isShowArchive,
