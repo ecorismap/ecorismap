@@ -12,7 +12,7 @@ export const USE_FIREBASE_EMULATOR: boolean = __DEV__ && process.env.EXPO_PUBLIC
 export const FUNC_ENCRYPTION: boolean = !USE_FIREBASE_EMULATOR;
 // 二段階認証（SMS・TOTP）の登録画面を出すか。試作中だが、実機と開発サーバーで確かめるために出している（2026-12-07）。
 // 利用者が登録すると、二段階目に対応していない版（0.7.1以前）ではログインできなくなる。
-// ストアへ出す前に、出したままでよいかを決めること（docs/SERVER_MANAGED_KEY_DESIGN.md の5章・9章）
+// ストア版でも出す（2026-12-07決定。見えるのは組織アカウントでログインした人だけ。docs/SERVER_MANAGED_KEY_DESIGN.md の9章）
 export const FUNC_MFA_ENROLL: boolean = true;
 export const CURRENT_TERMS_VERSION = '2026-08-01';
 
