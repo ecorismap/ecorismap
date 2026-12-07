@@ -101,10 +101,11 @@ export const showStyledDialog = (request: DialogRequest): boolean => {
 
 // swalType/styleからボタンの見た目を決める。指定がなければ末尾を主ボタン扱いにする（ネイティブAlertの慣習）
 const resolveRole = (button: StyledDialogButton, index: number, total: number): ButtonRole => {
+  // 危険な操作の見た目は、ボタンの種別（swalType）より優先する
+  if (button.style === 'destructive') return 'destructive';
   if (button.swalType === 'confirm') return 'primary';
   if (button.swalType === 'deny') return 'secondary';
   if (button.swalType === 'cancel' || button.style === 'cancel') return 'cancel';
-  if (button.style === 'destructive') return 'destructive';
   return index === total - 1 ? 'primary' : 'cancel';
 };
 

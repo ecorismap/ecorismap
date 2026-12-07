@@ -12,10 +12,7 @@ import { purgeLegacyLocalKeys } from '../lib/crypto/legacyKeyCleanup';
 import { clearPublicKeyLedgerCache } from '../lib/crypto';
 import * as migration from '../lib/crypto/migration';
 import * as keyBackup from '../lib/crypto/backup';
-import {
-  deleteIdentityPrivateKey,
-  deletePendingIdentityPrivateKey,
-} from '../lib/crypto/keyStorage';
+import { deleteIdentityPrivateKey, deletePendingIdentityPrivateKey } from '../lib/crypto/keyStorage';
 import { FUNC_ENCRYPTION } from '../constants/AppConstants';
 import { AlertAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
 import { TextPromptAsync } from '../components/molecules/TextPromptAsync';
@@ -96,11 +93,14 @@ const completeSecondFactor = async (
   if (!started.isOK) return { isOK: false, message: started.message, authUser: undefined };
   for (;;) {
     const code = await TextPromptAsync({
-      title:
+      // 初めて聞かれた人は「確認コード」が何か分からない。どこを見ればよいかを添える
+      title: t('hooks.message.secondFactorTitle'),
+      message:
         kind === 'totp'
-          ? t('hooks.message.secondFactorPromptTotp')
-          : t('hooks.message.secondFactorPrompt', { target: started.factor?.label ?? '' }),
+          ? t('hooks.message.secondFactorGuideTotp')
+          : t('hooks.message.secondFactorGuideSms', { target: started.factor?.label ?? '' }),
       keyboardType: 'number-pad',
+      oneTimeCode: true,
     });
     if (code === undefined) {
       mfa.cancelSecondFactorSignIn();
@@ -602,10 +602,10 @@ export const useAccount = (): UseAccountReturnType => {
           result.message === 'backup-locked'
             ? t('hooks.message.backupLocked')
             : result.message === 'backup-wrong-pin'
-            ? t('hooks.message.backupWrongPin')
-            : result.message === 'backup-stale'
-            ? t('hooks.message.backupStale')
-            : t('hooks.message.failRestoreEncryptKey')
+              ? t('hooks.message.backupWrongPin')
+              : result.message === 'backup-stale'
+                ? t('hooks.message.backupStale')
+                : t('hooks.message.failRestoreEncryptKey')
         );
         return { isOK: false, retry: true };
       }
@@ -642,9 +642,7 @@ export const useAccount = (): UseAccountReturnType => {
     if (!idsOK || ownedProjectIds === undefined) {
       return { isOK: false, message: idsMessage };
     }
-    const { isOK: photoOK, message: photoMessage } = await projectStorage.deleteAllProjectStorageData(
-      ownedProjectIds
-    );
+    const { isOK: photoOK, message: photoMessage } = await projectStorage.deleteAllProjectStorageData(ownedProjectIds);
     if (!photoOK) {
       return { isOK: false, message: photoMessage };
     }

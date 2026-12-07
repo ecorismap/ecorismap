@@ -130,6 +130,35 @@ export const TrackExportConfirmAsync = async (message: string): Promise<TrackExp
     );
   });
 
+export type ChoiceButton<T extends string> = { key: T; text: string; destructive?: boolean };
+
+/**
+ * 状態を見せて、次にする操作を選ばせる（操作は2つまで。3つ目は「閉じる」）。閉じたら undefined を返す。
+ * 「お知らせ → 確認 → 確認」と続けて出すと、何を聞かれているのか分からなくなるための1枚版。
+ */
+export const ChoiceAsync = async <T extends string>(
+  title: string,
+  message: string,
+  choices: ChoiceButton<T>[],
+  closeText: string = t('common.cancel')
+): Promise<T | undefined> =>
+  new Promise((resolve) => {
+    Alert.alert(
+      title,
+      message,
+      [
+        ...choices.slice(0, 2).map((choice, index) => ({
+          text: choice.text,
+          style: choice.destructive ? ('destructive' as const) : undefined,
+          swalType: index === 0 ? ('confirm' as const) : ('deny' as const),
+          onPress: () => resolve(choice.key),
+        })),
+        { text: closeText, style: 'cancel' as const, swalType: 'cancel' as const, onPress: () => resolve(undefined) },
+      ],
+      { cancelable: false }
+    );
+  });
+
 export const ConfirmAsync = async (
   message: string,
   text: { true: string; false: string } = { true: 'Yes', false: 'No' }

@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Linking } from 'react-native';
 import { shallowEqual, useSelector } from 'react-redux';
-import { AlertAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
+import { AlertAsync, ChoiceAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
 import AccountSettings from '../components/pages/AccountSettings';
 import { t } from '../i18n/config';
 import { RootState } from '../store';
@@ -85,7 +85,10 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
     const enrolledKinds = status.enrolled.map((f) => f.kind);
     const hasTotp = enrolledKinds.includes('totp');
     const hasSms = enrolledKinds.includes('sms');
+    const title = t('AccountSettings.second_factor.text');
+    let useTotp: boolean;
     if (status.enrolled.length > 0) {
+      // 状態と、できる操作を1枚で見せる（お知らせと確認を続けて出すと、何を聞かれているのか分からない）
       const factors = status.enrolled
         .map((f) => (f.kind === 'sms' ? `SMS ${f.label}` : t('AccountSettings.second_factor.totpName')))
         .join(' / ');
@@ -94,51 +97,63 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
           ? 'AccountSettings.second_factor.sessionVerified'
           : 'AccountSettings.second_factor.sessionNotVerified'
       );
-      await AlertAsync(t('AccountSettings.second_factor.status', { factors, session }));
-      const addOther =
-        !(hasTotp && hasSms) &&
-        (await ConfirmAsync(
-          t(hasTotp ? 'AccountSettings.second_factor.confirmAddSms' : 'AccountSettings.second_factor.confirmAddTotp')
-        ));
-      if (!addOther) {
-        // 追加しないなら、登録を外すかを聞く（自分で外せないと、試したあと元に戻せない）
-        const remove = await ConfirmAsync(t('AccountSettings.second_factor.confirmUnenroll'), {
+      const both = hasTotp && hasSms;
+      const message =
+        t('AccountSettings.second_factor.status', { factors, session }) +
+        (both ? '' : `\n\n${t('AccountSettings.second_factor.backupHint')}`);
+      const choice = await ChoiceAsync<'add' | 'removeTotp' | 'removeSms'>(
+        title,
+        message,
+        both
+          ? [
+              { key: 'removeTotp', text: t('AccountSettings.second_factor.removeTotp'), destructive: true },
+              { key: 'removeSms', text: t('AccountSettings.second_factor.removeSms'), destructive: true },
+            ]
+          : [
+              { key: 'add', text: t(`AccountSettings.second_factor.${hasTotp ? 'addSms' : 'addTotp'}`) },
+              {
+                key: hasTotp ? 'removeTotp' : 'removeSms',
+                text: t('AccountSettings.second_factor.unenroll'),
+                destructive: true,
+              },
+            ],
+        t('AccountSettings.second_factor.close')
+      );
+      if (choice === undefined) return;
+      if (choice !== 'add') {
+        const target = status.enrolled.find((f) => f.kind === (choice === 'removeTotp' ? 'totp' : 'sms'));
+        if (target === undefined) return;
+        const name = target.kind === 'sms' ? 'SMS' : t('AccountSettings.second_factor.totpName');
+        const remove = await ConfirmAsync(t('AccountSettings.second_factor.confirmUnenroll', { target: name }), {
           true: t('AccountSettings.second_factor.unenroll'),
           false: t('AccountSettings.second_factor.keep'),
         });
         if (!remove) return;
-        let target = status.enrolled[0];
-        if (hasTotp && hasSms) {
-          const removeTotp = await ConfirmAsync(t('AccountSettings.second_factor.chooseUnenroll'), {
-            true: t('hooks.confirm.secondFactorTotp'),
-            false: t('hooks.confirm.secondFactorSms'),
-          });
-          target = status.enrolled.find((f) => f.kind === (removeTotp ? 'totp' : 'sms')) ?? target;
-        }
         const removed = await mfa.unenrollSecondFactor(target.id);
         await AlertAsync(
           removed.isOK
             ? t('AccountSettings.second_factor.unenrolled')
             : removed.message === 'auth/requires-recent-login'
-            ? t('AccountSettings.second_factor.requiresRecentLogin')
-            : t('AccountSettings.second_factor.failed', { code: removed.message })
+              ? t('AccountSettings.second_factor.requiresRecentLogin')
+              : t('AccountSettings.second_factor.failed', { code: removed.message })
         );
         return;
       }
-    }
-    let useTotp = !hasTotp;
-    if (!hasTotp && !hasSms) {
-      useTotp = await ConfirmAsync(t('AccountSettings.second_factor.chooseMethod'), {
-        true: t('hooks.confirm.secondFactorTotp'),
-        false: t('hooks.confirm.secondFactorSms'),
-      });
+      useTotp = !hasTotp;
+    } else {
+      const method = await ChoiceAsync<'totp' | 'sms'>(title, t('AccountSettings.second_factor.chooseMethod'), [
+        { key: 'totp', text: t('hooks.confirm.secondFactorTotp') },
+        { key: 'sms', text: t('hooks.confirm.secondFactorSms') },
+      ]);
+      if (method === undefined) return;
+      useTotp = method === 'totp';
     }
     const failMessage = (code: string) =>
       code === 'auth/requires-recent-login'
         ? t('AccountSettings.second_factor.requiresRecentLogin')
         : code === 'auth/invalid-verification-code'
-        ? t('hooks.message.secondFactorWrongCode')
-        : t('AccountSettings.second_factor.enrollFailed', { code });
+          ? t('hooks.message.secondFactorWrongCode')
+          : t('AccountSettings.second_factor.enrollFailed', { code });
 
     if (useTotp) {
       const started = await mfa.startTotpEnrollment();
