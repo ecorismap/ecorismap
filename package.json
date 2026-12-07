@@ -204,6 +204,7 @@
     "react-native-mmkv": "^4.1.0",
     "react-native-modal-selector": "^2.1.2",
     "react-native-nitro-modules": "^0.35.9",
+    "react-native-qrcode-svg": "6.3.57",
     "react-native-reanimated": "4.4.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-scale-bar": "^1.0.6",

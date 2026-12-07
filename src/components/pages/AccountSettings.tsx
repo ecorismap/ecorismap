@@ -1,6 +1,6 @@
 import React, { useContext } from 'react';
 import { View, StyleSheet, ScrollView, Platform, Text, TouchableOpacity } from 'react-native';
-import { ACCOUNT_SETTINGS_BTN, COLOR, FUNC_ENCRYPTION } from '../../constants/AppConstants';
+import { ACCOUNT_SETTINGS_BTN, COLOR, FUNC_ENCRYPTION, FUNC_MFA_ENROLL } from '../../constants/AppConstants';
 import { AccountSettingsContext } from '../../contexts/AccountSettings';
 import { t } from '../../i18n/config';
 import { TextButton } from '../molecules/TextButton';
@@ -16,6 +16,7 @@ export default function AccountSettings() {
     pressResetEncryptKey,
     pressDeleteUserAccount,
     pressDeleteAllProjects,
+    pressSecondFactor,
     claudeConnectorAllowed,
     claudeConnectorVisible,
     pressOpenClaudeConnector,
@@ -107,6 +108,15 @@ export default function AccountSettings() {
               text={t('AccountSettings.encryption_key_reset.text')}
               info={t('AccountSettings.encryption_key_reset.info')}
               onPress={pressResetEncryptKey}
+            />
+          )}
+          {FUNC_MFA_ENROLL && (
+            <TextButton
+              testID="accountsettings-second-factor"
+              name={ACCOUNT_SETTINGS_BTN.SECOND_FACTOR}
+              text={t('AccountSettings.second_factor.text')}
+              info={t('AccountSettings.second_factor.info')}
+              onPress={pressSecondFactor}
             />
           )}
           {Platform.OS === 'web' && (

@@ -12,6 +12,8 @@ jest.mock('react-redux', () => ({
   useDispatch: () => jest.fn(),
   useSelector: (selector: (state: unknown) => unknown) => selector({ user: mockUser }),
 }));
+// 二段階認証は本物を読むとFirebaseの初期化が走るので、このテストでは使わない形にする
+jest.mock('../../lib/firebase/mfa', () => ({ MFA_REQUIRED: 'auth/multi-factor-auth-required' }));
 jest.mock('../../lib/firebase/sign-in', () => ({
   FBsignOut: jest.fn(),
   initFirebaseAuth: jest.fn(),

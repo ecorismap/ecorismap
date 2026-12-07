@@ -13,6 +13,8 @@ jest.mock('../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: true,
 }));
 
+// 二段階認証は本物を読むとFirebaseの初期化が走るので、このテストでは使わない形にする
+jest.mock('../../lib/firebase/mfa', () => ({ MFA_REQUIRED: 'auth/multi-factor-auth-required' }));
 jest.mock('../../lib/firebase/sign-in', () => ({ FBsignOut: jest.fn(), initFirebaseAuth: jest.fn() }));
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
 jest.mock('../../lib/crypto/legacyKeyCleanup', () => ({ purgeLegacyLocalKeys: jest.fn() }));
