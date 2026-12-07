@@ -624,6 +624,7 @@
       "archive": "Archive",
       "restore": "Restore",
       "reshareKeysCheck": "Reshare encryption keys",
+      "loading": "Loading projects...",
       "reshareKeysChecking": "Checking members who need a key reshare... ({{done}}/{{total}})",
       "reshareKeysRunning": "Resharing encryption keys... ({{done}}/{{total}})",
       "reshareKeysTitle": "Reshare encryption keys",

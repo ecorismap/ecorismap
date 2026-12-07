@@ -661,6 +661,7 @@
       "archive": "アーカイブ",
       "restore": "復元",
       "reshareKeysCheck": "暗号化キーの再共有",
+      "loading": "プロジェクト一覧を取得中...",
       "reshareKeysChecking": "再共有が必要なメンバーを確認中... ({{done}}/{{total}})",
       "reshareKeysRunning": "暗号化キーを再共有中... ({{done}}/{{total}})",
       "reshareKeysTitle": "暗号化キーの再共有",
