@@ -1,24 +1,27 @@
 /**
- * エミュレータに検証用のデータを作る（Auth と Firestore。本番には書かない）。
+ * エミュレータに検証用のデータを作る（Auth・Firestore・Storage。本番には書かない）。
  * Admin SDK を使うのはこの seed だけで、コネクタ本体は利用者本人の権限で読む。
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { LOCAL_DIR, loadConfig } from '../src/config.js';
-import { authEncryptWithKeys, encryptWithDEK, generateKeyPair, initializeCrypto } from '../src/crypto.js';
+import jpeg from 'jpeg-js';
+import { authEncryptWithKeys, encryptFileWithNewKey, encryptWithDEK, generateKeyPair, initializeCrypto } from '../src/crypto.js';
 
 process.env.ECORISMAP_CONNECTOR_MODE = 'emulator';
 const config = loadConfig();
 const PROJECT_ID = config.projectId;
-const { host: EMULATOR_HOST, authPort: AUTH_EMULATOR_PORT, firestorePort: FIRESTORE_EMULATOR_PORT } = config.emulator!;
+const { host: EMULATOR_HOST, authPort: AUTH_EMULATOR_PORT, firestorePort: FIRESTORE_EMULATOR_PORT, storagePort: STORAGE_EMULATOR_PORT } = config.emulator!;
 // Admin SDK がエミュレータ以外へ向かないよう、読み込む前に行き先を固定する
 process.env.FIRESTORE_EMULATOR_HOST = `${EMULATOR_HOST}:${FIRESTORE_EMULATOR_PORT}`;
 process.env.FIREBASE_AUTH_EMULATOR_HOST = `${EMULATOR_HOST}:${AUTH_EMULATOR_PORT}`;
+process.env.FIREBASE_STORAGE_EMULATOR_HOST = `${EMULATOR_HOST}:${STORAGE_EMULATOR_PORT}`;
 process.env.GCLOUD_PROJECT = PROJECT_ID;
 
 const { initializeApp } = await import('firebase-admin/app');
 const { getAuth } = await import('firebase-admin/auth');
 const { getFirestore, Timestamp } = await import('firebase-admin/firestore');
+const { getStorage } = await import('firebase-admin/storage');
 
 await initializeCrypto();
 initializeApp({ projectId: PROJECT_ID });
@@ -138,6 +141,8 @@ const layers = [
       { id: 'f1', name: '種名', format: 'LIST', list: [{ value: 'オオタカ' }, { value: 'ノスリ' }, { value: 'ハヤブサ' }] },
       { id: 'f2', name: '個体数', format: 'INTEGER' },
       { id: 'f3', name: '写真', format: 'PHOTO' },
+      { id: 'f4', name: '確認日時', format: 'DATETIME' },
+      { id: 'f5', name: '行動', format: 'CHECK', list: [{ value: '飛翔' }, { value: '止まり' }, { value: '旋回' }] },
     ],
   },
   { id: 'layer-line', name: '踏査ルート', type: 'LINE', permission: 'COMMON', field: [{ id: 'f1', name: '名称', format: 'STRING' }] },
@@ -151,15 +156,42 @@ await db.doc('projects/p1/settings/default').set({
   encryptedAt: at(1000),
 });
 
+// ph1: 鍵とURLが読めない写真（復号できない・保存先が無いことの確認用）
 const photo = { id: 'ph1', name: 'IMG_0001.jpg', uri: null, url: 'https://example.invalid/secret-url', key: 'SECRET-PHOTO-KEY', width: 1, height: 1, thumbnail: 'data:image/png;base64,AAAA' };
+
+// ph2: 本物の写真。アプリと同じく写真ごとの鍵で暗号化して Storage に置き、鍵と保存先は記録の中に入れる
+const makeJpeg = (width: number, height: number): Buffer => {
+  const data = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    data[i * 4] = (i % width) % 256;
+    data[i * 4 + 1] = 90;
+    data[i * 4 + 2] = Math.floor(i / width) % 256;
+    data[i * 4 + 3] = 255;
+  }
+  return Buffer.from(jpeg.encode({ width, height, data }, 85).data);
+};
+const realPhotoPath = `projects/p1/PHOTO/layer-point/${OWNER}/ph2`;
+const { encrypted, fileKey } = await encryptFileWithNewKey(makeJpeg(2400, 1200));
+await getStorage().bucket(`${PROJECT_ID}.appspot.com`).file(realPhotoPath).save(encrypted, { contentType: 'application/octet-stream' });
+const realPhoto = {
+  id: 'ph2',
+  name: 'EMAP_20260601_0930_abcd.jpg',
+  uri: null,
+  url: `http://${EMULATOR_HOST}:${STORAGE_EMULATOR_PORT}/v0/b/${PROJECT_ID}.appspot.com/o/${encodeURIComponent(realPhotoPath)}?alt=media&token=SECRET-DOWNLOAD-TOKEN`,
+  key: fileKey,
+  width: 2400,
+  height: 1200,
+  thumbnail: `data:image/jpeg;base64,${makeJpeg(300, 150).toString('base64')}`,
+};
+const d = (iso: string) => iso;
 await writeGroup('p1', { layerId: 'layer-point', userId: MEMBER, permission: 'PUBLIC' }, [
-  point('m1', 139.7, 35.6, { 種名: 'オオタカ', 個体数: 2, 写真: [photo] }),
-  point('m2', 139.8, 35.7, { 種名: 'ノスリ', 個体数: 1, 写真: [] }),
+  point('m1', 139.7, 35.6, { 種名: 'オオタカ', 個体数: 2, 写真: [photo], 確認日時: d('2026-06-01T09:30:00+09:00'), 行動: '飛翔,旋回' }),
+  point('m2', 139.8, 35.7, { 種名: 'ノスリ', 個体数: 1, 写真: [], 確認日時: d('2026-06-20T14:00:00+09:00'), 行動: '止まり' }),
   point('m3', 139.9, 35.8, { 種名: 'オオタカ', 個体数: 1, 写真: [] }, { deleted: true }),
 ], p1.publicKey);
 await writeGroup('p1', { layerId: 'layer-point', userId: OWNER, permission: 'COMMON' }, [
-  point('o1', 140.5, 36.5, { 種名: 'ハヤブサ', 個体数: 1, 写真: [] }),
-  point('o2', 140.6, 36.6, { 種名: 'オオタカ', 個体数: 3, 写真: [] }),
+  point('o1', 140.5, 36.5, { 種名: 'ハヤブサ', 個体数: 1, 写真: [], 確認日時: d('2026-07-02T10:00:00+09:00'), 行動: '' }),
+  point('o2', 140.6, 36.6, { 種名: 'オオタカ', 個体数: 3, 写真: [realPhoto], 確認日時: d('2026-07-15T08:00:00+09:00'), 行動: '旋回' }),
 ], p1.publicKey);
 // メンバーには見えてはいけないもの: 管理者の非公開データとテンプレート
 await writeGroup('p1', { layerId: 'layer-point', userId: OWNER, permission: 'PRIVATE' }, [point('secret', 141, 37, { 種名: '非公開の記録', 個体数: 9, 写真: [] })], p1.publicKey);

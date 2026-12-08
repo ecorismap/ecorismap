@@ -77,24 +77,16 @@ export const intersectsBBox = (record: RecordType, bbox: BBox): boolean => {
 const isPhotoArray = (value: unknown): value is PhotoType[] => Array.isArray(value);
 
 /**
- * 属性をClaudeへ渡す形にする。写真は復号鍵・URL・サムネイルを落とし、名前だけにする
- * （鍵とURLがそろうと、会話の外から写真を取り出せてしまうため）。
+ * 属性をClaudeへ渡す形にする。写真は復号鍵・URL・サムネイルを落とし、名前と写真idだけにする
+ * （鍵とURLがそろうと、会話の外から写真を取り出せてしまうため）。写真そのものは get_record_photos で、このPCで復号して渡す。
  */
 export const sanitizeFields = (field: RecordType['field']): { [key: string]: unknown } => {
   const result: { [key: string]: unknown } = {};
   for (const [name, value] of Object.entries(field ?? {})) {
-    result[name] = isPhotoArray(value) ? value.map((photo) => ({ photoName: photo?.name ?? null })) : value;
+    result[name] = isPhotoArray(value) ? value.map((photo) => ({ photoName: photo?.name ?? null, photoId: photo?.id ?? null })) : value;
   }
   return result;
 };
-
-/** 属性の一致で絞る（文字列にそろえて比べる。写真の項目は対象外）。 */
-export const matchesWhere = (record: RecordType, where: { [key: string]: string | number }): boolean =>
-  Object.entries(where).every(([name, expected]) => {
-    const actual = record.field?.[name];
-    if (actual === undefined || isPhotoArray(actual)) return false;
-    return String(actual) === String(expected);
-  });
 
 export const recordToFeature = (
   record: RecordType,

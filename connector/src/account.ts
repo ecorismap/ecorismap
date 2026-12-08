@@ -25,6 +25,11 @@ export class Account {
     return this.connection;
   }
 
+  /** 接続先の設定（Storage の場所など）。 */
+  get configuration(): Config {
+    return this.config;
+  }
+
   /** 接続済みなら Connection を返す。未接続・失効なら NotConnectedError。 */
   async getConnection(): Promise<Connection> {
     if (!this.connection && !this.loaded) {

@@ -30,7 +30,13 @@ EcorisMapの共有プロジェクトを、Claudeデスクトップから読む�
 | `disconnect_ecorismap` | このPCに保存した接続情報を消す |
 | `list_projects` | 所属するプロジェクトの名前・概要・役割・メンバー数。読めないものは理由つき |
 | `get_project_layers` | レイヤ名・種別（点/線/面）・属性項目 |
-| `get_layer_records` | 地物をGeoJSONで返す。件数・範囲・属性の一致で絞れる |
+| `get_layer_records` | 地物をGeoJSONで返す。`filters` で数・日付・時刻の範囲、部分一致、候補、空かで絞れる（日付・月・年だけの指定はその期間全体） |
+| `summarize_layer` | 項目ごとの件数（`groupBy`、日付は日・週・月・年でまとめる）と統計（`stats`）だけを返す。記録は返さない |
+| `search_projects` | 参加しているプロジェクトをまたいで、文字・項目の条件・レイヤ名で探す。約40秒で区切り、続きは `projectIds` で探す |
+| `get_record_photos` | 記録の写真を画像で返す。Storage から本人の権限で読み、このPCで復号し、向きを直して長辺1568pxに縮める。`size: preview` は記録の中の縮小版 |
+
+写真は、元の写真が読めないとき（クラウドに上がっていない・HEIC 形式・大きすぎる）は記録の中の縮小版を理由つきで返す。
+読んだレイヤは5分ほど覚えておき、Firestore の版が変わっていなければ復号し直さない（横断検索だけは確かめずに使う）。
 
 ## 開発
 
@@ -72,7 +78,9 @@ npm run build:mcpb   # → dist/ecorismap-claude-connector-<版>.mcpb
 | `scripts/build-mcpb.ts` | 配布物（.mcpb）を作る |
 | `src/ecorismap.ts` | 鍵の開封・読み出し・復号 |
 | `src/crypto.ts` `src/chunks.ts` | アプリから写した暗号処理と世代選択 |
-| `src/geojson.ts` | 記録 → GeoJSON、絞り込み、写真情報の除去 |
+| `src/geojson.ts` | 記録 → GeoJSON、写真情報の除去（写真名と写真idだけ残す） |
+| `src/filters.ts` | 絞り込み・集計（値の形はアプリの Data.ts・DataEditCheck.tsx に合わせる） |
+| `src/photos.ts` | 写真の保存先・Storage からの読み出し・縮小（jpeg-js）・EXIF の向き |
 | `scripts/seed-emulator.ts` | 検証データ（読める・読めないの各パターン） |
 | `scripts/smoke.ts` | 受け渡しと全ツールの通し確認（エミュレータ） |
 | `scripts/handoff-live.ts` | 本番での受け渡しの確認 |

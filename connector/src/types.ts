@@ -38,7 +38,16 @@ export type LocationType = {
   timestamp?: number;
 };
 
-export type PhotoType = { id: string; name: string; url: string | null; key: string | null };
+export type PhotoType = {
+  id: string;
+  name: string;
+  url: string | null;
+  key: string | null;
+  /** 記録に入っている小さなサムネイル（data:image/jpeg;base64,...） */
+  thumbnail?: string | null;
+  width?: number;
+  height?: number;
+};
 
 export type RecordType = {
   id: string;

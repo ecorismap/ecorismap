@@ -105,3 +105,40 @@ export const extractPublicKeyB64 = async (privateKeyB64: string): Promise<string
   const privateKey = vc.importPrivateKey(Buffer.from(privateKeyB64, 'base64'));
   return vc.exportPublicKey(vc.extractPublicKey(privateKey)).toString('base64');
 };
+
+/**
+ * 写真などのファイルを、ファイルごとの秘密鍵（記録の中の key・base64）で復号する。
+ * アプリの src/lib/crypto/sharedFileCrypto.ts の decryptSharedFile と同じ（64KBずつ流し込む）。
+ * 端末（ネイティブ）で暗号化したファイルも、Web版はこの方法で読んでいる。
+ */
+export const decryptFileWithKey = async (data: Uint8Array, fileKeyB64: string): Promise<Buffer> => {
+  const vc = await getCrypto();
+  const privateKey = vc.importPrivateKey(Buffer.from(fileKeyB64, 'base64'));
+  const decipher = vc.createStreamDecipher(privateKey);
+  try {
+    // 型定義の版（アプリ側のテストからも読まれる）に左右されないよう、Uint8Array として扱う
+    const parts: Uint8Array[] = [];
+    const CHUNK = 64 * 1024;
+    for (let i = 0; i < data.length; i += CHUNK) parts.push(new Uint8Array(decipher.update(data.subarray(i, i + CHUNK) as unknown as Buffer)));
+    parts.push(new Uint8Array(decipher.final()));
+    return Buffer.concat(parts);
+  } finally {
+    decipher.dispose();
+  }
+};
+
+/** seed用。ファイルごとの鍵を作って暗号化する（アプリの encryptSharedFile と同じ）。 */
+export const encryptFileWithNewKey = async (data: Uint8Array): Promise<{ encrypted: Buffer; fileKey: string }> => {
+  const vc = await getCrypto();
+  const keyPair = vc.generateKeys();
+  const cipher = vc.createStreamCipher(keyPair.publicKey);
+  try {
+    const parts: Uint8Array[] = [new Uint8Array(cipher.start())];
+    const CHUNK = 64 * 1024;
+    for (let i = 0; i < data.length; i += CHUNK) parts.push(new Uint8Array(cipher.update(data.subarray(i, i + CHUNK) as unknown as Buffer)));
+    parts.push(new Uint8Array(cipher.final()));
+    return { encrypted: Buffer.concat(parts), fileKey: vc.exportPrivateKey(keyPair.privateKey).toString('base64') };
+  } finally {
+    cipher.dispose();
+  }
+};

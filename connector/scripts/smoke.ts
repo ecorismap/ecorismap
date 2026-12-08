@@ -38,7 +38,7 @@ const check = (label: string, ok: boolean, detail?: unknown) => {
   console.log(`${ok ? '  ok ' : ' NG  '} ${label}${ok || detail === undefined ? '' : ` → ${JSON.stringify(detail)}`}`);
 };
 
-type ToolResult = { isError?: boolean; content: { type: string; text: string }[] };
+type ToolResult = { isError?: boolean; content: { type: string; text?: string; data?: string; mimeType?: string }[] };
 const call = async (name: string, args: object) => {
   const result = (await client.callTool({ name, arguments: args as Record<string, unknown> })) as ToolResult;
   const text = result.content[0]?.text ?? '';
@@ -47,8 +47,9 @@ const call = async (name: string, args: object) => {
 
 const tools = (await client.listTools()).tools.map((t) => t.name).sort();
 check(
-  'ツールは接続2本＋読み取り3本',
-  tools.join() === 'connect_ecorismap,disconnect_ecorismap,get_layer_records,get_project_layers,list_projects',
+  'ツールは接続2本＋読み取り6本',
+  tools.join() ===
+    'connect_ecorismap,disconnect_ecorismap,get_layer_records,get_project_layers,get_record_photos,list_projects,search_projects,summarize_layer',
   tools
 );
 
@@ -163,6 +164,70 @@ check('limit の上限を超える指定は拒否', (await call('get_layer_recor
 const mixed = await records({ layerId: 'layer-mixed' });
 check('開けない分は件数だけ返し、読める分は返す', mixed.unreadableGroups === 1 && mixed.features.map((f) => f.id).join() === 'x1', mixed);
 check('存在しないレイヤは拒否', (await call('get_layer_records', { projectId: 'p1', layerId: 'nope' })).isError);
+
+console.log('絞り込み（filters）');
+const idsOf = async (args: object) => ((await records({ layerId: 'layer-point', geometry: 'none', ...args })).features ?? []).map((f) => f.id).sort().join();
+check('数の範囲（個体数 >= 2）', (await idsOf({ filters: [{ field: '個体数', op: 'gte', value: 2 }] })) === 'm1,o2');
+check('部分一致（種名に「タカ」）', (await idsOf({ filters: [{ field: '種名', op: 'contains', value: 'ﾀｶ' }] })) === 'm1,o2');
+check('日付の範囲（6月中。日付だけの上限はその日を含む）', (await idsOf({ filters: [{ field: '確認日時', op: 'between', values: ['2026-06-01', '2026-06-30'] }] })) === 'm1,m2');
+check('チェック項目は選んだ項目ごと（行動に旋回）', (await idsOf({ filters: [{ field: '行動', op: 'eq', value: '旋回' }] })) === 'm1,o2');
+check('写真のある記録だけ', (await idsOf({ filters: [{ field: '写真', op: 'notEmpty' }] })) === 'm1,o2');
+check('where と filters を併用できる', (await idsOf({ where: { 種名: 'オオタカ' }, filters: [{ field: '個体数', op: 'lt', value: 3 }] })) === 'm1');
+const badField = await call('get_layer_records', { projectId: 'p1', layerId: 'layer-point', filters: [{ field: '種', op: 'eq', value: 'x' }] });
+check('無い項目は使える項目を添えて断る', badField.isError && /使える項目/.test(badField.text), badField.text);
+const badValue = await call('get_layer_records', { projectId: 'p1', layerId: 'layer-point', filters: [{ field: '個体数', op: 'gt', value: 'たくさん' }] });
+check('数の項目に数でない境目は断る', badValue.isError, badValue.text);
+const photoField = (await records({ layerId: 'layer-point', where: { 種名: 'ハヤブサ' } })).features;
+check('写真の項目は photoName と photoId だけ', JSON.stringify((await records({ layerId: 'layer-point' })).features.find((f) => f.id === 'o2')?.properties.写真) === '[{"photoName":"EMAP_20260601_0930_abcd.jpg","photoId":"ph2"}]' && photoField.length === 1);
+
+console.log('summarize_layer');
+type Summary = { totalMatched: number; totalRecords: number; groupCount: number; groups: { key: Record<string, string>; count: number; stats?: Record<string, { count: number; sum?: number; mean?: number; min?: unknown; max?: unknown }> }[]; note?: string };
+const summarize = async (args: object) => (await call('summarize_layer', { projectId: 'p1', layerId: 'layer-point', ...args })).json as Summary;
+const bySpecies = await summarize({ groupBy: ['種名'], stats: ['個体数'] });
+const taka = bySpecies.groups.find((g) => g.key.種名 === 'オオタカ');
+check('種名ごとの件数と個体数の合計', bySpecies.totalMatched === 4 && bySpecies.groups[0].key.種名 === 'オオタカ' && taka?.count === 2 && taka.stats?.個体数.sum === 5, bySpecies);
+const byMonth = await summarize({ groupBy: ['確認日時'], dateBucket: 'month' });
+check('月ごとの件数', JSON.stringify(byMonth.groups.map((g) => [g.key.確認日時, g.count]).sort()) === '[["2026-06",2],["2026-07",2]]', byMonth.groups);
+const byAction = await summarize({ groupBy: ['行動'] });
+check('チェック項目は選んだ項目ごとに数え、注意書きを付ける', byAction.groups.find((g) => g.key.行動 === '旋回')?.count === 2 && typeof byAction.note === 'string', byAction);
+const filtered = await summarize({ filters: [{ field: '確認日時', op: 'gte', value: '2026-07-01' }], stats: ['確認日時'] });
+check('絞り込んでから全体の統計（日付は最初と最後）', filtered.totalMatched === 2 && filtered.groups[0].stats?.確認日時.count === 2 && typeof filtered.groups[0].stats?.確認日時.min === 'string', filtered);
+check('文字の項目の統計は断る', (await call('summarize_layer', { projectId: 'p1', layerId: 'layer-point', stats: ['種名'] })).isError);
+
+console.log('search_projects');
+type Search = { totalMatched: number; scannedProjects: number; projects: { projectId: string; matched: number; layers: { layerId: string; matched: number }[] }[]; features?: { id: string; properties: Record<string, unknown> }[]; incomplete?: boolean };
+const search = async (args: object) => (await call('search_projects', args)).json as Search;
+const found = await search({ text: 'ｵｵﾀｶ' });
+check(
+  'プロジェクトをまたいで文字で探す（削除済みは出ない）',
+  found.totalMatched >= 2 && found.projects.some((p) => p.projectId === 'p1') && !(found.features ?? []).some((f) => f.id === 'm3') &&
+    (found.features ?? []).every((f) => typeof f.properties._projectName === 'string' && typeof f.properties._layerName === 'string'),
+  found
+);
+const counted = await search({ filters: [{ field: '個体数', op: 'gte', value: 3 }], countOnly: true });
+check('項目の条件で探し、件数だけ返す（その項目を持つレイヤだけ）', counted.features === undefined && counted.projects.find((p) => p.projectId === 'p1')?.layers.some((l) => l.layerId === 'layer-point' && l.matched === 1) === true, counted);
+const byLayerName = await search({ layerName: '踏査', countOnly: true });
+check('レイヤ名で絞れる', byLayerName.projects.every((p) => p.layers.every((l) => l.layerId === 'layer-line')), byLayerName);
+check('条件なしは断る', (await call('search_projects', {})).isError);
+const onlyP3 = await search({ text: 'オオタカ', projectIds: ['p3'] });
+check('読めないプロジェクトは探さず、理由を返す', onlyP3.totalMatched === 0, onlyP3);
+
+console.log('get_record_photos');
+const callRaw = async (args: object) =>
+  (await client.callTool({ name: 'get_record_photos', arguments: { projectId: 'p1', layerId: 'layer-point', ...args } as Record<string, unknown> })) as ToolResult;
+const full = await callRaw({ recordId: 'o2' });
+const fullMeta = JSON.parse(full.content[0].text ?? '{}') as { photos: { status: string; width?: number; height?: number }[] };
+const image = full.content.find((c) => c.type === 'image');
+check('写真を Storage から読んで復号し、長辺1568pxに縮めて画像で返す', !full.isError && image?.mimeType === 'image/jpeg' && fullMeta.photos[0].status === 'ok' && fullMeta.photos[0].width === 1568 && fullMeta.photos[0].height === 784, fullMeta);
+check('写真の鍵・保存先・トークンは返さない', !JSON.stringify(full.content.filter((c) => c.type === 'text')).match(/SECRET-DOWNLOAD-TOKEN|PHOTO%2F|projects\/p1\/PHOTO|"key"/));
+const preview = await callRaw({ recordId: 'o2', size: 'preview' });
+check('縮小版（記録の中のサムネイル）を返す', preview.content.some((c) => c.type === 'image' && c.mimeType === 'image/jpeg'));
+const broken = await callRaw({ recordId: 'm1' });
+const brokenMeta = JSON.parse(broken.content[0].text ?? '{}') as { returned: number; photos: { status: string }[] };
+check('読めない写真は理由を返す（画像は無し）', !broken.isError && brokenMeta.returned === 0 && brokenMeta.photos[0].status !== 'ok', brokenMeta);
+check('写真の無い記録は断る', (await callRaw({ recordId: 'm2' })).isError === true);
+check('無い記録は断る', (await callRaw({ recordId: 'nope' })).isError === true);
+check('写真でない項目は断る', (await callRaw({ recordId: 'o2', field: '種名' })).isError === true);
 
 console.log('接続の解除');
 check('解除できる', /解除しました/.test((await call('disconnect_ecorismap', {})).text));
