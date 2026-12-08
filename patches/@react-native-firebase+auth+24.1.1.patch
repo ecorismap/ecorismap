@@ -1,14 +1,26 @@
 diff --git a/node_modules/@react-native-firebase/auth/android/src/main/java/io/invertase/firebase/auth/ReactNativeFirebaseAuthModule.java b/node_modules/@react-native-firebase/auth/android/src/main/java/io/invertase/firebase/auth/ReactNativeFirebaseAuthModule.java
-index e22c8ea..8553ca2 100644
+index e22c8ea..0883e42 100644
 --- a/node_modules/@react-native-firebase/auth/android/src/main/java/io/invertase/firebase/auth/ReactNativeFirebaseAuthModule.java
 +++ b/node_modules/@react-native-firebase/auth/android/src/main/java/io/invertase/firebase/auth/ReactNativeFirebaseAuthModule.java
-@@ -1199,6 +1199,9 @@ class ReactNativeFirebaseAuthModule extends ReactNativeFirebaseModule {
+@@ -1199,6 +1199,8 @@ class ReactNativeFirebaseAuthModule extends ReactNativeFirebaseModule {
              .setMultiFactorHint((PhoneMultiFactorInfo) selectedHint)
              .setTimeout(30L, TimeUnit.SECONDS)
              .setMultiFactorSession(resolver.getSession())
-+            // Without this, auto-retrieval completes the sign-in natively and consumes the
-+            // code, so the code the user types afterwards is always rejected.
++            // Disables instant verification (no SMS). It does not stop SMS auto-retrieval.
 +            .requireSmsValidation(true)
              .setCallbacks(
                  new PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+                   @Override
+@@ -1211,7 +1213,11 @@ class ReactNativeFirebaseAuthModule extends ReactNativeFirebaseModule {
+                   @Override
+                   public void onVerificationCompleted(
+                       @NonNull PhoneAuthCredential phoneAuthCredential) {
+-                    resolveMultiFactorCredential(phoneAuthCredential, sessionKey, promise);
++                    // SMS auto-retrieval fires this after onCodeSent has already resolved the
++                    // promise. Resolving the sign-in here would consume the code behind the
++                    // JS side's back, and the code the user types afterwards would always be
++                    // rejected with session-expired. Leave the code for the manual entry.
++                    Log.w(TAG, "verifyPhoneNumberWithMultiFactorInfo: auto-retrieval ignored");
+                   }
+ 
                    @Override
