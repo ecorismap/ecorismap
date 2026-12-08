@@ -17,6 +17,7 @@ import { editSettingsAction } from '../modules/settings';
 import { useProject } from '../hooks/useProject';
 import { isOtherUsersProjectOpen, resolveProjectSessionUid } from '../utils/projectSession';
 import { backupBeforeReplace } from '../utils/backupBeforeReplace';
+import { promptSecondFactorEnrollAfterLogin } from './secondFactorEnrollFlow';
 
 export default function AccountContainers({ navigation, route }: Props_Account) {
   const dispatch = useDispatch();
@@ -104,6 +105,8 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
       if (!checkPasswordResult.isOK) return;
       const loginResult = await login(email, password, { beforeSwitchUser: confirmBeforeSwitchUser });
       if (!loginResult.isOK || loginResult.authUser === undefined) return;
+      // 鍵の確認（PINの入力へ進むことが多い）より前に聞く。後ろだと、PINの画面へ移った人には出せない
+      await promptSecondFactorEnrollAfterLogin();
       const initializeEncriptResult = await initializeEncript(loginResult.authUser);
       if (!initializeEncriptResult.isOK) return;
       setAccountMessage('');
@@ -176,8 +179,8 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
         accountFormState === 'migrateEncryptPassword'
           ? t('Account.alert.migrateEncryptKeyRequired')
           : isLoginFlowRestore
-          ? t('Account.alert.restoreEncryptKeyRequired')
-          : t('Account.alert.registEncryptKey')
+            ? t('Account.alert.restoreEncryptKeyRequired')
+            : t('Account.alert.registEncryptKey')
       );
       await logout();
       //ログアウト済みのためAccountSettingsには戻さない
@@ -450,7 +453,9 @@ export default function AccountContainers({ navigation, route }: Props_Account) 
     previousFormStateRef.current = accountFormState;
     setIsResumingKeyBackup(
       accountFormState === 'backupEncryptPassword' &&
-        [t('hooks.message.resumeKeyBackupAfterReset'), t('hooks.message.registEncryptPassword')].includes(accountMessage)
+        [t('hooks.message.resumeKeyBackupAfterReset'), t('hooks.message.registEncryptPassword')].includes(
+          accountMessage
+        )
     );
   }, [accountFormState, accountMessage]);
 
