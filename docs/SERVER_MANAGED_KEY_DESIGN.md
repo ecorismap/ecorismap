@@ -644,14 +644,16 @@ PINの人へ鍵を配れない。PINの人に鍵を渡す方法は `keys/{uid}` 
 | 鍵の権限 | 済み。Functionsの実行アカウント（`498883984098-compute@…`）に、この鍵だけの `cloudkms.cryptoKeyEncrypterDecrypter` を付けた。人のアカウントには付けていない |
 | KMSのデータアクセスの監査ログ | 済み。プロジェクトの `auditConfigs` に `cloudkms.googleapis.com` の `DATA_READ`・`DATA_WRITE` を足した（ほかの権限は変えていない。既存の `pin-kek-mac` の利用も記録されるようになる） |
 | Functions | 済み。`getIdentityKeyStatus`・`registerIdentityKey`・`getIdentityKey` を新設、`deleteKeyData` を更新。この4つだけをデプロイした |
-| Rules | **デプロイしていない**（下記） |
+| Rules | 済み（同じ日のうちに、下記の保留分と一緒に出した） |
 | Web版 | 済み（Hosting） |
 | スマホ版 | mainをプッシュ済み（内部テスト・TestFlight）。ストア公開はまだ |
 
-Rulesをデプロイしなかった理由: mainの `firestore.rules` には、新版が行き渡るまで保留している変更（b4c60ae2。オーナーへの `keepsDekPublicKey`）が
-含まれていて、mainからデプロイすると一緒に出てしまう。本番のRulesには `identityKeys`・`identityKeyAccess` の定義がなく、
-全体を許可する定義もないので、定義なし＝拒否で守られている（Rules APIで本番のRulesを取得して確かめた）。
-明示の拒否は、保留分を出すときに一緒に入る。
+Rulesは、はじめはデプロイしなかった。mainの `firestore.rules` に、新版が行き渡るまで保留していた変更（b4c60ae2。オーナーへの `keepsDekPublicKey`）が
+含まれていて、一緒に出てしまうため。`identityKeys`・`identityKeyAccess` は、定義なし＝拒否で守られていた。
+
+その後、版ごとの利用者数を確かめたうえで（直近7日で 0.6.x は27人、版が分かる135人の約2割）、保留分ごと出すと決めてデプロイした。
+残る影響: 0.6.x で新規プロジェクトの保存をやり直すと拒否される。本番の旧方式のプロジェクトは12月に全件を移し終えているので、二重移行は起きない。
+Functionsの `ENFORCE_COMMIT_KEY_VERSION` はまだ切り替えていない（記録だけのまま）。
 
 `grant-invoker-permissions.sh` は、一覧にない関数から `allUsers` を外す。今回の3つ（と既存の鍵バックアップの関数）は一覧にないので、
 このスクリプトを実行するときは先に一覧へ足すこと。
