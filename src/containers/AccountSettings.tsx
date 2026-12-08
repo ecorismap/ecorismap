@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Linking } from 'react-native';
 import { shallowEqual, useSelector } from 'react-redux';
 import { AlertAsync, ChoiceAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
@@ -73,6 +73,11 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
       });
     }
   }, [navigation, projectId]);
+
+  // 二段階認証のボタンを押してから読むと待たせるので、画面を開いたときに登録の一覧を読み直しておく
+  useEffect(() => {
+    mfa.refreshSecondFactors();
+  }, []);
 
   /**
    * 二段階認証。登録済みの要素と今のログインの状態を見せ、未登録の要素（認証アプリ・SMS）があれば登録へ進む。

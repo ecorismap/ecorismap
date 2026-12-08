@@ -38,6 +38,8 @@ const errorDetail = (error: unknown): string => {
   const code = errorCode(error);
   const message = (error as { message?: unknown } | null)?.message;
   if (code !== 'auth/unknown' || typeof message !== 'string' || message === '') return code;
+  // Androidは、登録を外すときの「ログインし直しが必要」を auth/unknown で返す（説明の文でしか見分けられない）
+  if (/requires recent authentication/i.test(message)) return 'auth/requires-recent-login';
   return `${code}: ${message}`;
 };
 
@@ -123,23 +125,33 @@ export const finishSecondFactorSignIn = async (
   }
 };
 
+let refreshing: Promise<void> | undefined;
+
+/**
+ * 登録の一覧をサーバーから読み直す。端末が覚えている一覧は、ほかの端末で登録や解除をしても変わらず、
+ * 古い一覧のまま外そうとすると、もう無い登録を指してしまう。
+ * ボタンを押してから読むと待たせるので、設定画面を開いたときに先に呼んでおく
+ */
+export const refreshSecondFactors = (): void => {
+  const user = auth.currentUser;
+  if (user === null || refreshing !== undefined) return;
+  refreshing = reload(user)
+    // 圏外などで読み直せないときは、覚えている一覧で続ける
+    .catch((error) => console.log(error))
+    .finally(() => {
+      refreshing = undefined;
+    });
+};
+
 /** 登録済みの要素と、今のログインが二段階認証を通ったものかを返す */
 export const getSecondFactorStatus = async (): Promise<{
   enrolled: SecondFactorInfo[];
   signedInWith: string | undefined;
 }> => {
-  const cached = auth.currentUser;
-  if (cached === null) return { enrolled: [], signedInWith: undefined };
-  // 端末が覚えている登録の一覧は、ほかの端末で登録や解除をしても変わらない。
-  // 古い一覧のまま外そうとすると、もう無い登録を指してしまうので、サーバーから読み直す
-  try {
-    await reload(cached);
-  } catch (error) {
-    // 圏外などで読み直せないときは、覚えている一覧で続ける
-    console.log(error);
-  }
-  // 読み直すと currentUser が新しいものに入れ替わる
-  const user = auth.currentUser ?? cached;
+  // 読み直しの途中なら終わるのを待つ（終わっていれば待たない）
+  await refreshing;
+  const user = auth.currentUser;
+  if (user === null) return { enrolled: [], signedInWith: undefined };
   const token = await getIdTokenResult(user);
   // ネイティブSDKの結果には signInSecondFactor がないので、トークンの中身から読む
   const firebaseClaim = token.claims.firebase as { sign_in_second_factor?: unknown } | undefined;
