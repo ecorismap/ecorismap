@@ -1,0 +1,14 @@
+diff --git a/node_modules/@react-native-firebase/auth/android/src/main/java/io/invertase/firebase/auth/ReactNativeFirebaseAuthModule.java b/node_modules/@react-native-firebase/auth/android/src/main/java/io/invertase/firebase/auth/ReactNativeFirebaseAuthModule.java
+index e22c8ea..8553ca2 100644
+--- a/node_modules/@react-native-firebase/auth/android/src/main/java/io/invertase/firebase/auth/ReactNativeFirebaseAuthModule.java
++++ b/node_modules/@react-native-firebase/auth/android/src/main/java/io/invertase/firebase/auth/ReactNativeFirebaseAuthModule.java
+@@ -1199,6 +1199,9 @@ class ReactNativeFirebaseAuthModule extends ReactNativeFirebaseModule {
+             .setMultiFactorHint((PhoneMultiFactorInfo) selectedHint)
+             .setTimeout(30L, TimeUnit.SECONDS)
+             .setMultiFactorSession(resolver.getSession())
++            // Without this, auto-retrieval completes the sign-in natively and consumes the
++            // code, so the code the user types afterwards is always rejected.
++            .requireSmsValidation(true)
+             .setCallbacks(
+                 new PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+                   @Override

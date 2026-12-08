@@ -848,6 +848,7 @@
       "secondFactorPrompt": "Enter the code sent to {{target}}",
       "secondFactorWrongCode": "The code is incorrect.",
       "secondFactorCancelled": "Sign-in was cancelled.",
+      "secondFactorFailed": "Two-step verification failed. ({{code}})",
       "secondFactorUnsupported": "This account's two-step verification method is not supported yet.",
       "signinRestricted": "Sign-in is unavailable because your organization account has been restricted. Please contact your organization's administrator or the operator.",
       "legacyKeyUnreachable": "You need to register a new encryption key to continue. Log in again to proceed to the registration.",
