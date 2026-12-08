@@ -146,6 +146,12 @@ export const getSecondFactorStatus = async (): Promise<{
 }> => {
   const user = webAuth().currentUser;
   if (user === null) return { enrolled: [], signedInWith: undefined };
+  // ほかの端末で登録や解除をしても、ブラウザが覚えている一覧は変わらないので、サーバーから読み直す
+  try {
+    await user.reload();
+  } catch (error) {
+    console.log(error);
+  }
   const token = await user.getIdTokenResult();
   return {
     enrolled: multiFactor(user).enrolledFactors.map(toInfo),
