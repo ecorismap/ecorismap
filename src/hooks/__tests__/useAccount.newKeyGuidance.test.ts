@@ -18,6 +18,11 @@ jest.mock('../../lib/firebase/mfa', () => ({ MFA_REQUIRED: 'auth/multi-factor-au
 jest.mock('../../lib/firebase/sign-in', () => ({ FBsignOut: jest.fn(), initFirebaseAuth: jest.fn() }));
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
 jest.mock('../../lib/crypto/legacyKeyCleanup', () => ({ purgeLegacyLocalKeys: jest.fn() }));
+jest.mock('../../lib/crypto/escrow', () => ({
+  restoreIdentityKeyFromEscrow: jest.fn(async () => false),
+  depositIdentityKeyIfNeeded: jest.fn(async () => undefined),
+  forgetIdentityKeyDeposit: jest.fn(),
+}));
 jest.mock('../../lib/crypto/migration', () => ({
   getKeyMigrationState: jest.fn(),
   beginNewIdentityKey: jest.fn(),
@@ -33,6 +38,7 @@ jest.mock('@react-native-firebase/auth', () => ({}));
 import { renderHook, act } from '@testing-library/react-hooks';
 import { FirebaseAuthTypes } from '@react-native-firebase/auth';
 import { useAccount } from '../useAccount';
+import * as escrow from '../../lib/crypto/escrow';
 import * as migration from '../../lib/crypto/migration';
 import { clearPublicKeyLedgerCache } from '../../lib/crypto';
 import { purgeLegacyLocalKeys } from '../../lib/crypto/legacyKeyCleanup';
@@ -152,5 +158,57 @@ describe('それ以外の状態では確認を出さない', () => {
     expect(result.current.accountFormState).toBe(form);
     expect(result.current.accountMessage).toBe(message);
     expectNoNewKey();
+  });
+});
+
+describe('この端末に鍵が無い利用者（migrated-need-restore）と、二段階認証で預けた鍵', () => {
+  beforeEach(() => {
+    mocked(escrow.restoreIdentityKeyFromEscrow).mockResolvedValue(false);
+  });
+
+  it('預かっている鍵を受け取れたら、PINを聞かずにログインを進める', async () => {
+    mocked(migration.getKeyMigrationState)
+      .mockResolvedValueOnce({ state: 'migrated-need-restore' })
+      .mockResolvedValueOnce({ state: 'migrated' });
+    mocked(escrow.restoreIdentityKeyFromEscrow).mockResolvedValue(true);
+
+    const { ret, result } = await initialize();
+
+    expect(ret.isOK).toBe(true);
+    expect(escrow.restoreIdentityKeyFromEscrow).toHaveBeenCalledWith('u1');
+    expect(result.current.accountFormState).toBe('loginUserAccount');
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('受け取れなければ、今までどおりPINでの復元へ進める', async () => {
+    mocked(migration.getKeyMigrationState).mockResolvedValue({ state: 'migrated-need-restore' });
+
+    const { ret, result } = await initialize();
+
+    expect(ret.isOK).toBe(false);
+    expect(migration.getKeyMigrationState).toHaveBeenCalledTimes(1);
+    expect(result.current.accountFormState).toBe('restoreEncryptKey');
+    expect(result.current.accountMessage).toBe('hooks.message.inputNewPinRestore');
+  });
+
+  it('端末に鍵がある利用者には受け取りを試さず、鍵の預け入れを裏で始める', async () => {
+    mocked(migration.getKeyMigrationState).mockResolvedValue({ state: 'migrated' });
+
+    const { ret } = await initialize();
+
+    expect(ret.isOK).toBe(true);
+    expect(escrow.restoreIdentityKeyFromEscrow).not.toHaveBeenCalled();
+    expect(escrow.depositIdentityKeyIfNeeded).toHaveBeenCalledWith('u1');
+  });
+
+  it('鍵が未登録の利用者には、受け取りも預け入れもしない', async () => {
+    mocked(migration.getKeyMigrationState).mockResolvedValue({ state: 'not-registered' });
+
+    const { ret, result } = await initialize();
+
+    expect(ret.isOK).toBe(false);
+    expect(escrow.restoreIdentityKeyFromEscrow).not.toHaveBeenCalled();
+    expect(escrow.depositIdentityKeyIfNeeded).not.toHaveBeenCalled();
+    expect(result.current.accountFormState).toBe('registEncryptPassword');
   });
 });

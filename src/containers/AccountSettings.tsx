@@ -10,6 +10,7 @@ import { useEncryptKeyResetConfirm } from '../hooks/useEncryptKeyResetConfirm';
 import { AccountSettingsContext } from '../contexts/AccountSettings';
 import { isClaudeConnectorAllowed, setClaudeConnectorAllowed } from '../lib/connector/permission';
 import { CLAUDE_DESKTOP_DOWNLOAD_URL, downloadConnectorExtension } from '../lib/connector/extension';
+import { depositCurrentUserIdentityKey } from '../lib/crypto/escrow';
 import * as mfa from '../lib/firebase/mfa';
 import { chooseSecondFactorMethod, enrollSecondFactorWithBackup } from './secondFactorEnrollFlow';
 
@@ -133,6 +134,8 @@ export default function AccountSettingsContainers({ navigation }: Props_AccountS
         });
         if (!remove) return;
         const removed = await mfa.unenrollSecondFactor(target.id);
+        // 残った要素の一覧で預け直す（外した要素では、サーバーはもう鍵を渡さない）
+        if (removed.isOK) void depositCurrentUserIdentityKey({ force: true });
         await AlertAsync(
           removed.isOK
             ? t('AccountSettings.second_factor.unenrolled')

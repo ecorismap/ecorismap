@@ -4,6 +4,7 @@ import { TextPromptAsync } from '../components/molecules/TextPromptAsync';
 import { TotpSecretView } from '../components/molecules/TotpSecretView';
 import { FUNC_MFA_ENROLL } from '../constants/AppConstants';
 import { t } from '../i18n/config';
+import { depositCurrentUserIdentityKey } from '../lib/crypto/escrow';
 import * as mfa from '../lib/firebase/mfa';
 import { toE164Japan } from '../utils/phoneNumber';
 
@@ -96,6 +97,8 @@ export const enrollSecondFactorWithBackup = async (
 ): Promise<void> => {
   const useTotp = first === 'totp';
   if (!(useTotp ? await enrollTotp() : await enrollSms())) return;
+  // 鍵を預ける（新しい端末でPINを聞かれなくなる）。裏で行い、失敗しても登録は成功のまま
+  void depositCurrentUserIdentityKey({ force: true });
   if (otherEnrolled) {
     await AlertAsync(t('AccountSettings.second_factor.enrolledBoth'));
     return;
@@ -109,6 +112,8 @@ export const enrollSecondFactorWithBackup = async (
   );
   if (!addBackup) return;
   if (useTotp ? await enrollSms() : await enrollTotp()) {
+    // 足した要素でも受け取れるよう、預け直す
+    void depositCurrentUserIdentityKey({ force: true });
     await AlertAsync(t('AccountSettings.second_factor.enrolledBoth'));
   }
 };

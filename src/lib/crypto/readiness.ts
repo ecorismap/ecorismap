@@ -1,6 +1,7 @@
 import { FUNC_ENCRYPTION } from '../../constants/AppConstants';
 import { auth } from '../firebase/firebase';
 import { getPublicKeyFromLedger } from '../firebase/publicKeys';
+import { depositIdentityKeyIfNeeded, restoreIdentityKeyFromEscrow } from './escrow';
 import { getKeyMigrationState, hasPendingNewKey } from './migration';
 
 /**
@@ -29,7 +30,20 @@ export const ensureEncryptionReady = async (): Promise<{ isOK: boolean; message:
     console.log('[ensureEncryptionReady] state check failed', e);
     return { isOK: false, message: 'error' };
   }
-  if (state.state === 'migrated') return { isOK: true, message: '' };
+  // この端末に鍵が無い: 二段階認証を通ったログインなら、預かっている鍵を受け取って続ける（PINを聞かない）
+  if (state.state === 'migrated-need-restore' && (await restoreIdentityKeyFromEscrow(uid))) {
+    try {
+      state = await getKeyMigrationState(uid);
+    } catch (e) {
+      console.log('[ensureEncryptionReady] state check failed', e);
+      return { isOK: false, message: 'error' };
+    }
+  }
+  if (state.state === 'migrated') {
+    // 二段階認証を登録した人の鍵を、まだなら預ける（裏で。失敗しても進める）
+    void depositIdentityKeyIfNeeded(uid);
+    return { isOK: true, message: '' };
+  }
   // 端末の鍵は台帳と一致している。古いのはKMSバックアップの世代だけで、案内はログイン時に出る
   if (state.state === 'needs-backup' && state.reason === 'backup-stale') return { isOK: true, message: '' };
   if (state.state === 'migrated-need-restore') return { isOK: false, message: 'not-localkey' };

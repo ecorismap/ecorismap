@@ -24,6 +24,11 @@ jest.mock('../../lib/firebase/sign-in', () => ({
 }));
 jest.mock('../../lib/crypto/legacyKeyCleanup', () => ({ purgeLegacyLocalKeys: jest.fn() }));
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
+jest.mock('../../lib/crypto/escrow', () => ({
+  restoreIdentityKeyFromEscrow: jest.fn(async () => false),
+  depositIdentityKeyIfNeeded: jest.fn(async () => undefined),
+  forgetIdentityKeyDeposit: jest.fn(),
+}));
 jest.mock('../../lib/crypto/migration', () => ({}));
 jest.mock('../../lib/crypto/backup', () => ({}));
 jest.mock('../../lib/crypto/keyStorage', () => ({
