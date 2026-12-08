@@ -365,3 +365,31 @@ describe('M-H6: プロジェクト設定の反映で、取得元が変わった�
     expect(order.indexOf('discard')).toBeLessThan(order.indexOf('tileMaps/setTileMapsAction'));
   });
 });
+
+// 共通（COMMON）レイヤは実行中のプロジェクトでは管理者しか編集できないので、開いた時点では編集レイヤにしない
+describe('プロジェクトを開くとき、COMMONレイヤを編集レイヤにしない', () => {
+  test('COMMONだけ active を外し、以前の書き間違いで残った activate キーを取り除く', async () => {
+    const stale = { activate: false } as Record<string, unknown>;
+    jest.spyOn(projectStore, 'downloadProjectSettings').mockResolvedValue({
+      isOK: true,
+      message: '',
+      data: settingsOf([
+        layer('common', { permission: 'COMMON', active: true, ...stale } as never),
+        layer('own', { permission: 'PUBLIC', active: true, ...stale } as never),
+      ]),
+    });
+    const store = makeStore([]);
+    const { result } = renderWithStore(store);
+    await act(async () => {
+      await result.current.downloadProjectSettings(project);
+    });
+    const setLayers = (store.dispatch as unknown as jest.Mock).mock.calls
+      .map(([action]) => action as { type: string; payload: LayerType[] })
+      .find((action) => action.type === 'layers/setLayersAction');
+    const byId = (id: string) => setLayers?.payload.find((l) => l.id === id);
+    expect(byId('common')?.active).toBe(false);
+    expect(byId('own')?.active).toBe(true);
+    expect(byId('common')).not.toHaveProperty('activate');
+    expect(byId('own')).not.toHaveProperty('activate');
+  });
+});

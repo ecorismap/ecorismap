@@ -1629,13 +1629,12 @@ export const useRepository = (): UseRepositoryReturnType & {
       const tileMapsFromSettings = dropUnsafeTileMaps(rawTileMapsFromSettings);
       await downloadDictionaries(project.id, layersFromSettings);
       await downloadStyle(project.id, tileMapsFromSettings);
-      //COMMONのactivateをfalseにする。
+      //COMMONは実行中のプロジェクトでは管理者しか編集できないので、管理者が編集レイヤのまま保存していても、
+      //開いた時点では編集レイヤにしない。以前は activate と書き間違えていて効いておらず、
+      //その誤ったキーが保存済みの設定に残っていることがあるので取り除く
       const updatedLayers = layersFromSettings.map((l) => {
-        if (l.permission === 'COMMON') {
-          return { ...l, activate: false };
-        } else {
-          return l;
-        }
+        const { activate: _staleActivate, ...layer } = l as LayerType & { activate?: unknown };
+        return layer.permission === 'COMMON' ? { ...layer, active: false } : layer;
       });
       const projectRegion = cloneDeep(settings.mapRegion);
       const mergedLayers = [...updatedLayers];
