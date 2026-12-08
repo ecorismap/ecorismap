@@ -1202,6 +1202,7 @@
       "secondFactorPrompt": "{{target}} へ送った確認コードを入力",
       "secondFactorWrongCode": "確認コードが違います。",
       "secondFactorCancelled": "ログインを取りやめました。",
+      "secondFactorFailed": "二段階認証で確認できませんでした。（{{code}}）",
       "secondFactorUnsupported": "このアカウントの二段階認証の方式には、まだ対応していません。",
       "signinRestricted": "組織アカウントの利用が制限されているため、ログインできません。組織の管理者または運営元にお問い合わせください。",
       "failSetProfile": "プロフィールの設定に失敗しました。",

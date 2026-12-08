@@ -286,7 +286,8 @@ export const useAccount = (): UseAccountReturnType => {
       setIsLoading(true);
       let { isOK: signInOK, message: signInMessage, authUser } = await firebase.signInWithEmail(email, password);
       setIsLoading(false);
-      if (signInMessage === mfa.MFA_REQUIRED) {
+      const viaSecondFactor = signInMessage === mfa.MFA_REQUIRED;
+      if (viaSecondFactor) {
         // パスワードは通った。二段階目（SMSの確認コード）を聞いてログインを完了する
         ({ isOK: signInOK, message: signInMessage, authUser } = await completeSecondFactor(setIsLoading));
         if (signInMessage === SECOND_FACTOR_CANCELLED) {
@@ -304,8 +305,14 @@ export const useAccount = (): UseAccountReturnType => {
           setAccountMessage(t('hooks.message.signinRestricted'));
           return { isOK: false, authUser: undefined };
         }
-        // パスワード違い・未登録は区別しない（メールアドレスの列挙対策）
-        setAccountMessage(authErrorMessage(signInMessage) ?? t('hooks.message.invalidEmailOrPassword'));
+        // パスワード違い・未登録は区別しない（メールアドレスの列挙対策）。
+        // 二段階目での失敗はパスワードが通ったあとなので、原因が分かるようにコードを見せる
+        setAccountMessage(
+          authErrorMessage(signInMessage) ??
+            (viaSecondFactor
+              ? t('hooks.message.secondFactorFailed', { code: signInMessage })
+              : t('hooks.message.invalidEmailOrPassword'))
+        );
         return { isOK: false, authUser: undefined };
       }
       if (!authUser.emailVerified) {
