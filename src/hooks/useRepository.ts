@@ -49,6 +49,7 @@ import { AlertAsync, ConfirmAsync, DataConflictConfirmAsync } from '../component
 import { exportDatabase, hasDictionaryTables, importDictionary } from '../utils/SQLite';
 import { ulid } from 'ulid';
 import { saveStyleToPmtilesDb } from '../utils/pmtilesLocalStore';
+import { pickProjectSettings } from '../utils/Project';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   collectPhotoReferences,
@@ -1623,7 +1624,10 @@ export const useRepository = (): UseRepositoryReturnType & {
         return { isOK: false, message, region: undefined };
       }
       //console.log(Object.keys(settings));
-      const { layers: layersFromSettings, tileMaps: rawTileMapsFromSettings, ...settings } = projectSettings;
+      // 端末の設定へ混ぜてよいのは、プロジェクト設定として決まっている項目だけ。設定は管理者（やClaudeコネクタ）が
+      // 書けるので、ほかの項目（位置の精度・接近通知・オフライン範囲など端末ごとの設定）が入っていても取り込まない
+      const { layers: layersFromSettings, tileMaps: rawTileMapsFromSettings } = projectSettings;
+      const settings = pickProjectSettings(projectSettings);
       //地図IDは保存先フォルダ名（TILE_FOLDER/{id}）になる。管理者が書き込める設定から来るため、
       //フォルダの外を指すIDの地図はスタイル保存・地図一覧への反映より前に取り除く
       const tileMapsFromSettings = dropUnsafeTileMaps(rawTileMapsFromSettings);

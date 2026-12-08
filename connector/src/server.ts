@@ -4,6 +4,9 @@ import type { Account } from './account.js';
 import { ConnectorError, EcorisMapReader } from './ecorismap.js';
 import { NotConnectedError, OutdatedConnectorError } from './firebase.js';
 import { FILTER_OPS } from './filters.js';
+import { PRESET_CATALOG } from './presets.js';
+import { catalogSummary, CUSTOM_FIELD_FORMATS } from './survey.js';
+import { SurveyProjectCreator } from './writer.js';
 import { CONNECTOR_VERSION } from './version.js';
 
 const MAX_LIMIT = 2000;
@@ -16,13 +19,15 @@ const text = (value: string, isError = false): ToolResult => ({ content: [{ type
 
 export const createServer = (account: Account): McpServer => {
   const reader = new EcorisMapReader(account);
+  const creator = new SurveyProjectCreator(account, reader, PRESET_CATALOG);
   const server = new McpServer({ name: 'ecorismap', version: CONNECTOR_VERSION });
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   /** ツールの結果をJSONの文字列で返す。想定内の失敗は isError で伝え、想定外は詳細を出さない。 */
-  const run = (fn: () => Promise<unknown>): Promise<ToolResult> => runContent(async () => text(JSON.stringify(await fn())));
+  const run = (fn: () => Promise<unknown>, failure?: string): Promise<ToolResult> =>
+    runContent(async () => text(JSON.stringify(await fn())), failure);
 
-  const runContent = async (fn: () => Promise<ToolResult>): Promise<ToolResult> => {
+  const runContent = async (fn: () => Promise<ToolResult>, failure = '読み取りに失敗しました'): Promise<ToolResult> => {
     try {
       return await fn();
     } catch (e) {
@@ -33,7 +38,7 @@ export const createServer = (account: Account): McpServer => {
       }
       if (e instanceof ConnectorError) return text(e.message, true);
       console.error('[ecorismap-connector]', e);
-      return text('読み取りに失敗しました', true);
+      return text(failure, true);
     }
   };
 
@@ -291,6 +296,109 @@ export const createServer = (account: Account): McpServer => {
           content: [{ type: 'text', text: JSON.stringify(summary) }, ...images.map((img): Content => ({ type: 'image', data: img.data, mimeType: img.mimeType }))],
         };
       })
+  );
+
+  const permissionSchema = z.enum(['PRIVATE', 'PUBLIC', 'COMMON']);
+
+  server.registerTool(
+    'list_survey_presets',
+    {
+      title: '調査用プロジェクトの部品',
+      description:
+        '調査用のプロジェクトを作るときに使える地図（maps）と野帳のレイヤ（layers）のプリセット、独自の項目で使える形式、公開範囲の意味を返す。' +
+        'draft_survey_project の前に呼んで、利用者の調査に合うものを選ぶ。',
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => run(async () => catalogSummary(PRESET_CATALOG))
+  );
+
+  server.registerTool(
+    'draft_survey_project',
+    {
+      title: '調査用プロジェクトの下書き',
+      description:
+        '新しい共有プロジェクト（地図・野帳のレイヤ・調査範囲・最初に表示する位置）の下書きを作り、内容の要約と draftId を返す。何も書き込まない。' +
+        '要約を利用者に見せて確認をとってから create_survey_project で作る。' +
+        '調査範囲（area）: 利用者が渡したファイルの形（GeoJSON の Polygon・MultiPolygon、座標は [経度, 緯度]）なら source=user-file で geometry、' +
+        '利用者が示した座標の四角なら source=user-coordinates で bbox [西, 南, 東, 北]。' +
+        '地名しか分からないときは source=place-name で center（最初に表示する位置）だけを渡す（推し量った境界を面にしない）。' +
+        'レイヤ（layers）: プリセットは preset（名前と公開範囲だけ変えられる）、独自のものは name・type・fields（format は ' +
+        CUSTOM_FIELD_FORMATS.join('・') +
+        '、LIST・RADIO・CHECK は choices が必須）。' +
+        '地図（maps）: 省略するとアプリの既定（陰影起伏図・地理院地図）。指定すると既定は入らないので、下地が要るなら std なども並べる。' +
+        '上にあるものほど上に重なる（衛星画像・標準地図はいつも一番下の背景）。preset か、独自のタイル（name・https の {z}/{x}/{y} を含む url。利用者が示したURLだけを使う）。' +
+        '作るのは新しいプロジェクトだけで、作った人（自分）がオーナーになる。メンバーはアプリで追加する。',
+      inputSchema: {
+        name: z.string().min(1).max(100).describe('プロジェクト名'),
+        abstract: z.string().max(2000).optional().describe('概要'),
+        maps: z
+          .array(
+            z.object({
+              preset: z.string().min(1).optional().describe('list_survey_presets の maps[].preset'),
+              name: z.string().min(1).optional().describe('独自の地図の名前'),
+              url: z.string().min(1).optional().describe('独自の地図のタイルURL（https・{z}/{x}/{y} を含む）'),
+              attribution: z.string().optional().describe('独自の地図の出典'),
+              visible: z.boolean().optional().describe('最初から表示するか（既定は表示。衛星画像・標準地図は非表示）'),
+            })
+          )
+          .max(15)
+          .optional()
+          .describe('地図（上から重なる順）。省略するとアプリの既定'),
+        layers: z
+          .array(
+            z.object({
+              preset: z.string().min(1).optional().describe('list_survey_presets の layers[].preset'),
+              name: z.string().min(1).optional().describe('レイヤ名（プリセットでは名前を変えるとき）'),
+              type: z.enum(['POINT', 'LINE', 'POLYGON', 'NONE']).optional().describe('独自のレイヤの種類（NONE は位置の無い記録）'),
+              permission: permissionSchema.optional().describe('公開範囲（既定はプリセットのまま。独自のレイヤは PUBLIC）'),
+              fields: z
+                .array(
+                  z.object({
+                    name: z.string().min(1),
+                    format: z.string().min(1).describe(CUSTOM_FIELD_FORMATS.join('・')),
+                    choices: z.array(z.string()).max(200).optional().describe('LIST・RADIO・CHECK の選択肢（CHECK の選択肢に半角カンマは使えない）'),
+                  })
+                )
+                .max(60)
+                .optional()
+                .describe('独自のレイヤの項目'),
+            })
+          )
+          .min(1)
+          .max(20)
+          .describe('野帳のレイヤ'),
+        area: z
+          .object({
+            source: z.enum(['user-file', 'user-coordinates', 'place-name']).describe('範囲の出どころ'),
+            geometry: z.record(z.string(), z.unknown()).optional().describe('GeoJSON の Polygon・MultiPolygon（Feature・FeatureCollection でもよい）'),
+            bbox: z.array(z.number()).length(4).optional().describe('[西の経度, 南の緯度, 東の経度, 北の緯度]'),
+            center: z.object({ latitude: z.number(), longitude: z.number() }).optional().describe('最初に表示する位置（地名から決めたとき）'),
+            zoom: z.number().int().min(1).max(18).optional().describe('center のときのズーム（既定14）'),
+            name: z.string().max(100).optional().describe('調査範囲の名称（既定「調査範囲」）'),
+          })
+          .describe('調査範囲か、最初に表示する位置'),
+      },
+      annotations: readOnly,
+    },
+    (input) => run(() => creator.draft(input), '下書きを作れませんでした')
+  );
+
+  server.registerTool(
+    'create_survey_project',
+    {
+      title: '調査用プロジェクトの作成',
+      description:
+        'draft_survey_project で作った下書きのとおりに、新しい共有プロジェクトをEcorisMapに作る（このPCで暗号化して保存し、読み戻して確かめる）。' +
+        '必ず下書きの要約を利用者に見せて、作ってよいと確認できてから呼ぶ。name には下書きと同じプロジェクト名を渡す。' +
+        '同じ draftId で呼び直しても、プロジェクトは1つしか作らない。',
+      inputSchema: {
+        draftId: z.string().min(1).describe('draft_survey_project の draftId'),
+        name: z.string().min(1).describe('作るプロジェクトの名前（下書きと同じもの。確認のため）'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ draftId, name }) => run(() => creator.create(draftId, name), 'プロジェクトを作れませんでした')
   );
 
   return server;

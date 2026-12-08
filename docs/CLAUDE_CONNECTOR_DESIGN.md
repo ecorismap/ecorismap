@@ -163,6 +163,22 @@ Firestore・Storage・ログイン（identitytoolkit）・すべてのcallable�
   `https://ecorismap.web.app/app/connector/EcorisMap.mcpb`）。いつも同じURLで最新版を配る。
   利用者の入口はWeb版のアカウント設定「Claudeデスクトップと接続」の手順画面（①Claudeデスクトップを入れる→②拡張機能をダウンロード→③Claudeから接続）。
   署名・配り方の経路（ファイルを配る／拡張機能ディレクトリ／組織プランの管理者配布）は未決。
+- **調査用プロジェクトの作成（0.3.0で実装・2026-12-08）**: `list_survey_presets`・`draft_survey_project`・`create_survey_project`。
+  書くのは**新しいプロジェクトだけ**（既存には書かない）。下書き（書き込まない・15分有効・利用者ごと）を利用者に見せ、
+  作成は draftId と同じ名前でだけ受け付ける（同じ下書きで2回呼ばれても1つしか作らない。1時間に5件まで）。
+  書く順番と形はアプリの createProject と同じ: project（DEK方式）→ keys/自分 → settings/default → 調査範囲の data（COMMON）。
+  Rules がプロジェクトの文書を `get()` するので、文書ごとに別々に書く。書いたあとに読み戻し（鍵を開けて DEK と対か、
+  設定と調査範囲が書いたとおりか）、途中の失敗や不一致では作りかけのプロジェクトを消す（配下はサーバーの関数が消す）。
+  中身は `connector/src/survey.ts` が組み立てる。アプリのプリセット（`src/presets/*.json`）をそのまま取り込み、
+  変換（createLayerFromPreset）・既定の地図・固定レイヤ（メモ・軌跡）はアプリから写した。食い違いは
+  `src/utils/__tests__/connectorSurvey.test.ts` がアプリの検査（checkLayerInputs・isLayerType・dropUnsafeTileMaps）で見る。
+  決めたこと（2026-12-08、ユーザー判断）: 野帳の公開範囲はプリセットのまま（PUBLIC）、既定の点・線・面レイヤは入れない、
+  調査範囲の面は利用者のファイル・座標からだけ作る（地名は最初に表示する位置だけ）、作成は1時間5件まで、
+  調査範囲は settings の mapRegion と COMMON の「調査範囲」レイヤの両方で持つ。
+  あわせてアプリ側は、プロジェクト設定から端末の設定へ取り込む項目を mapType・mapRegion・plugins・updatedAt に絞った
+  （設定を書ける経路が増えたため。`pickProjectSettings`）。
+  まだやっていないこと: 種名などの辞書（暗号化した SQLite を Storage に置く）、作るときのメンバーの招待、
+  調査範囲のファイル（KML・シェープファイル）をPCから読むこと。
 - **旧グループ方式のデータ**: コネクタでは読まない（Virgilへの依存を増やさない）。読めなかった件数だけ返す。
 
 ## 7. 試作（`connector/`）
