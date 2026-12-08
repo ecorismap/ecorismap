@@ -14,6 +14,9 @@ export const FUNC_ENCRYPTION: boolean = !USE_FIREBASE_EMULATOR;
 // 利用者が登録すると、二段階目に対応していない版（0.7.1以前）ではログインできなくなる。
 // ストア版でも出す（2026-12-07決定。見えるのは組織アカウントでログインした人だけ。docs/SERVER_MANAGED_KEY_DESIGN.md の9章）
 export const FUNC_MFA_ENROLL: boolean = true;
+// 二段階認証を登録した人の識別秘密鍵をサーバーに預け、新しい端末ではPINなしで受け取る（docs/SERVER_MANAGED_KEY_DESIGN.md の10章）。
+// サーバー側（functions の identity-key-func.ts とKMS鍵）が入るまでは、呼び出しが失敗してPINへ回るだけ
+export const FUNC_IDENTITY_KEY_ESCROW: boolean = true;
 export const CURRENT_TERMS_VERSION = '2026-08-01';
 
 export const COLOR = {

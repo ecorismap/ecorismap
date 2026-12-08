@@ -330,6 +330,38 @@ describe('[PUB] tileAccess / keyBackups / keyBackupAttempts 攻撃（既存テ�
     await firebase.assertFails(updateDoc(doc(db, `keyBackupAttempts/${uid1}`), { failCount: 0 }));
     await firebase.assertFails(deleteDoc(doc(db, `keyBackupAttempts/${uid1}`)));
   });
+
+  it('[A-PUB-36a] identityKeys: 本人でも預かりの鍵を読めない・書けない・消せない（Functions経由のみ）', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), `identityKeys/${uid1}`), { encPrivateKey: 'ENC', keyVersion: 1, factorIds: ['f1'] });
+    });
+    const db = ctx(uid1, 'test1').firestore();
+    await firebase.assertFails(getDoc(doc(db, `identityKeys/${uid1}`)));
+    await firebase.assertFails(getDocs(collection(db, 'identityKeys')));
+    // 預けたときの要素の一覧を書き換えられると、あとから足した要素で鍵を取り出せてしまう
+    await firebase.assertFails(updateDoc(doc(db, `identityKeys/${uid1}`), { factorIds: ['f1', 'attacker'] }));
+    await firebase.assertFails(setDoc(doc(db, `identityKeys/${uid1}`), { encPrivateKey: 'X', keyVersion: 1, factorIds: [] }));
+    await firebase.assertFails(deleteDoc(doc(db, `identityKeys/${uid1}`)));
+  });
+
+  it('[A-PUB-36b] identityKeys: 他人の預かりの鍵を読めない・作れない', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), `identityKeys/${uid1}`), { encPrivateKey: 'ENC', keyVersion: 1, factorIds: ['f1'] });
+    });
+    const db = ctx(uid5, 'test5').firestore();
+    await firebase.assertFails(getDoc(doc(db, `identityKeys/${uid1}`)));
+    await firebase.assertFails(setDoc(doc(db, `identityKeys/${uid5}`), { encPrivateKey: 'X', keyVersion: 1, factorIds: ['f'] }));
+  });
+
+  it('[A-PUB-36c] identityKeyAccess: 本人が回数制限の記録を書き換え・削除できない', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), `identityKeyAccess/${uid1}`), { count: 30, windowStart: Timestamp.now() });
+    });
+    const db = ctx(uid1, 'test1').firestore();
+    await firebase.assertFails(getDoc(doc(db, `identityKeyAccess/${uid1}`)));
+    await firebase.assertFails(updateDoc(doc(db, `identityKeyAccess/${uid1}`), { count: 0 }));
+    await firebase.assertFails(deleteDoc(doc(db, `identityKeyAccess/${uid1}`)));
+  });
 });
 
 describe('[PUB] ルート直下の未定義コレクション 攻撃', () => {

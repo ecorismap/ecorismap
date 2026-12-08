@@ -335,5 +335,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // 識別秘密鍵の預かり（二段階認証で取り出す）と、その回数制限の記録。
+    // 鍵はKMSで暗号化してあるが、クライアント直接アクセスは全面禁止。読み書きはFunctions(Admin SDK)経由のみ。
+    match /identityKeys/{uid} {
+      allow read, write: if false;
+    }
+    match /identityKeyAccess/{uid} {
+      allow read, write: if false;
+    }
+
   }
 }

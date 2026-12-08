@@ -3,6 +3,7 @@
  * 外部のサービスへは問い合わせない。
  */
 import { ensureEncryptionReady, isRegisteredUser } from '../../crypto/readiness';
+import { depositIdentityKeyIfNeeded, restoreIdentityKeyFromEscrow } from '../../crypto/escrow';
 import { getKeyMigrationState, hasPendingNewKey } from '../../crypto/migration';
 import { getPublicKeyFromLedger } from '../../firebase/publicKeys';
 
@@ -21,6 +22,10 @@ jest.mock('../../firebase/firebase', () => ({
   },
 }));
 jest.mock('../../firebase/publicKeys', () => ({ getPublicKeyFromLedger: jest.fn() }));
+jest.mock('../../crypto/escrow', () => ({
+  restoreIdentityKeyFromEscrow: jest.fn(),
+  depositIdentityKeyIfNeeded: jest.fn(),
+}));
 jest.mock('../../crypto/migration', () => ({
   getKeyMigrationState: jest.fn(),
   hasPendingNewKey: jest.fn(),
@@ -29,12 +34,16 @@ jest.mock('../../crypto/migration', () => ({
 const mockState = getKeyMigrationState as jest.MockedFunction<typeof getKeyMigrationState>;
 const mockHasPending = hasPendingNewKey as jest.MockedFunction<typeof hasPendingNewKey>;
 const mockLedger = getPublicKeyFromLedger as jest.MockedFunction<typeof getPublicKeyFromLedger>;
+const mockRestore = restoreIdentityKeyFromEscrow as jest.MockedFunction<typeof restoreIdentityKeyFromEscrow>;
+const mockDeposit = depositIdentityKeyIfNeeded as jest.MockedFunction<typeof depositIdentityKeyIfNeeded>;
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockFlags.FUNC_ENCRYPTION = true;
   mockAuth.currentUser = { uid: 'me' };
   mockHasPending.mockResolvedValue(false);
+  mockRestore.mockResolvedValue(false);
+  mockDeposit.mockResolvedValue(undefined);
 });
 
 describe('ensureEncryptionReady', () => {
@@ -91,6 +100,44 @@ describe('ensureEncryptionReady', () => {
     mockAuth.currentUser = null;
     expect(await ensureEncryptionReady()).toEqual({ isOK: false, message: 'not-signed-in' });
     expect(mockState).not.toHaveBeenCalled();
+  });
+});
+
+describe('ensureEncryptionReady と、二段階認証で預けた鍵', () => {
+  it('端末に鍵が無くても、預かっている鍵を受け取れたら通す（PINを聞かない）', async () => {
+    mockState.mockResolvedValueOnce({ state: 'migrated-need-restore' }).mockResolvedValueOnce({ state: 'migrated' });
+    mockRestore.mockResolvedValue(true);
+    expect(await ensureEncryptionReady()).toEqual({ isOK: true, message: '' });
+    expect(mockRestore).toHaveBeenCalledWith('me');
+    expect(mockState).toHaveBeenCalledTimes(2);
+  });
+
+  it('受け取れなければ、今までどおり not-localkey', async () => {
+    mockState.mockResolvedValue({ state: 'migrated-need-restore' });
+    expect(await ensureEncryptionReady()).toEqual({ isOK: false, message: 'not-localkey' });
+    expect(mockState).toHaveBeenCalledTimes(1);
+  });
+
+  it('受け取ったあとの判定が例外になったら error', async () => {
+    mockState.mockResolvedValueOnce({ state: 'migrated-need-restore' }).mockRejectedValueOnce(new Error('offline'));
+    mockRestore.mockResolvedValue(true);
+    expect(await ensureEncryptionReady()).toEqual({ isOK: false, message: 'error' });
+  });
+
+  it('端末に鍵があれば受け取りを試さず、預け入れを裏で始める', async () => {
+    mockState.mockResolvedValue({ state: 'migrated' });
+    await ensureEncryptionReady();
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(mockDeposit).toHaveBeenCalledWith('me');
+  });
+
+  it('未登録・未移行の利用者には、受け取りも預け入れもしない', async () => {
+    mockState.mockResolvedValue({ state: 'not-registered' });
+    await ensureEncryptionReady();
+    mockState.mockResolvedValue({ state: 'needs-migration' });
+    await ensureEncryptionReady();
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(mockDeposit).not.toHaveBeenCalled();
   });
 });
 

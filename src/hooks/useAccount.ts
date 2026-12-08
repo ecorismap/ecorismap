@@ -10,6 +10,7 @@ import { AccountFormStateType, UserType } from '../types';
 import { formattedInputs } from '../utils/Format';
 import { purgeLegacyLocalKeys } from '../lib/crypto/legacyKeyCleanup';
 import { clearPublicKeyLedgerCache } from '../lib/crypto';
+import * as escrow from '../lib/crypto/escrow';
 import * as migration from '../lib/crypto/migration';
 import * as keyBackup from '../lib/crypto/backup';
 import { deleteIdentityPrivateKey, deletePendingIdentityPrivateKey } from '../lib/crypto/keyStorage';
@@ -189,9 +190,20 @@ export const useAccount = (): UseAccountReturnType => {
     //暗号化の初期化。鍵の状態で分岐する（詳細は src/lib/crypto/migration.ts）
     if (!FUNC_ENCRYPTION) return { isOK: true };
     setIsLoading(true);
-    const migrationState = await migration.getKeyMigrationState(authUser.uid);
+    let migrationState = await migration.getKeyMigrationState(authUser.uid);
+    // この端末に鍵が無い: 二段階認証を通ったログインなら、預かっている鍵を受け取る（PINを聞かない）
+    if (
+      migrationState.state === 'migrated-need-restore' &&
+      (await escrow.restoreIdentityKeyFromEscrow(authUser.uid))
+    ) {
+      migrationState = await migration.getKeyMigrationState(authUser.uid);
+    }
     setIsLoading(false);
-    if (migrationState.state === 'migrated') return { isOK: true };
+    if (migrationState.state === 'migrated') {
+      // 二段階認証を登録した人の鍵を、まだなら預ける（裏で。失敗しても進める）
+      void escrow.depositIdentityKeyIfNeeded(authUser.uid);
+      return { isOK: true };
+    }
     if (migrationState.state === 'error') {
       setAccountMessage(t('hooks.message.errorInitEncrypt'));
       return { isOK: false };
@@ -367,6 +379,7 @@ export const useAccount = (): UseAccountReturnType => {
     // アカウント切替時に前ユーザーの公開鍵・DEK（復号済み秘密鍵を含む）をキャッシュに残さない。
     clearPublicKeyLedgerCache();
     projectStore.clearProjectCryptoCache();
+    escrow.forgetIdentityKeyDeposit();
     dispatch(setUserAction(userInitialState));
     dispatch(setProjectsAction(projectsInitialState));
   }, [dispatch]);
