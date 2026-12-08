@@ -139,19 +139,34 @@ export const finishSecondFactorSignIn = async (
   }
 };
 
+let refreshing: Promise<void> | undefined;
+
+/**
+ * 登録の一覧をサーバーから読み直す。ブラウザが覚えている一覧は、ほかの端末で登録や解除をしても変わらず、
+ * 古い一覧のまま外そうとすると、もう無い登録を指してしまう。
+ * ボタンを押してから読むと待たせるので、設定画面を開いたときに先に呼んでおく
+ */
+export const refreshSecondFactors = (): void => {
+  const user = webAuth().currentUser;
+  if (user === null || refreshing !== undefined) return;
+  refreshing = user
+    .reload()
+    // 圏外などで読み直せないときは、覚えている一覧で続ける
+    .catch((error) => console.log(error))
+    .finally(() => {
+      refreshing = undefined;
+    });
+};
+
 /** 登録済みの要素と、今のログインが二段階認証を通ったものかを返す */
 export const getSecondFactorStatus = async (): Promise<{
   enrolled: SecondFactorInfo[];
   signedInWith: string | undefined;
 }> => {
+  // 読み直しの途中なら終わるのを待つ（終わっていれば待たない）
+  await refreshing;
   const user = webAuth().currentUser;
   if (user === null) return { enrolled: [], signedInWith: undefined };
-  // ほかの端末で登録や解除をしても、ブラウザが覚えている一覧は変わらないので、サーバーから読み直す
-  try {
-    await user.reload();
-  } catch (error) {
-    console.log(error);
-  }
   const token = await user.getIdTokenResult();
   return {
     enrolled: multiFactor(user).enrolledFactors.map(toInfo),
