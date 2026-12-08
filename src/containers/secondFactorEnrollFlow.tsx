@@ -131,7 +131,7 @@ export const promptSecondFactorEnrollAfterLogin = async (): Promise<void> => {
     if (status.enrolled.length > 0) return;
     const method = await chooseSecondFactorMethod(
       t('AccountSettings.second_factor.text'),
-      `${t('AccountSettings.second_factor.loginPrompt')}\n\n${t('AccountSettings.second_factor.chooseMethod')}`,
+      t('AccountSettings.second_factor.loginPrompt'),
       t('AccountSettings.second_factor.later')
     );
     if (method === undefined) return;
