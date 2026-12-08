@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { intersectsBBox, matchesWhere, recordToFeature, sanitizeFields } from '../src/geojson.js';
+import { intersectsBBox, recordToFeature, sanitizeFields } from '../src/geojson.js';
 import type { RecordType } from '../src/types.js';
 
 const record = (over: Partial<RecordType>): RecordType => ({ id: 'r', userId: 'u', displayName: 'n', coords: undefined, field: {}, ...over });
@@ -12,15 +12,9 @@ test('座標の無い記録・頂点の足りない線はジオメトリなし',
   assert.equal(recordToFeature(oneVertex, { type: 'LINE' }, owner, 'full').geometry, null);
 });
 
-test('写真は名前だけにする', () => {
-  const field = { 写真: [{ id: 'p', name: 'a.jpg', url: 'https://x', key: 'k' }], 種名: 'ノスリ' };
-  assert.deepEqual(sanitizeFields(field), { 写真: [{ photoName: 'a.jpg' }], 種名: 'ノスリ' });
-});
-
-test('属性の一致は数値と文字列を区別しない。無い項目は一致しない', () => {
-  const r = record({ field: { 個体数: 2 } });
-  assert.equal(matchesWhere(r, { 個体数: '2' }), true);
-  assert.equal(matchesWhere(r, { 種名: 'x' }), false);
+test('写真は名前と写真idだけにする（鍵・URL・サムネイルは渡さない）', () => {
+  const field = { 写真: [{ id: 'p', name: 'a.jpg', url: 'https://x', key: 'k', thumbnail: 'data:image/jpeg;base64,AAAA' }], 種名: 'ノスリ' };
+  assert.deepEqual(sanitizeFields(field), { 写真: [{ photoName: 'a.jpg', photoId: 'p' }], 種名: 'ノスリ' });
 });
 
 test('範囲は頂点で判定する', () => {

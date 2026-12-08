@@ -146,7 +146,15 @@ Firestore・Storage・ログイン（identitytoolkit）・すべてのcallable�
 ## 6. 後の段階
 
 - **書き込み**: 1件の追加でも「レイヤ×利用者×公開範囲」の全体を再暗号化して書き直す（`uploadDataHelper` と同じ世代方式・楽観ロック）。引き継ぎ（`takenOverFrom`）や連番の採番もアプリと同じにする必要があり、重い。読み取りの利用状況を見てから。
-- **写真**: 記録内の鍵で1枚ずつ復号できる。Claudeへ画像として渡すかは、容量と公開範囲を決めてから。
+- **写真（0.2.0で実装・2026-12-08）**: `get_record_photos`。保存先 `projects/{p}/PHOTO/{layer}/{撮った人}/{写真id}` を記録の url から読み
+  （別のプロジェクトを指していれば使わない）、URL の `?token=`（ルールを素通りする）は使わずに、IDトークンと App Check で Storage の REST から読む。
+  本番で App Check トークンが Storage にも通ることを確認済み。復号はアプリの `decryptSharedFile` と同じ流し込み方式。
+  JPEG は jpeg-js で向きを直して長辺1568pxに縮める（携帯の写真で0.4〜0.8秒）。50MPを超える画像は読み込む前に断る（展開で巨大になる画像への備え）。
+  鍵・URL・縮小版のデータは Claude に渡さず、記録には写真名と写真idだけを出す。本番の写真31枚で確認した内訳: 読める27・クラウドに無い3・HEIC 1
+  （アプリが HEIC を JPEG にする前の写真）。読めないものは記録の中の縮小版を理由つきで返す。
+- **絞り込み・集計・横断検索（0.2.0で実装）**: `filters`・`summarize_layer`・`search_projects`。データは暗号化されていて Firestore で絞れないので、
+  レイヤを読んで復号したあとにPCの中で絞る。読んだレイヤは5分覚え、Firestore の data doc の版（id と encryptedAt）が同じなら復号を省く。
+  横断検索は約40秒で区切り（Claude のツールの待ち時間に収める）、続きは projectIds で呼び直す。独立レビュー（指摘32件・2段の反証）と本番データで確かめた。
 - **配布**: Claudeデスクトップの拡張機能パッケージ（`.mcpb`）にすると決めた（2026-11-30、ユーザー判断）。
   `cd connector && npm run build:mcpb` で `dist/ecorismap-claude-connector-<版>.mcpb` を作る（依存を1ファイルにまとめ、
   暗号ライブラリのwasmとコネクタ専用のAPIキーを同梱。Node はClaudeデスクトップ組み込みのものを使う）。

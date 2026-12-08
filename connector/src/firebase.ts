@@ -5,7 +5,6 @@ import type { Config } from './config.js';
 import type { Credentials } from './credentials.js';
 import { CONNECTOR_VERSION } from './version.js';
 
-/** 接続が無い・切れた。revoked=true はログイン情報の失効（保存済みの情報を捨てて接続し直してもらう）。 */
 /** 古い版のコネクタへの案内。利用者がそのまま読める文にする（Claude がこのまま伝える）。 */
 export const outdatedMessage = (minVersion: unknown): string =>
   `EcorisMapのClaude拡張機能が古くなっています（この版: ${CONNECTOR_VERSION}` +
@@ -13,6 +12,7 @@ export const outdatedMessage = (minVersion: unknown): string =>
   '）。EcorisMapのWeb版のアカウント設定「Claudeデスクトップと接続」から最新の拡張機能をダウンロードし、' +
   'インストールし直してください。接続し直す必要はありません';
 
+/** 接続が無い・切れた。revoked=true はログイン情報の失効（保存済みの情報を捨てて接続し直してもらう）。 */
 export class NotConnectedError extends Error {
   constructor(
     message: string,
@@ -135,6 +135,19 @@ export class Connection {
     }
     this.appCheckToken = { token: json.result.token, expiresAtMs: json.result.expireTimeMillis ?? Date.now() + 30 * 60 * 1000 };
     return this.appCheckToken;
+  }
+
+  /**
+   * Cloud Storage を本人の権限で読むための要求ヘッダー（REST）。
+   * 写真の保存先の URL にあるトークン（?token=）はルールを素通りするので使わず、IDトークンと App Check で読む。
+   */
+  async getStorageHeaders(): Promise<{ [name: string]: string }> {
+    const idToken = await this.getIdToken();
+    const appCheckToken = await this.getAppCheckToken(idToken.token);
+    return {
+      Authorization: `Firebase ${idToken.token}`,
+      ...(appCheckToken ? { 'X-Firebase-AppCheck': appCheckToken.token } : {}),
+    };
   }
 
   /** 本人の権限（Security Rules）で読む Firestore。Admin SDK は使わない。 */

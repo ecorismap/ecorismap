@@ -55,7 +55,9 @@ export type Config = {
   tokenEndpoint: string;
   /** コネクタ用 App Check トークンを発行する関数。エミュレータでは使わない（App Check を検査しないため） */
   appCheckEndpoint?: string;
-  emulator?: { host: string; authPort: number; firestorePort: number };
+  emulator?: { host: string; authPort: number; firestorePort: number; storagePort: number };
+  /** 写真を読む Cloud Storage（REST）。ルールは本人の権限で効く */
+  storage: { baseUrl: string; bucket: string };
   /** ログイン情報と鍵の保存先。production は macOS ならキーチェーン、それ以外はホーム下のファイル */
   credentialFile: string;
   useKeychain: boolean;
@@ -81,7 +83,8 @@ export const loadConfig = (): Config => {
       webUrl,
       webOrigin: new URL(webUrl).origin,
       tokenEndpoint: `http://${host}:9099/securetoken.googleapis.com/v1/token?key=${apiKey}`,
-      emulator: { host, authPort: 9099, firestorePort: 8080 },
+      emulator: { host, authPort: 9099, firestorePort: 8080, storagePort: 9199 },
+      storage: { baseUrl: `http://${host}:9199`, bucket: `${projectId}.appspot.com` },
       credentialFile: resolve(LOCAL_DIR, `credentials-${projectId}.json`),
       useKeychain: false,
     };
@@ -100,6 +103,7 @@ export const loadConfig = (): Config => {
     webOrigin,
     tokenEndpoint: `https://securetoken.googleapis.com/v1/token?key=${apiKey}`,
     appCheckEndpoint: `https://${REGION}-${PRODUCTION_PROJECT_ID}.cloudfunctions.net/getConnectorAppCheckToken`,
+    storage: { baseUrl: 'https://firebasestorage.googleapis.com', bucket: `${PRODUCTION_PROJECT_ID}.appspot.com` },
     credentialFile: resolve(homedir(), '.ecorismap-connector', `credentials-${PRODUCTION_PROJECT_ID}.json`),
     useKeychain: process.platform === 'darwin' && process.env.ECORISMAP_CONNECTOR_NO_KEYCHAIN !== '1',
   };
