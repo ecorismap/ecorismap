@@ -1,4 +1,4 @@
-import { ProjectType } from '../types';
+import { ProjectSettingsType, ProjectType } from '../types';
 import { formattedInputs } from './Format';
 
 export const hasOpened = (projectId: string | undefined): projectId is string => {
@@ -50,3 +50,16 @@ export const hasDuplicateMemberUid = (project: ProjectType) => {
   const uids = project.members.map((m) => m.uid).filter((uid): uid is string => !!uid);
   return new Set(uids).size !== uids.length;
 };
+
+/**
+ * プロジェクト設定のうち、開いた人の端末の設定へ取り込む項目（レイヤ・地図一覧は別に扱う）。
+ * 設定は管理者やClaudeコネクタが書けるので、決まった項目以外（端末ごとの設定の名前と同じ項目など）は取り込まない
+ */
+export const pickProjectSettings = (
+  settings: ProjectSettingsType
+): Pick<ProjectSettingsType, 'mapType' | 'mapRegion' | 'plugins' | 'updatedAt'> => ({
+  mapType: settings.mapType,
+  mapRegion: settings.mapRegion,
+  plugins: settings.plugins,
+  updatedAt: settings.updatedAt,
+});

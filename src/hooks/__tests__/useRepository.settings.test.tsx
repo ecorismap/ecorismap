@@ -393,3 +393,30 @@ describe('プロジェクトを開くとき、COMMONレイヤを編集レイヤ�
     expect(byId('own')).not.toHaveProperty('activate');
   });
 });
+
+// 設定は管理者やClaudeコネクタが書ける。端末ごとの設定の名前の項目が入っていても、開いた人の端末へは取り込まない
+describe('プロジェクトを開くとき、決まった項目だけを端末の設定へ取り込む', () => {
+  test('mapType・mapRegion・plugins・updatedAt 以外は取り込まない', async () => {
+    jest.spyOn(projectStore, 'downloadProjectSettings').mockResolvedValue({
+      isOK: true,
+      message: '',
+      data: {
+        ...settingsOf([]),
+        mapRegion: { latitude: 40, longitude: 141, latitudeDelta: 0.1, longitudeDelta: 0.1, zoom: 12 },
+        gpsAccuracy: 'LOW',
+        proximityAlert: { enabled: true },
+        isOffline: true,
+      } as unknown as ProjectSettingsType,
+    });
+    const store = makeStore([]);
+    const { result } = renderWithStore(store);
+    await act(async () => {
+      await result.current.downloadProjectSettings(project);
+    });
+    const edit = (store.dispatch as unknown as jest.Mock).mock.calls
+      .map(([action]) => action as { type: string; payload: Record<string, unknown> })
+      .find((action) => action.type === 'settings/editSettingsAction');
+    expect(Object.keys(edit?.payload ?? {}).sort()).toEqual(['mapRegion', 'mapType', 'plugins', 'projectRegion', 'updatedAt']);
+    expect(edit?.payload.mapRegion).toMatchObject({ latitude: 40, longitude: 141 });
+  });
+});

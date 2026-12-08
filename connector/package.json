@@ -1,8 +1,8 @@
 {
   "name": "ecorismap-claude-connector",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "EcorisMapの共有プロジェクトをClaudeデスクトップから読むローカルMCPサーバー（試作）",
+  "description": "EcorisMapの共有プロジェクトをClaudeデスクトップから読み、調査用のプロジェクトを作るローカルMCPサーバー",
   "type": "module",
   "scripts": {
     "start": "tsx src/index.ts",
@@ -19,6 +19,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "firebase": "^13.4.0",
     "jpeg-js": "^0.4.4",
+    "ulid": "^3.0.2",
     "virgil-crypto": "4.2.2",
     "zod": "^4.6.7"
   },

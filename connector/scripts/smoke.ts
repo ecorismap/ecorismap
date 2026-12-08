@@ -47,9 +47,9 @@ const call = async (name: string, args: object) => {
 
 const tools = (await client.listTools()).tools.map((t) => t.name).sort();
 check(
-  'ツールは接続2本＋読み取り6本',
+  'ツールは接続2本＋読み取り7本＋作成2本',
   tools.join() ===
-    'connect_ecorismap,disconnect_ecorismap,get_layer_records,get_project_layers,get_record_photos,list_projects,search_projects,summarize_layer',
+    'connect_ecorismap,create_survey_project,disconnect_ecorismap,draft_survey_project,get_layer_records,get_project_layers,get_record_photos,list_projects,list_survey_presets,search_projects,summarize_layer',
   tools
 );
 
@@ -228,6 +228,64 @@ check('読めない写真は理由を返す（画像は無し）', !broken.isErr
 check('写真の無い記録は断る', (await callRaw({ recordId: 'm2' })).isError === true);
 check('無い記録は断る', (await callRaw({ recordId: 'nope' })).isError === true);
 check('写真でない項目は断る', (await callRaw({ recordId: 'o2', field: '種名' })).isError === true);
+
+console.log('調査用プロジェクトの作成');
+const presets = (await call('list_survey_presets', {})).json as { maps: { preset: string }[]; layers: { preset: string; name: string }[] };
+check('プリセットの一覧（地図とレイヤ）', presets.maps.some((m) => m.preset === 'std') && presets.layers.some((l) => l.preset === 'preset-layer-plant-fieldnote'), presets.layers.map((l) => l.preset));
+const areaGeo = {
+  type: 'Feature',
+  properties: {},
+  geometry: { type: 'Polygon', coordinates: [[[141.80, 39.60], [141.82, 39.60], [141.82, 39.62], [141.80, 39.62]]] },
+};
+const draftArgs = {
+  name: 'スモーク調査2026',
+  abstract: 'コネクタから作成',
+  maps: [{ preset: 'preset-map-seamlessphoto' }, { preset: 'std' }],
+  layers: [
+    { preset: 'preset-layer-plant-fieldnote', permission: 'PRIVATE' },
+    { name: '哺乳類フィールドサイン', type: 'POINT', fields: [{ name: '種名', format: 'STRING' }, { name: '痕跡', format: 'CHECK', choices: ['糞', '足跡', '食痕'] }, { name: '確認日', format: 'DATESTRING' }] },
+  ],
+  area: { source: 'user-file', geometry: areaGeo, name: '対象事業実施区域' },
+};
+type Draft = { draftId: string; summary: { layers: { name: string; permission: string }[]; surveyArea: { parts: number; areaHa: number } | null; initialView: { zoom: number } }; warnings: string[] };
+const draft = (await call('draft_survey_project', draftArgs)).json as Draft;
+check('下書きは何も書かずに要約を返す', typeof draft?.draftId === 'string' && draft.summary.layers.length === 2 && draft.summary.surveyArea?.parts === 1 && draft.summary.layers[0].permission.startsWith('PRIVATE'), draft);
+check('辞書の語は載らないことを知らせる', draft.warnings.some((w) => /候補リスト（11759語）/.test(w)), draft.warnings);
+const projectsBefore = ((await call('list_projects', {})).json as { projectId: string }[]).length;
+check('下書きの段階ではプロジェクトは増えない', projectsBefore === ((await call('list_projects', {})).json as unknown[]).length);
+check('地名から推し量った範囲は面にしない', (await call('draft_survey_project', { ...draftArgs, area: { source: 'place-name', bbox: [141.8, 39.6, 141.9, 39.7] } })).isError);
+check('地名なら最初に表示する位置だけで作れる', !(await call('draft_survey_project', { ...draftArgs, area: { source: 'place-name', center: { latitude: 39.64, longitude: 141.95 } } })).isError);
+check('選択肢の無い CHECK は断る', (await call('draft_survey_project', { ...draftArgs, layers: [{ name: 'x', type: 'POINT', fields: [{ name: 'a', format: 'CHECK' }] }] })).isError);
+check('予約済みのレイヤ名は断る', (await call('draft_survey_project', { ...draftArgs, layers: [{ name: '軌跡', type: 'LINE', fields: [{ name: 'a', format: 'STRING' }] }] })).isError);
+check('名前が下書きと違えば作らない', (await call('create_survey_project', { draftId: draft.draftId, name: '別の名前' })).isError);
+check('無い下書きでは作らない', (await call('create_survey_project', { draftId: 'nope', name: draftArgs.name })).isError);
+const created = await call('create_survey_project', { draftId: draft.draftId, name: draftArgs.name });
+const createdJson = created.json as { projectId: string; layers: { name: string; layerId: string; type: string }[]; surveyAreaRecords: number };
+check('作成できる（Rulesを通り、読み戻して確かめる）', !created.isError && typeof createdJson?.projectId === 'string' && createdJson.surveyAreaRecords === 1, created.text);
+const again = (await call('create_survey_project', { draftId: draft.draftId, name: draftArgs.name })).json as { projectId: string; alreadyCreated?: boolean };
+check('同じ下書きで呼び直しても2つ目は作らない', again?.projectId === createdJson?.projectId && again.alreadyCreated === true, again);
+if (createdJson?.projectId) {
+  const pid = createdJson.projectId;
+  const mine = ((await call('list_projects', {})).json as { projectId: string; name?: string; role: string; readable: boolean }[]).find((p) => p.projectId === pid);
+  check('作ったプロジェクトが一覧に出て、自分がオーナー', mine?.readable === true && mine.name === draftArgs.name && mine.role === 'OWNER', mine);
+  const layers = (await call('get_project_layers', { projectId: pid })).json as { layerId: string; name: string; type: string; permission: string; fields: { name: string; format: string; choices?: string[] }[] }[];
+  check(
+    '野帳・調査範囲・メモ・軌跡のレイヤがある',
+    JSON.stringify(layers.map((l) => l.name)) === JSON.stringify(['植物フロラ野帳', '哺乳類フィールドサイン', '調査範囲', 'メモ', '軌跡']),
+    layers.map((l) => l.name)
+  );
+  check('独自の項目と選択肢が入る', JSON.stringify(layers.find((l) => l.name === '哺乳類フィールドサイン')?.fields.find((f) => f.name === '痕跡')?.choices) === '["糞","足跡","食痕"]');
+  const areaLayer = layers.find((l) => l.name === '調査範囲');
+  check('調査範囲は COMMON の面', areaLayer?.type === 'POLYGON' && areaLayer.permission === 'COMMON', areaLayer);
+  const areaRecords = (await call('get_layer_records', { projectId: pid, layerId: areaLayer?.layerId ?? '' })).json as { features: { geometry: { type: string; coordinates: number[][][] }; properties: Record<string, unknown> }[] };
+  const ring = areaRecords?.features[0]?.geometry.coordinates[0];
+  check(
+    '調査範囲の面が読める（閉じた環・名称つき）',
+    areaRecords?.features.length === 1 && areaRecords.features[0].geometry.type === 'Polygon' && ring?.length === 5 &&
+      JSON.stringify(ring[0]) === JSON.stringify(ring[4]) && areaRecords.features[0].properties.名称 === '対象事業実施区域',
+    areaRecords
+  );
+}
 
 console.log('接続の解除');
 check('解除できる', /解除しました/.test((await call('disconnect_ecorismap', {})).text));

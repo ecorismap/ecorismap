@@ -73,9 +73,10 @@ const manifest = {
   name: 'ecorismap',
   display_name: 'EcorisMap',
   version: CONNECTOR_VERSION,
-  description: 'EcorisMap の共有プロジェクトを Claude から読み取ります（読み取り専用）',
+  description: 'EcorisMap の共有プロジェクトを Claude から読み取り、調査用のプロジェクトを作ります',
   long_description:
     'EcorisMap の組織アカウントで参加している共有プロジェクトの一覧・レイヤ・記録（ポイント・ライン・ポリゴン）を、Claude デスクトップから読めるようにします。' +
+    '地図・野帳・調査範囲をそろえた新しい調査用プロジェクトも作れます（既存のプロジェクトには書き込みません）。' +
     '暗号化されたデータは、このパソコンの中だけで復号します。接続には EcorisMap の Web 版でのログインと、アカウント設定での許可が必要です。' +
     'Claude に読ませた内容は Anthropic のサービスで処理されます。',
   author: { name: 'EcorisMap' },
@@ -95,6 +96,9 @@ const manifest = {
     { name: 'summarize_layer', description: '項目ごとの件数や数の統計を出す（記録は返さない）' },
     { name: 'search_projects', description: '参加しているプロジェクトをまたいで記録を探す' },
     { name: 'get_record_photos', description: '記録の写真を画像として見る（このパソコンで復号する）' },
+    { name: 'list_survey_presets', description: '調査用プロジェクトに使える地図と野帳のプリセット' },
+    { name: 'draft_survey_project', description: '調査用プロジェクト（地図・野帳・調査範囲）の下書きを作る（書き込まない）' },
+    { name: 'create_survey_project', description: '確認した下書きのとおりに新しいプロジェクトを作る' },
   ],
   compatibility: { platforms: ['darwin', 'win32'], runtimes: { node: '>=20.0.0' } },
   keywords: ['EcorisMap', 'GIS', '野外調査'],
