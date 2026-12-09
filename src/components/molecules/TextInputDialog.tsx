@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyboardTypeOptions, Modal, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  KeyboardTypeOptions,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { Pressable } from '../atoms/Pressable';
 import { COLOR } from '../../constants/AppConstants';
 import { useDialogPresence } from './StyledDialog';
@@ -42,49 +52,71 @@ export const TextInputDialog = React.memo((props: Props) => {
 
   return (
     <Modal animationType="fade" visible={shown} transparent={true} onRequestClose={onCancel}>
-      {/* accessible={false}: 既定ではiOSで中身が1つの要素にまとまり、ボタンをVoiceOverやE2Eから個別に押せない */}
-      <Pressable style={styles.modalOverlay} onPress={onCancel} disablePressedAnimation accessible={false}>
-        <Pressable style={styles.modalCard} onPress={() => null} disablePressedAnimation accessible={false}>
-          <Text style={styles.title}>{title}</Text>
-          {message !== undefined && (
-            <Text testID="textdialog-message" style={styles.message}>
-              {message}
-            </Text>
-          )}
-          {content}
-          <TextInput
-            testID="textdialog-input"
-            style={styles.textInput}
-            value={text}
-            placeholder={placeholder}
-            placeholderTextColor={COLOR.GRAY3}
-            keyboardType={keyboardType}
-            textContentType={oneTimeCode ? 'oneTimeCode' : undefined}
-            autoComplete={oneTimeCode ? (Platform.OS === 'android' ? 'sms-otp' : 'one-time-code') : undefined}
-            autoFocus={true}
-            onChangeText={setText}
-            onSubmitEditing={submit}
-          />
-          <View style={styles.buttonRow}>
-            <Pressable testID="textdialog-cancel" style={[styles.buttonBase, styles.buttonCancel]} onPress={onCancel}>
-              <Text style={[styles.buttonTextBase, styles.buttonTextCancel]}>{t('common.cancel')}</Text>
-            </Pressable>
-            <Pressable
-              testID="textdialog-ok"
-              style={[styles.buttonBase, styles.buttonPrimary, submitDisabled && styles.buttonDisabled]}
-              disabled={submitDisabled}
-              onPress={submit}
+      {/* キーボードの分だけ表示域を縮める（iOS）。小さい画面（iPhone SEなど）でOKボタンがキーボードに隠れないようにする。
+          Androidは窓が自動で縮むので何もしない */}
+      <KeyboardAvoidingView style={styles.avoider} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {/* accessible={false}: 既定ではiOSで中身が1つの要素にまとまり、ボタンをVoiceOverやE2Eから個別に押せない */}
+        <Pressable style={styles.modalOverlay} onPress={onCancel} disablePressedAnimation accessible={false}>
+          <Pressable style={styles.modalCard} onPress={() => null} disablePressedAnimation accessible={false}>
+            <Text style={styles.title}>{title}</Text>
+            {/* 収まらないときは説明とQRコードの側を縮めてスクロールさせ、入力欄とボタンは常に見せる */}
+            <ScrollView
+              style={styles.body}
+              contentContainerStyle={styles.bodyContent}
+              keyboardShouldPersistTaps="handled"
             >
-              <Text style={[styles.buttonTextBase, styles.buttonTextPrimary]}>OK</Text>
-            </Pressable>
-          </View>
+              {message !== undefined && (
+                <Text testID="textdialog-message" style={styles.message}>
+                  {message}
+                </Text>
+              )}
+              {content}
+            </ScrollView>
+            <TextInput
+              testID="textdialog-input"
+              style={styles.textInput}
+              value={text}
+              placeholder={placeholder}
+              placeholderTextColor={COLOR.GRAY3}
+              keyboardType={keyboardType}
+              textContentType={oneTimeCode ? 'oneTimeCode' : undefined}
+              autoComplete={oneTimeCode ? (Platform.OS === 'android' ? 'sms-otp' : 'one-time-code') : undefined}
+              autoFocus={true}
+              onChangeText={setText}
+              onSubmitEditing={submit}
+            />
+            <View style={styles.buttonRow}>
+              <Pressable testID="textdialog-cancel" style={[styles.buttonBase, styles.buttonCancel]} onPress={onCancel}>
+                <Text style={[styles.buttonTextBase, styles.buttonTextCancel]}>{t('common.cancel')}</Text>
+              </Pressable>
+              <Pressable
+                testID="textdialog-ok"
+                style={[styles.buttonBase, styles.buttonPrimary, submitDisabled && styles.buttonDisabled]}
+                disabled={submitDisabled}
+                onPress={submit}
+              >
+                <Text style={[styles.buttonTextBase, styles.buttonTextPrimary]}>OK</Text>
+              </Pressable>
+            </View>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 });
 
 const styles = StyleSheet.create({
+  avoider: {
+    flex: 1,
+  },
+  body: {
+    flexGrow: 0,
+    flexShrink: 1,
+    width: '100%',
+  },
+  bodyContent: {
+    alignItems: 'center',
+  },
   buttonBase: {
     alignItems: 'center',
     borderRadius: 12,
@@ -133,6 +165,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLOR.WHITE,
     borderRadius: 20,
     elevation: 5,
+    maxHeight: '100%',
     maxWidth: 360,
     paddingHorizontal: 20,
     paddingVertical: 24,
@@ -147,6 +180,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLOR.MODAL_OVERLAY,
     flex: 1,
     justifyContent: 'center',
+    paddingVertical: 24,
   },
   textInput: {
     borderColor: COLOR.GRAY2,
