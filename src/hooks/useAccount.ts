@@ -198,6 +198,11 @@ export const useAccount = (): UseAccountReturnType => {
     ) {
       migrationState = await migration.getKeyMigrationState(authUser.uid);
     }
+    // 二段階認証を通ったのにPINを聞くのは、鍵がまだ預けられていないとき（登録の直後など）。理由を添える
+    const firstTimeWithSecondFactor =
+      migrationState.state === 'migrated-need-restore' &&
+      migrationState.reason === undefined &&
+      (await escrow.canUseIdentityKeyEscrow());
     setIsLoading(false);
     if (migrationState.state === 'migrated') {
       // 二段階認証を登録した人の鍵を、まだなら預ける（裏で。失敗しても進める）
@@ -226,7 +231,9 @@ export const useAccount = (): UseAccountReturnType => {
       setAccountMessage(
         migrationState.reason === 'stale-local-key'
           ? t('hooks.message.inputNewPinRestoreStaleKey')
-          : t('hooks.message.inputNewPinRestore')
+          : firstTimeWithSecondFactor
+            ? t('hooks.message.inputNewPinRestoreOnce')
+            : t('hooks.message.inputNewPinRestore')
       );
       setAccountFormState('restoreEncryptKey');
       return { isOK: false };
@@ -632,6 +639,8 @@ export const useAccount = (): UseAccountReturnType => {
         );
         return { isOK: false, retry: true };
       }
+      // 二段階認証を登録した人なら、復元した鍵をすぐ預ける（次の端末からPINを聞かない）
+      void escrow.depositIdentityKeyIfNeeded(user.uid);
       return { isOK: true };
     },
     [user.uid]

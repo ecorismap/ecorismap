@@ -35,6 +35,19 @@ const hasSecondFactorSession = async (): Promise<boolean> => {
 };
 
 /**
+ * 今のログインなら、鍵を預けたり受け取ったりできるか（二段階認証を通っているか）。
+ * PINを聞く画面で、今回だけ必要な理由を添えるかどうかの判断に使う
+ */
+export const canUseIdentityKeyEscrow = async (): Promise<boolean> => {
+  if (!enabled) return false;
+  try {
+    return await hasSecondFactorSession();
+  } catch {
+    return false;
+  }
+};
+
+/**
  * 預かっている鍵を受け取り、端末に保存する。受け取れたら true。
  * 二段階認証を通っていない・預かっていない・鍵が台帳の今の鍵と違う、のどれでも false（PINでの復元へ回る）。
  */

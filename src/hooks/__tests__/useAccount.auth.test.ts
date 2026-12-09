@@ -35,6 +35,7 @@ jest.mock('../../lib/crypto/legacyKeyCleanup', () => ({ purgeLegacyLocalKeys: je
 jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
 jest.mock('../../lib/crypto/escrow', () => ({
   restoreIdentityKeyFromEscrow: jest.fn(async () => false),
+  canUseIdentityKeyEscrow: jest.fn(async () => false),
   depositIdentityKeyIfNeeded: jest.fn(async () => undefined),
   forgetIdentityKeyDeposit: jest.fn(),
 }));
