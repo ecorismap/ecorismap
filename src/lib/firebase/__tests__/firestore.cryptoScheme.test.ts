@@ -190,6 +190,30 @@ describe('getAllProjects: 鍵の再共有待ちのプロジェクト', () => {
   });
 });
 
+describe('getAllProjects: プロジェクト doc の読み直し', () => {
+  it('一覧のクエリで読んだ平文フィールドを使い、プロジェクト doc を読み直さない（自分宛ての鍵だけ読む）', async () => {
+    serverProjects = { [PID]: dekProjectFS, p2: dekProjectFS };
+    serveProjectList([PID, 'p2']);
+
+    const res = await getAllProjects(OWNER);
+
+    expect(res.projects?.map((p) => [p.id, p.name])).toEqual([
+      [PID, 'P'],
+      ['p2', 'P'],
+    ]);
+    expect(projectDocReads(PID)).toBe(0);
+    expect(projectDocReads('p2')).toBe(0);
+    expect(mockedGetDoc.mock.calls.map(([path]) => path).sort()).toEqual([`projects/${PID}/keys/${OWNER}`, `projects/p2/keys/${OWNER}`].sort());
+  });
+
+  it('一覧を通らない復号（データの取得など）は、これまでどおりプロジェクト doc から方式を判別する', async () => {
+    const data = await decryptProjectData(new Date(), ['DEK_ENC'], OWNER, PID);
+
+    expect(data).toEqual({ name: 'P' });
+    expect(projectDocReads(PID)).toBe(1);
+  });
+});
+
 describe('getAllProjects: 旧方式のプロジェクト', () => {
   it('復号を試みず（鍵も読まず）、旧方式向けの案内と、開けなかったIDを返す', async () => {
     serverProjects = { g1: legacyProjectFS, g2: legacyProjectFS };

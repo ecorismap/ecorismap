@@ -100,16 +100,26 @@ const loadProjectDEKForCurrentUser = async (projectId: string, dekPublicKey?: st
   return dekPrivateKey;
 };
 
-/** プロジェクトの暗号方式とDEK鍵を取得（キャッシュ付き）。 */
-const getProjectCrypto = async (projectId: string): Promise<ProjectCrypto> => {
+/** プロジェクト doc の平文フィールドのうち、暗号方式の判別とDEKの照合に使うもの */
+type KnownProjectCrypto = Pick<ProjectFS, 'cryptoScheme' | 'ownerUid' | 'dekPublicKey'>;
+
+/**
+ * プロジェクトの暗号方式とDEK鍵を取得（キャッシュ付き）。
+ * known: 呼び出し元がサーバーから読んだばかりのプロジェクト doc を持っているときに渡す。
+ *   渡すと、同じ doc の読み直しをしない（一覧の取得では件数ぶんの読み取りが減る）。
+ */
+const getProjectCrypto = async (projectId: string, known?: KnownProjectCrypto): Promise<ProjectCrypto> => {
   // 暗号なしモードでは常に gzip のみ
   if (!FUNC_ENCRYPTION) return { scheme: 'plain' };
   const cached = projectCryptoCache.get(projectId);
   if (cached) return cached;
-  const snap = await perfTime('crypto: getDoc projects/{id} (cache miss)', () =>
-    getDoc(doc(firestore, 'projects', projectId))
-  );
-  const pdata = snap.data() as ProjectFS | undefined;
+  let pdata: KnownProjectCrypto | undefined = known;
+  if (pdata === undefined) {
+    const snap = await perfTime('crypto: getDoc projects/{id} (cache miss)', () =>
+      getDoc(doc(firestore, 'projects', projectId))
+    );
+    pdata = snap.data() as ProjectFS | undefined;
+  }
   // 旧方式は負キャッシュしない（別の端末で新方式へ移されたあと、古い判定のまま「開けない」にしないため）
   if (pdata?.cryptoScheme !== 'dek') return { scheme: 'legacy', ownerUid: pdata?.ownerUid };
   // dek: 公開鍵は平文、秘密鍵は keys/{uid} を unwrap して取得
@@ -140,8 +150,14 @@ const enc = async (data: any, _userId: string, projectId: string): Promise<strin
  * 方式分岐つき復号（復号できなければ undefined）。
  * DEKで開けない記録（鍵の再共有待ち、または旧方式のまま残った記録）は undefined を返す。
  */
-const dec = async (_encryptedAt: Date, encdata: string[], _userId: string, projectId: string): Promise<any> => {
-  const crypto = await getProjectCrypto(projectId);
+const dec = async (
+  _encryptedAt: Date,
+  encdata: string[],
+  _userId: string,
+  projectId: string,
+  known?: KnownProjectCrypto
+): Promise<any> => {
+  const crypto = await getProjectCrypto(projectId, known);
   if (crypto.scheme === 'plain') {
     try {
       return decodePlain(encdata);
@@ -379,8 +395,12 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
       // 旧方式（Virgilのグループ暗号）は、この版では復号を試みない（Virgilと通信しないため）。
       // 暗号なしモードは方式の印が無いので、そのまま復号（gzipの展開）する
       const isDekProject = cryptoScheme === 'dek';
+      // 一覧のクエリで読んだばかりの平文フィールドを渡し、プロジェクト doc の読み直しを省く
+      const known: KnownProjectCrypto = { cryptoScheme, ownerUid, dekPublicKey };
       const data =
-        isDekProject || !FUNC_ENCRYPTION ? await dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id) : undefined;
+        isDekProject || !FUNC_ENCRYPTION
+          ? await dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id, known)
+          : undefined;
       if (data === undefined) {
         if (isDekProject) unreadableDekCount++;
         else unreadableGroupIds.push(docSnapshot.id);
