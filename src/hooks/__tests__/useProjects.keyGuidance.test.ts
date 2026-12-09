@@ -21,7 +21,10 @@ jest.mock('react-redux', () => ({
 
 jest.mock('../../lib/crypto/migration', () => ({ getKeyMigrationState: jest.fn() }));
 jest.mock('../../lib/crypto/backup', () => ({ getKeyBackupStatus: jest.fn() }));
-jest.mock('../../lib/firebase/firestore', () => ({ getAllProjects: jest.fn() }));
+jest.mock('../../lib/firebase/firestore', () => ({
+  getAllProjects: jest.fn(),
+  getSettingsUpdatedAtMap: jest.fn(async () => ({})),
+}));
 jest.mock('../../lib/crypto/readiness', () => ({ ensureEncryptionReady: jest.fn() }));
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
 jest.mock('../../constants/AppConstants', () => ({ FUNC_ENCRYPTION: true }));

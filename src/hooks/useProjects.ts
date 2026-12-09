@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { AccountFormStateType, ProjectType, UserType } from '../types';
 import * as projectRepository from '../lib/firebase/firestore';
-import { setProjectsAction, updateProjectAction } from '../modules/projects';
+import { setProjectsAction, setProjectsSettingsEncryptedAtAction, updateProjectAction } from '../modules/projects';
 import { FUNC_ENCRYPTION } from '../constants/AppConstants';
 import { getKeyMigrationState, KeyMigrationState } from '../lib/crypto/migration';
 import { getKeyBackupStatus } from '../lib/crypto/backup';
@@ -118,6 +118,9 @@ export const useProjects = (): UseProjectsReturnType => {
   // 取得の世代。Firestoreの取得そのものは途中で止められないため、キャンセルは「結果を捨てる」ことで実現する。
   // 取得を始めるたび・キャンセルするたびに進め、終わった時点で世代が違えば結果を反映しない
   const fetchGenerationRef = useRef(0);
+  // 取得のたびに作り直さずに、いま表示している一覧を参照する（設定の更新日時の引き継ぎ用）
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
   // アーカイブ表示とソートは画面遷移後も維持するためReduxで永続化する
   const isShowArchive = useSelector(
     (state: RootState) => state.projectsUI?.isShowArchive ?? projectsUIInitialState.isShowArchive
@@ -193,13 +196,21 @@ export const useProjects = (): UseProjectsReturnType => {
             isOK,
             projects: fetchedProjects,
             message,
-          } = await projectRepository.getAllProjects(user.uid, false, includeArchived);
+          } = await projectRepository.getAllProjects(user.uid, false, includeArchived, {
+            // 設定の更新日時は件数ぶんの読み取りが要る（スマホ版で数秒）。一覧を先に出し、下で後から埋める
+            deferSettingsUpdatedAt: true,
+          });
           if (!isOK || fetchedProjects === undefined) {
             return { isOK: false, message };
           }
           // キャンセル後に届いた結果で一覧を置き換えない
           if (isCancelled()) return cancelledResult;
-          const updatedProjects = [...fetchedProjects];
+          // 設定の更新日時が届くまでは、いま表示している日時を引き継ぐ（空欄にせず、並びも動かさない）
+          const shownSettingsEncryptedAt = new Map(projectsRef.current.map((p) => [p.id, p.settingsEncryptedAt]));
+          const updatedProjects = fetchedProjects.map((project) => ({
+            ...project,
+            settingsEncryptedAt: shownSettingsEncryptedAt.get(project.id),
+          }));
           //nameでソート
 
           const sortedProjects = updatedProjects.sort((a, b) => {
@@ -208,6 +219,16 @@ export const useProjects = (): UseProjectsReturnType => {
             return 0; //同じ場合
           });
           dispatch(setProjectsAction(sortedProjects));
+          // 設定の更新日時を裏で取り、届いたら一覧へ反映する（待たない）。
+          // キャンセル・後から始めた取得があれば、古い取得の結果は反映しない
+          void projectRepository
+            .getSettingsUpdatedAtMap(sortedProjects.map((project) => project.id))
+            .then((settingsEncryptedAt) => {
+              if (isCancelled()) return;
+              dispatch(setProjectsSettingsEncryptedAtAction(settingsEncryptedAt));
+              perfReport('fetchProjects settings (background)');
+            })
+            .catch((e: unknown) => console.log('[fetchProjects] settings updatedAt error', e));
           // const perfEnd = performance.now();
           // console.log(`[PERF] === fetchProjects TOTAL: ${(perfEnd - perfStart).toFixed(0)}ms ===`);
 

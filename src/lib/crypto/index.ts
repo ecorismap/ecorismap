@@ -29,6 +29,22 @@ class UsersNotFoundError extends Error {
   }
 }
 
+// 端末の保管領域からの読み出しは1回100ミリ秒ほどかかる（Androidの実測）。一覧の取得では
+// プロジェクトの数だけ開封が同時に走るので、読み出し中の呼び出しは同じ読み出しの結果を待つ。
+// 読み終えたら捨てる（鍵をメモリに残さない。次の呼び出しは保管領域から読み直す）
+let inflightMyPrivateKey: { uid: string; promise: Promise<string | undefined> } | undefined;
+const loadMyPrivateKey = (uid: string): Promise<string | undefined> => {
+  if (inflightMyPrivateKey?.uid === uid) return inflightMyPrivateKey.promise;
+  const promise = loadIdentityPrivateKey(uid);
+  const entry = { uid, promise };
+  inflightMyPrivateKey = entry;
+  const release = () => {
+    if (inflightMyPrivateKey === entry) inflightMyPrivateKey = undefined;
+  };
+  promise.then(release, release);
+  return promise;
+};
+
 /**
  * DEK秘密鍵を指定メンバーの公開鍵でラップする。
  * @returns ラップ済み文字列（base64）。失敗時は throw（呼び出し元の catch で処理）。
@@ -63,7 +79,7 @@ export const unwrapDEK = async (
     const myUid = auth?.currentUser?.uid;
     if (!myUid) return undefined;
     const [myPrivateKey, wrapper] = await Promise.all([
-      perfTime('unwrap: loadIdentityPrivateKey (keychain)', () => loadIdentityPrivateKey(myUid)),
+      perfTime('unwrap: loadIdentityPrivateKey (keychain)', () => loadMyPrivateKey(myUid)),
       perfTime('unwrap: getPublicKeyFromLedger', () => getPublicKeyFromLedger(wrapperUid)),
     ]);
     if (myPrivateKey === undefined || wrapper === undefined) return undefined;

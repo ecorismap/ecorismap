@@ -33,6 +33,7 @@ import {
   getDocs,
   getDocsFromServer,
   getDocFromServer,
+  getDocFromCache,
   httpsCallable,
   query,
   runTransaction,
@@ -83,33 +84,73 @@ const loadProjectDEKForCurrentUser = async (projectId: string, dekPublicKey?: st
   const uid = auth?.currentUser?.uid;
   if (!uid) return undefined;
   const keyRef = doc(firestore, 'projects', projectId, 'keys', uid);
+
+  /** ラップを開封し、プロジェクトのDEK公開鍵と対かを確かめる。使えなければ undefined */
+  const openKey = async (keyData: ProjectKeyFS): Promise<string | undefined> => {
+    const dekPrivateKey = await perfTime('crypto: unwrapDEK (total)', () =>
+      unwrapDEK(keyData.encDek, keyData.wrapperUid, toDate(keyData.encryptedAt))
+    );
+    if (
+      dekPrivateKey !== undefined &&
+      dekPublicKey !== undefined &&
+      !(await perfTime('crypto: isDEKKeyPair', () => isDEKKeyPair(dekPrivateKey, dekPublicKey)))
+    ) {
+      console.warn(`DEK in keys/${uid} does not match the project's dekPublicKey: ${projectId}`);
+      return undefined;
+    }
+    return dekPrivateKey;
+  };
+
+  // 先に端末のキャッシュにある keys/{uid} を試す。スマホ版は読み取り1回に100ミリ秒ほどかかり、一覧の取得では
+  // プロジェクトの数だけ読むことになるため。キャッシュにあるのは包まれたままの鍵で、開封には端末の秘密鍵が要る。
+  // 包んだ人の署名はサーバーの台帳で確かめ、DEK公開鍵とも照合するので、古い・書き換えられたラップは採用されない。
+  // 開けなければ（自分の鍵を作り直して再共有を受けたあと等）、サーバーから読み直す
+  let cachedKeyData: ProjectKeyFS | undefined;
+  try {
+    const cachedSnap = await perfTime('crypto: getDocFromCache keys/{uid}', () => getDocFromCache(keyRef));
+    cachedKeyData = cachedSnap.data() as ProjectKeyFS | undefined;
+  } catch {
+    // キャッシュに無い（Web版は常に無い）: サーバーから読む
+  }
+  if (cachedKeyData !== undefined) {
+    const dekPrivateKey = await openKey(cachedKeyData);
+    if (dekPrivateKey !== undefined) return dekPrivateKey;
+  }
+
   const snap = await perfTime('crypto: getDoc keys/{uid}', () => getDoc(keyRef));
   const keyData = snap.data() as ProjectKeyFS | undefined;
   if (!keyData) return undefined;
-  const dekPrivateKey = await perfTime('crypto: unwrapDEK (total)', () =>
-    unwrapDEK(keyData.encDek, keyData.wrapperUid, toDate(keyData.encryptedAt))
-  );
+  // キャッシュと同じラップなら、開けないことは分かっている（再共有待ち）。開封をやり直さない
   if (
-    dekPrivateKey !== undefined &&
-    dekPublicKey !== undefined &&
-    !(await perfTime('crypto: isDEKKeyPair', () => isDEKKeyPair(dekPrivateKey, dekPublicKey)))
+    cachedKeyData !== undefined &&
+    cachedKeyData.encDek === keyData.encDek &&
+    cachedKeyData.wrapperUid === keyData.wrapperUid
   ) {
-    console.warn(`DEK in keys/${uid} does not match the project's dekPublicKey: ${projectId}`);
     return undefined;
   }
-  return dekPrivateKey;
+  return openKey(keyData);
 };
 
-/** プロジェクトの暗号方式とDEK鍵を取得（キャッシュ付き）。 */
-const getProjectCrypto = async (projectId: string): Promise<ProjectCrypto> => {
+/** プロジェクト doc の平文フィールドのうち、暗号方式の判別とDEKの照合に使うもの */
+type KnownProjectCrypto = Pick<ProjectFS, 'cryptoScheme' | 'ownerUid' | 'dekPublicKey'>;
+
+/**
+ * プロジェクトの暗号方式とDEK鍵を取得（キャッシュ付き）。
+ * known: 呼び出し元がサーバーから読んだばかりのプロジェクト doc を持っているときに渡す。
+ *   渡すと、同じ doc の読み直しをしない（一覧の取得では件数ぶんの読み取りが減る）。
+ */
+const getProjectCrypto = async (projectId: string, known?: KnownProjectCrypto): Promise<ProjectCrypto> => {
   // 暗号なしモードでは常に gzip のみ
   if (!FUNC_ENCRYPTION) return { scheme: 'plain' };
   const cached = projectCryptoCache.get(projectId);
   if (cached) return cached;
-  const snap = await perfTime('crypto: getDoc projects/{id} (cache miss)', () =>
-    getDoc(doc(firestore, 'projects', projectId))
-  );
-  const pdata = snap.data() as ProjectFS | undefined;
+  let pdata: KnownProjectCrypto | undefined = known;
+  if (pdata === undefined) {
+    const snap = await perfTime('crypto: getDoc projects/{id} (cache miss)', () =>
+      getDoc(doc(firestore, 'projects', projectId))
+    );
+    pdata = snap.data() as ProjectFS | undefined;
+  }
   // 旧方式は負キャッシュしない（別の端末で新方式へ移されたあと、古い判定のまま「開けない」にしないため）
   if (pdata?.cryptoScheme !== 'dek') return { scheme: 'legacy', ownerUid: pdata?.ownerUid };
   // dek: 公開鍵は平文、秘密鍵は keys/{uid} を unwrap して取得
@@ -140,8 +181,14 @@ const enc = async (data: any, _userId: string, projectId: string): Promise<strin
  * 方式分岐つき復号（復号できなければ undefined）。
  * DEKで開けない記録（鍵の再共有待ち、または旧方式のまま残った記録）は undefined を返す。
  */
-const dec = async (_encryptedAt: Date, encdata: string[], _userId: string, projectId: string): Promise<any> => {
-  const crypto = await getProjectCrypto(projectId);
+const dec = async (
+  _encryptedAt: Date,
+  encdata: string[],
+  _userId: string,
+  projectId: string,
+  known?: KnownProjectCrypto
+): Promise<any> => {
+  const crypto = await getProjectCrypto(projectId, known);
   if (crypto.scheme === 'plain') {
     try {
       return decodePlain(encdata);
@@ -329,7 +376,14 @@ export const getTileSignatures = async (urls: string[]) => {
   return merged;
 };
 
-export const getAllProjects = async (uid: string, excludeMember = false, includeArchived = false) => {
+export const getAllProjects = async (
+  uid: string,
+  excludeMember = false,
+  includeArchived = false,
+  // deferSettingsUpdatedAt: 設定の更新日時（settingsEncryptedAt）を取らずに返す。件数ぶんの読み取りが要り、
+  //   スマホ版では数秒かかるので、一覧の表示を待たせたくない呼び出し元は getSettingsUpdatedAtMap で後から取る
+  options: { deferSettingsUpdatedAt?: boolean } = {}
+) => {
   // const perfStart = performance.now();
   try {
     let q;
@@ -357,13 +411,15 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
 
     // 1. 設定の更新日時を全並列で取得
     // const settingsStart = performance.now();
-    const settingsResults = await perfWall(`2. settings updatedAt x${targetDocs.length} (parallel)`, () =>
-      Promise.all(
-        targetDocs.map((docSnapshot) =>
-          perfTime('settings: getSettingsUpdatedAt', () => getSettingsUpdatedAt(docSnapshot.id))
-        )
-      )
-    );
+    const settingsResults: (Date | undefined)[] = options.deferSettingsUpdatedAt
+      ? []
+      : await perfWall(`2. settings updatedAt x${targetDocs.length} (parallel)`, () =>
+          Promise.all(
+            targetDocs.map((docSnapshot) =>
+              perfTime('settings: getSettingsUpdatedAt', () => getSettingsUpdatedAt(docSnapshot.id))
+            )
+          )
+        );
     // const settingsEnd = performance.now();
     // console.log(`[PERF] Settings fetch (parallel): ${(settingsEnd - settingsStart).toFixed(0)}ms`);
 
@@ -379,8 +435,12 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
       // 旧方式（Virgilのグループ暗号）は、この版では復号を試みない（Virgilと通信しないため）。
       // 暗号なしモードは方式の印が無いので、そのまま復号（gzipの展開）する
       const isDekProject = cryptoScheme === 'dek';
+      // 一覧のクエリで読んだばかりの平文フィールドを渡し、プロジェクト doc の読み直しを省く
+      const known: KnownProjectCrypto = { cryptoScheme, ownerUid, dekPublicKey };
       const data =
-        isDekProject || !FUNC_ENCRYPTION ? await dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id) : undefined;
+        isDekProject || !FUNC_ENCRYPTION
+          ? await dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id, known)
+          : undefined;
       if (data === undefined) {
         if (isDekProject) unreadableDekCount++;
         else unreadableGroupIds.push(docSnapshot.id);
@@ -815,23 +875,44 @@ export const isSettingsUpdatedAtCurrent = async (
   return local === current || local === legacy;
 };
 
+/** 設定の更新日時をサーバーから読む。設定が無ければ undefined。読めなければ例外 */
+const readSettingsUpdatedAt = async (projectId: string): Promise<Date | undefined> => {
+  // サーバーから最新データを取得（キャッシュを使用しない）
+  const settingsQuery = query(
+    collection(firestore, 'projects', projectId, 'settings'),
+    where('__name__', '==', 'default')
+  );
+  const snap = await getDocsFromServer(settingsQuery);
+  if (snap.empty) return undefined;
+  const settings = snap.docs[0].data() as ProjectSettingsFS;
+  return toDate(settings.encryptedAt);
+};
+
+/**
+ * 複数のプロジェクトの設定の更新日時をまとめて取る（一覧を先に表示し、後から日時を埋める用）。
+ * 戻り値は読めたプロジェクトだけを持つ。設定が無いプロジェクトは null。
+ * 読めなかったプロジェクトは入れない（呼び出し元が、表示中の日時を消さずに済むように）。
+ */
+export const getSettingsUpdatedAtMap = async (projectIds: string[]): Promise<Record<string, Date | null>> => {
+  const result: Record<string, Date | null> = {};
+  await perfWall(`settings updatedAt x${projectIds.length} (background)`, () =>
+    Promise.all(
+      projectIds.map(async (projectId) => {
+        try {
+          const updatedAt = await perfTime('settings: getSettingsUpdatedAt', () => readSettingsUpdatedAt(projectId));
+          result[projectId] = updatedAt ?? null;
+        } catch (error) {
+          console.log('[getSettingsUpdatedAtMap] error', projectId, error);
+        }
+      })
+    )
+  );
+  return result;
+};
+
 export const getSettingsUpdatedAt = async (projectId: string): Promise<Date | undefined> => {
   try {
-    // サーバーから最新データを取得（キャッシュを使用しない）
-    const settingsQuery = query(
-      collection(firestore, 'projects', projectId, 'settings'),
-      where('__name__', '==', 'default')
-    );
-    const snap = await getDocsFromServer(settingsQuery);
-
-    if (snap.empty) {
-      return undefined;
-    }
-
-    // データをプロジェクト設定型として取得
-    const settings = snap.docs[0].data() as ProjectSettingsFS;
-    // encryptedAt フィールドを Date に変換して返す
-    return toDate(settings.encryptedAt);
+    return await readSettingsUpdatedAt(projectId);
   } catch (error) {
     console.error('設定更新日時取得エラー:', error);
     return undefined;

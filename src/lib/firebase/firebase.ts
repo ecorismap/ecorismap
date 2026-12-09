@@ -40,6 +40,7 @@ export {
   setDoc,
   getDocsFromServer,
   getDocFromServer,
+  getDocFromCache,
   updateDoc,
   runTransaction,
 } from '@react-native-firebase/firestore';

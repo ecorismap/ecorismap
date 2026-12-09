@@ -4,7 +4,7 @@
  */
 import { act, renderHook } from '@testing-library/react-hooks';
 import { useProjects } from '../useProjects';
-import { getAllProjects } from '../../lib/firebase/firestore';
+import { getAllProjects, getSettingsUpdatedAtMap } from '../../lib/firebase/firestore';
 import { ensureEncryptionReady } from '../../lib/crypto/readiness';
 import { ProjectType } from '../../types';
 
@@ -12,7 +12,7 @@ const mockDispatch = jest.fn();
 const mockUser = { uid: 'user-uid', email: 'user@example.com', displayName: 'user', photoURL: null };
 const mockState = {
   user: mockUser,
-  projects: [{ id: 'p1', name: 'P1' }],
+  projects: [{ id: 'p1', name: 'P1' }] as { id: string; name: string; settingsEncryptedAt?: Date }[],
   favoriteProjects: { projectIds: [], showOnlyFavorites: false },
   projectsUI: undefined,
   settings: { projectId: undefined },
@@ -24,12 +24,16 @@ jest.mock('react-redux', () => ({
 }));
 jest.mock('../../lib/crypto/migration', () => ({ getKeyMigrationState: jest.fn() }));
 jest.mock('../../lib/crypto/backup', () => ({ getKeyBackupStatus: jest.fn() }));
-jest.mock('../../lib/firebase/firestore', () => ({ getAllProjects: jest.fn() }));
+jest.mock('../../lib/firebase/firestore', () => ({
+  getAllProjects: jest.fn(),
+  getSettingsUpdatedAtMap: jest.fn(async () => ({})),
+}));
 jest.mock('../../lib/crypto/readiness', () => ({ ensureEncryptionReady: jest.fn() }));
 jest.mock('../../i18n/config', () => ({ t: jest.fn((key: string) => key) }));
 jest.mock('../../constants/AppConstants', () => ({ FUNC_ENCRYPTION: false }));
 
 const mockGetAllProjects = getAllProjects as jest.MockedFunction<typeof getAllProjects>;
+const mockGetSettingsMap = getSettingsUpdatedAtMap as jest.MockedFunction<typeof getSettingsUpdatedAtMap>;
 const mockEnsureReady = ensureEncryptionReady as jest.MockedFunction<typeof ensureEncryptionReady>;
 
 const setProjectsPayloads = () =>
@@ -41,6 +45,8 @@ const setProjectsPayloads = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockEnsureReady.mockResolvedValue({ isOK: true, message: '' });
+  mockGetSettingsMap.mockResolvedValue({});
+  mockState.projects = [{ id: 'p1', name: 'P1' }];
 });
 
 describe('A-M2: fetchProjects は取得前に一覧を空にしない', () => {
@@ -178,5 +184,84 @@ describe('fetchProjects のキャンセル', () => {
       .filter((action) => action.type === 'projectsUI/setShowArchive')
       .map((action) => action.payload);
     expect(archiveActions).toEqual([true, false]);
+  });
+});
+
+describe('設定の更新日時は一覧を出したあとで埋める', () => {
+  const settingsPayloads = () =>
+    mockDispatch.mock.calls
+      .map(([action]) => action)
+      .filter((action) => action.type === 'projects/setProjectsSettingsEncryptedAtAction')
+      .map((action) => action.payload);
+  const flush = () => act(async () => undefined);
+
+  it('一覧の取得は設定の更新日時を待たず、届くまでは表示中の日時を引き継ぐ', async () => {
+    const shown = new Date('2026-01-01T00:00:00Z');
+    mockState.projects = [{ id: 'p1', name: 'P1', settingsEncryptedAt: shown }];
+    mockGetAllProjects.mockResolvedValue({
+      isOK: true,
+      message: '',
+      projects: [
+        { id: 'p1', name: 'P1' },
+        { id: 'p2', name: 'P2' },
+      ] as ProjectType[],
+    });
+    // 設定の更新日時は届かないまま
+    mockGetSettingsMap.mockReturnValue(new Promise(() => undefined));
+    const { result } = renderHook(() => useProjects());
+
+    const res = await result.current.fetchProjects(false);
+
+    expect(res.isOK).toBe(true);
+    expect(mockGetAllProjects).toHaveBeenCalledWith('user-uid', false, false, { deferSettingsUpdatedAt: true });
+    expect(setProjectsPayloads()).toEqual([
+      [
+        { id: 'p1', name: 'P1', settingsEncryptedAt: shown },
+        { id: 'p2', name: 'P2', settingsEncryptedAt: undefined },
+      ],
+    ]);
+    expect(mockGetSettingsMap).toHaveBeenCalledWith(['p1', 'p2']);
+    expect(settingsPayloads()).toEqual([]);
+  });
+
+  it('届いた設定の更新日時を一覧へ反映する', async () => {
+    const latest = new Date('2026-12-01T00:00:00Z');
+    mockGetAllProjects.mockResolvedValue({ isOK: true, message: '', projects: [{ id: 'p1', name: 'P1' }] as ProjectType[] });
+    mockGetSettingsMap.mockResolvedValue({ p1: latest });
+    const { result } = renderHook(() => useProjects());
+
+    await result.current.fetchProjects(false);
+    await flush();
+
+    expect(settingsPayloads()).toEqual([{ p1: latest }]);
+  });
+
+  it('届く前にキャンセルしたら、遅れて届いた日時を反映しない', async () => {
+    let resolveMap!: (map: Record<string, Date | null>) => void;
+    mockGetAllProjects.mockResolvedValue({ isOK: true, message: '', projects: [{ id: 'p1', name: 'P1' }] as ProjectType[] });
+    mockGetSettingsMap.mockReturnValue(new Promise((resolve) => (resolveMap = resolve)));
+    const { result } = renderHook(() => useProjects());
+
+    await act(async () => {
+      await result.current.fetchProjects(false);
+    });
+    act(() => result.current.cancelFetchProjects());
+    resolveMap({ p1: new Date() });
+    await flush();
+
+    expect(settingsPayloads()).toEqual([]);
+  });
+
+  it('設定の更新日時を取れなくても、一覧の取得は成功のまま', async () => {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    mockGetAllProjects.mockResolvedValue({ isOK: true, message: '', projects: [{ id: 'p1', name: 'P1' }] as ProjectType[] });
+    mockGetSettingsMap.mockRejectedValue(new Error('unavailable'));
+    const { result } = renderHook(() => useProjects());
+
+    const res = await result.current.fetchProjects(false);
+    await flush();
+
+    expect(res.isOK).toBe(true);
+    expect(settingsPayloads()).toEqual([]);
   });
 });
