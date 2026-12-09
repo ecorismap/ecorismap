@@ -22,6 +22,7 @@ import { ulid } from 'ulid';
 import { isLoggedIn } from '../utils/Account';
 import { t } from '../i18n/config';
 import { ensureEncryptionReady } from '../lib/crypto/readiness';
+import { perfReport, perfReset, perfWall } from '../utils/perfLog';
 
 /** 鍵の状態に応じて誘導する暗号化キーのフォームと、そこで表示するメッセージ */
 export type KeyGuidanceType = {
@@ -143,7 +144,8 @@ export const useProjects = (): UseProjectsReturnType => {
     async (includeArchived: boolean = isShowArchive) => {
       if (!isLoggedIn(user)) return { isOK: false, message: t('hooks.message.pleaseLogin') };
 
-      // const perfStart = performance.now();
+      perfReset();
+      const perfStart = performance.now();
       const generation = ++fetchGenerationRef.current;
       const isCancelled = () => fetchGenerationRef.current !== generation;
       const cancelledResult = { isOK: false, message: '', cancelled: true };
@@ -152,7 +154,9 @@ export const useProjects = (): UseProjectsReturnType => {
         const result = await (async () => {
           // 暗号を使える状態か（端末に現行の鍵があるか）
           {
-            const { isOK: readyOK, message: readyMessage } = await ensureEncryptionReady();
+            const { isOK: readyOK, message: readyMessage } = await perfWall('0. ensureEncryptionReady', () =>
+              ensureEncryptionReady()
+            );
             if (!readyOK) {
               if (readyMessage === 'not-localkey') {
                 // 端末に鍵がない復帰セッション（機種変更でアプリデータだけ引き継がれた場合等）:
@@ -211,7 +215,9 @@ export const useProjects = (): UseProjectsReturnType => {
           // バックアップの再作成・古い鍵の復元が必要な状態を検知し、呼び出し元でログイン時と同じフォームへ誘導する
           let keyGuidance: KeyGuidanceType | undefined;
           if (FUNC_ENCRYPTION) {
-            const migrationState = await getKeyMigrationState(user.uid);
+            const migrationState = await perfWall('4. getKeyMigrationState (2nd)', () =>
+              getKeyMigrationState(user.uid)
+            );
             const guidance = resolveKeyGuidance(migrationState);
             if (guidance !== undefined && (await isGuidanceReachable(migrationState))) keyGuidance = guidance;
           }
@@ -223,6 +229,7 @@ export const useProjects = (): UseProjectsReturnType => {
         if (isCancelled()) return cancelledResult;
         return { isOK: false, message: e.message };
       } finally {
+        perfReport(`fetchProjects TOTAL ${(performance.now() - perfStart).toFixed(0)}ms`);
         // キャンセル済みなら表示は cancelFetchProjects か後続の取得が持っている
         if (!isCancelled()) setIsLoading(false);
       }

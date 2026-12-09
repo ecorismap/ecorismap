@@ -44,6 +44,7 @@ import {
   firebaseReady,
 } from './firebase';
 import { t } from '../../i18n/config';
+import { perfTime, perfWall } from '../../utils/perfLog';
 
 // ============================================================================
 // 暗号方式の分岐とDEK（エンベロープ暗号）の鍵管理
@@ -82,11 +83,17 @@ const loadProjectDEKForCurrentUser = async (projectId: string, dekPublicKey?: st
   const uid = auth?.currentUser?.uid;
   if (!uid) return undefined;
   const keyRef = doc(firestore, 'projects', projectId, 'keys', uid);
-  const snap = await getDoc(keyRef);
+  const snap = await perfTime('crypto: getDoc keys/{uid}', () => getDoc(keyRef));
   const keyData = snap.data() as ProjectKeyFS | undefined;
   if (!keyData) return undefined;
-  const dekPrivateKey = await unwrapDEK(keyData.encDek, keyData.wrapperUid, toDate(keyData.encryptedAt));
-  if (dekPrivateKey !== undefined && dekPublicKey !== undefined && !(await isDEKKeyPair(dekPrivateKey, dekPublicKey))) {
+  const dekPrivateKey = await perfTime('crypto: unwrapDEK (total)', () =>
+    unwrapDEK(keyData.encDek, keyData.wrapperUid, toDate(keyData.encryptedAt))
+  );
+  if (
+    dekPrivateKey !== undefined &&
+    dekPublicKey !== undefined &&
+    !(await perfTime('crypto: isDEKKeyPair', () => isDEKKeyPair(dekPrivateKey, dekPublicKey)))
+  ) {
     console.warn(`DEK in keys/${uid} does not match the project's dekPublicKey: ${projectId}`);
     return undefined;
   }
@@ -99,7 +106,9 @@ const getProjectCrypto = async (projectId: string): Promise<ProjectCrypto> => {
   if (!FUNC_ENCRYPTION) return { scheme: 'plain' };
   const cached = projectCryptoCache.get(projectId);
   if (cached) return cached;
-  const snap = await getDoc(doc(firestore, 'projects', projectId));
+  const snap = await perfTime('crypto: getDoc projects/{id} (cache miss)', () =>
+    getDoc(doc(firestore, 'projects', projectId))
+  );
   const pdata = snap.data() as ProjectFS | undefined;
   // 旧方式は負キャッシュしない（別の端末で新方式へ移されたあと、古い判定のまま「開けない」にしないため）
   if (pdata?.cryptoScheme !== 'dek') return { scheme: 'legacy', ownerUid: pdata?.ownerUid };
@@ -144,7 +153,8 @@ const dec = async (_encryptedAt: Date, encdata: string[], _userId: string, proje
   if (crypto.scheme !== 'dek' || !crypto.dekPrivateKey) return undefined;
   try {
     // try内でawaitしないと復号エラーをcatchできない（rejectされたPromiseをそのまま返してしまう）。
-    return await decryptWithDEK(encdata, crypto.dekPrivateKey);
+    const dekPrivateKey = crypto.dekPrivateKey;
+    return await perfTime('crypto: decryptWithDEK', () => decryptWithDEK(encdata, dekPrivateKey));
   } catch (e) {
     return undefined;
   }
@@ -331,7 +341,7 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
 
     // 常にサーバーから最新データを取得（プロジェクト一覧は最新情報が重要）
     // const firebaseStart = performance.now();
-    const querySnapshot = await getDocsFromServer(q);
+    const querySnapshot = await perfWall('1. list query (getDocsFromServer)', () => getDocsFromServer(q));
     // const firebaseEnd = performance.now();
     // console.log(`[PERF] Firebase getDocsFromServer: ${(firebaseEnd - firebaseStart).toFixed(0)}ms (${querySnapshot.docs.length} projects)`);
 
@@ -347,7 +357,13 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
 
     // 1. 設定の更新日時を全並列で取得
     // const settingsStart = performance.now();
-    const settingsResults = await Promise.all(targetDocs.map((docSnapshot) => getSettingsUpdatedAt(docSnapshot.id)));
+    const settingsResults = await perfWall(`2. settings updatedAt x${targetDocs.length} (parallel)`, () =>
+      Promise.all(
+        targetDocs.map((docSnapshot) =>
+          perfTime('settings: getSettingsUpdatedAt', () => getSettingsUpdatedAt(docSnapshot.id))
+        )
+      )
+    );
     // const settingsEnd = performance.now();
     // console.log(`[PERF] Settings fetch (parallel): ${(settingsEnd - settingsStart).toFixed(0)}ms`);
 
@@ -387,7 +403,7 @@ export const getAllProjects = async (uid: string, excludeMember = false, include
       }
     });
 
-    const projects = await Promise.all(result);
+    const projects = await perfWall(`3. key + decrypt x${targetDocs.length} (parallel)`, () => Promise.all(result));
     // const decryptEnd = performance.now();
     // console.log(`[PERF] Decrypt all projects: ${(decryptEnd - decryptStart).toFixed(0)}ms`);
 

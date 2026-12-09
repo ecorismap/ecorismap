@@ -15,6 +15,7 @@ import {
   savePendingIdentityPrivateKey,
 } from './keyStorage';
 import { extractPublicKeyB64, generateIdentityKeyPair } from './identity';
+import { perfTime } from '../../utils/perfLog';
 
 /**
  * 識別鍵の状態判定と、登録・バックアップ・復元の段取り。
@@ -335,10 +336,10 @@ export const getKeyMigrationState = async (uid: string): Promise<KeyMigrationSta
   // ローカルマーカーがあり、鍵が台帳と一致し、バックアップ世代も確認済みならサーバー照会を省略
   let markedWithLocalKey = false;
   if (await isMarkedMigrated(uid)) {
-    const localKey = await loadIdentityPrivateKey(uid);
+    const localKey = await perfTime('keyState: loadIdentityPrivateKey (keychain)', () => loadIdentityPrivateKey(uid));
     if (localKey !== undefined) {
       markedWithLocalKey = true;
-      const match = await comparePrivateKeyWithLedger(uid, localKey);
+      const match = await perfTime('keyState: compare with ledger', () => comparePrivateKeyWithLedger(uid, localKey));
       if (match.result === 'mismatch') return { state: 'migrated-need-restore', reason: 'stale-local-key' };
       if (match.result !== 'match') return { state: 'migrated' };
       if ((await getVerifiedBackupKeyVersion(uid)) === match.keyVersion) return { state: 'migrated' };
@@ -346,7 +347,7 @@ export const getKeyMigrationState = async (uid: string): Promise<KeyMigrationSta
     }
     // マーカーはあるが鍵がない（キーチェーン消去等）→ サーバー照会からやり直す
   }
-  const statusResult = await getKeyBackupStatus();
+  const statusResult = await perfTime('keyState: getKeyBackupStatus (callable)', () => getKeyBackupStatus());
   if (!statusResult.isOK) {
     // 鍵は手元にあり台帳とも矛盾しないので、オフライン等で締め出さない（世代確認は次回）
     if (markedWithLocalKey) return { state: 'migrated' };
