@@ -93,6 +93,8 @@ export type UseProjectsReturnType = {
     needsKeyRestore?: boolean;
     needsKeyRegist?: boolean;
     needsKeyBackup?: boolean;
+    /** 認証のセッションが無い（外から切れた、タブを読み込み直したら切れていた等）。ログインし直しへ誘導する */
+    needsRelogin?: boolean;
     restoreMessage?: string;
     /** 復帰セッションで鍵の移行・再バックアップ・復元が必要なときの誘導先（isOK=trueでも返る） */
     keyGuidance?: KeyGuidanceType;
@@ -185,6 +187,12 @@ export const useProjects = (): UseProjectsReturnType => {
                 // 0.7.0 までの方式の鍵しか無いままの復帰セッション: この版では以前の鍵を使えないので、
                 // ログイン時と同じく、確認のうえ新しい鍵の登録へ誘導する
                 return { isOK: false, message: '', needsNewKey: true };
+              }
+              if (readyMessage === 'not-signed-in') {
+                // 画面はログイン中のままで、認証のセッションだけが無い。別の場所でのパスワード変更などで切れたあと、
+                // Web版のタブを読み込み直すと最初からこの状態になる（切れた瞬間を見ていないので、ホームの案内は出ない）。
+                // 暗号の問題ではないので、ログインし直しへ誘導する
+                return { isOK: false, message: '', needsRelogin: true };
               }
               throw new Error(t('hooks.message.failedInitializeEncrypt'));
             }

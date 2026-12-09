@@ -167,3 +167,33 @@ describe('鍵の登録・復元が要る復帰セッション', () => {
     expect(mockResetEncryptKey).not.toHaveBeenCalled();
   });
 });
+
+describe('認証のセッションが無い復帰セッション（needsRelogin）', () => {
+  beforeEach(() => {
+    mockFetchProjects.mockResolvedValue({ isOK: false, message: '', needsRelogin: true });
+  });
+
+  it('ログインし直すかを尋ね、同意したらログイン画面へ送る（暗号化のエラーは出さない）', async () => {
+    const navigation = renderContainer();
+    await waitFor(() => expect(navigation.navigate).toHaveBeenCalled());
+    expect(mockConfirmAsync).toHaveBeenCalledWith('Home.confirm.sessionExpired', {
+      true: 'Home.confirm.sessionExpiredLogin',
+      false: 'Home.confirm.sessionExpiredLater',
+    });
+    expect(navigation.navigate).toHaveBeenCalledWith('Account', {
+      accountFormState: 'loginUserAccount',
+      message: 'Account.message.sessionExpired',
+      previous: 'Projects',
+    });
+    expect(mockAlertAsync).not.toHaveBeenCalled();
+  });
+
+  it('「後で」を選んだら、一覧に留まる', async () => {
+    mockConfirmAsync.mockResolvedValue(false);
+    const navigation = renderContainer();
+    await waitFor(() => expect(mockConfirmAsync).toHaveBeenCalled());
+    await act(flush);
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    expect(mockAlertAsync).not.toHaveBeenCalled();
+  });
+});
