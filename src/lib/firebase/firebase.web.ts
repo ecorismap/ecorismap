@@ -33,6 +33,7 @@ export {
   setDoc,
   getDocsFromServer,
   getDocFromServer,
+  getDocFromCache,
   updateDoc,
   runTransaction,
 } from 'firebase/firestore';

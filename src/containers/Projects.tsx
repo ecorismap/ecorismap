@@ -261,7 +261,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
       let lookup: ProjectType[] = [];
       if (stale.some((s) => !loadedIds.has(s.projectId))) {
         try {
-          lookup = (await getAllProjects(user.uid, false, true)).projects ?? [];
+          // 名前を引くだけなので、設定の更新日時は取らない
+          lookup = (await getAllProjects(user.uid, false, true, { deferSettingsUpdatedAt: true })).projects ?? [];
         } catch {
           lookup = [];
         }

@@ -96,7 +96,7 @@ describe('一括再共有の候補の表示名', () => {
       projects: [{ id: 'archived', name: 'Archived', members: [{ uid: 'm2', email: 'm2@example.com' }] }],
     } as unknown as Awaited<ReturnType<typeof getAllProjects>>);
     const candidates = await check();
-    expect(mockGetAllProjects).toHaveBeenCalledWith('u1', false, true);
+    expect(mockGetAllProjects).toHaveBeenCalledWith('u1', false, true, { deferSettingsUpdatedAt: true });
     expect(candidates).toEqual([expect.objectContaining({ uid: 'm2', label: 'm2@example.com' })]);
   });
 

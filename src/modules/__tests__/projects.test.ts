@@ -1,4 +1,10 @@
-import reducer, { addProjectAction, deleteProjectAction, setProjectsAction, updateProjectAction } from '../projects';
+import reducer, {
+  addProjectAction,
+  deleteProjectAction,
+  setProjectsAction,
+  setProjectsSettingsEncryptedAtAction,
+  updateProjectAction,
+} from '../projects';
 import { ProjectType } from '../../types';
 
 describe('modules/project', () => {
@@ -73,5 +79,23 @@ describe('modules/project', () => {
     };
     const action = deleteProjectAction(project);
     expect(reducer(state, action)).toEqual([]);
+  });
+  test('should fill settingsEncryptedAt only for the projects in the payload', () => {
+    const shown = new Date('2026-01-01T00:00:00Z');
+    const latest = new Date('2026-12-01T00:00:00Z');
+    const before: ProjectType[] = [
+      { ...state[0], id: 'a', settingsEncryptedAt: shown },
+      { ...state[0], id: 'b', settingsEncryptedAt: shown },
+      { ...state[0], id: 'c', settingsEncryptedAt: shown },
+    ];
+
+    // a: 新しい日時、b: 設定が無い（null）、c: 読めなかった（入っていない）、z: 一覧に無い
+    const after = reducer(before, setProjectsSettingsEncryptedAtAction({ a: latest, b: null, z: latest }));
+
+    expect(after.map((p) => [p.id, p.settingsEncryptedAt])).toEqual([
+      ['a', latest],
+      ['b', undefined],
+      ['c', shown],
+    ]);
   });
 });
