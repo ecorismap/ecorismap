@@ -28,6 +28,15 @@ import { RootState } from '../store';
 import { backupBeforeReplace } from '../utils/backupBeforeReplace';
 import { useProject } from '../hooks/useProject';
 import { buildOpenFailedMessage, buildOpenReplaceConfirmMessage, hasLocalRecords } from '../utils/projectOpenGuard';
+import {
+  PERF_LOG_ENABLED,
+  perfReport,
+  perfReset,
+  perfWall,
+  perfWatchStart,
+  perfWatchStop,
+  perfYield,
+} from '../utils/perfLog';
 
 // 鍵の確認（ensureEncryptionReady）が返す符丁は、そのまま見せずに案内文へ直す。それ以外は表示文なのでそのまま
 const KEY_NOT_READY_CODES = ['not-signed-in', 'not-registered', 'not-backup', 'needs-new-key', 'error', ''];
@@ -106,18 +115,23 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
     async ({ isAdmin = false, shouldPhotoDownload = false }): Promise<void> => {
       const mode = isAdmin ? 'all' : 'own';
 
-      const commonDataResult = await downloadCommonData(targetProject, shouldPhotoDownload);
+      const commonDataResult = await perfWall('4a. common data (query + decrypt + dispatch)', () =>
+        downloadCommonData(targetProject, shouldPhotoDownload)
+      );
       if (!commonDataResult.isOK) throw new Error(commonDataResult.message);
+      await perfYield('4a+. pending work after common data (render etc.)');
 
-      const [publicRes, privateRes, templateRes] = await Promise.all([
-        fetchPublicData(targetProject, shouldPhotoDownload, 'all'),
-        fetchPrivateData(targetProject, shouldPhotoDownload, mode),
-        fetchTemplateData(targetProject, shouldPhotoDownload),
-      ]);
+      const [publicRes, privateRes, templateRes] = await perfWall('4b. public/private/template (parallel)', () =>
+        Promise.all([
+          fetchPublicData(targetProject, shouldPhotoDownload, 'all'),
+          fetchPrivateData(targetProject, shouldPhotoDownload, mode),
+          fetchTemplateData(targetProject, shouldPhotoDownload),
+        ])
+      );
       if (!publicRes.isOK || !privateRes.isOK || !templateRes.isOK) {
         throw new Error(publicRes.message || privateRes.message || templateRes.message);
       }
-      const mergedDataResult = await createMergedDataSet({
+      const mergedDataResult = await perfWall('4c. createMergedDataSet', () => createMergedDataSet({
         privateData: privateRes.data,
         publicData: publicRes.data,
         templateData: templateRes.data,
@@ -133,8 +147,9 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
           ...(privateRes.undecryptableGroups ?? []),
           ...(templateRes.undecryptableGroups ?? []),
         ],
-      });
+      }));
       if (!mergedDataResult.isOK) throw new Error(mergedDataResult.message);
+      await perfYield('4c+. pending work after merge (render etc.)');
       // 一部を復号できなかったことを知らせる。黙っていると、読めなかった記録が「無い」ように見える
       if (mergedDataResult.warning) await AlertAsync(mergedDataResult.warning);
     },
@@ -194,7 +209,10 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         if (!proceed) return false;
 
         setIsLoading(true);
-        const keysResult = await prepareProjectKeys(targetProject);
+        perfReset();
+        perfWatchStart();
+        const perfStart = performance.now();
+        const keysResult = await perfWall('1. prepareProjectKeys', () => prepareProjectKeys(targetProject));
         if (!keysResult.isOK) {
           if (await navigateToKeyRestoreIfNeeded(keysResult.message)) {
             setIsLoading(false);
@@ -205,7 +223,7 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         // 開く前の自動バックアップを作れなかったら、手元に触れる前に続けるかを尋ねる。基準値を捨てる前に尋ねるのは、
         // 取りやめたとき今のプロジェクトの基準値（同期監査 L11 の確認）を残すため。
         // downloadProjectSettings の中の保存は直後の重複として飛ばされる（永続化監査 S-L2）
-        if (!(await backupBeforeReplace(store.getState(), 'projectOpen'))) {
+        if (!(await perfWall('2. backupBeforeReplace', () => backupBeforeReplace(store.getState(), 'projectOpen')))) {
           setIsLoading(false);
           return false;
         }
@@ -217,27 +235,41 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         discardSyncBaselines();
         hasTouchedLocal = true;
 
-        const projectSettingsResult = await downloadProjectSettings(targetProject);
+        const projectSettingsResult = await perfWall('3. downloadProjectSettings (total)', () =>
+          downloadProjectSettings(targetProject)
+        );
         if (!projectSettingsResult.isOK || projectSettingsResult.region === undefined)
           throw new Error(projectSettingsResult.message);
 
-        if (isSetting) {
-          await downloadDataForSetting();
-        } else {
-          await downloadData({ isAdmin, shouldPhotoDownload: false });
-        }
+        await perfWall('4. downloadData (total)', async () => {
+          if (isSetting) {
+            await downloadDataForSetting();
+          } else {
+            await downloadData({ isAdmin, shouldPhotoDownload: false });
+          }
+        });
 
         openProject();
         setIsLoading(false);
+        const perfOpened = performance.now();
 
         navigation.navigate('Home', {
           jumpTo: projectSettingsResult.region,
           previous: 'ProjectEdit',
           mode: 'jumpTo',
         });
+        // 地図へ戻ったあと、描き直しが落ち着くまでの時間も測ってから出力する（待たない）
+        if (PERF_LOG_ENABLED) void (async () => {
+          await perfYield('5a. after navigate: next task');
+          await perfWall('5b. after navigate: next frame', () => new Promise<void>((r) => requestAnimationFrame(() => r())));
+          await perfWall('5c. after navigate: +1s window', () => new Promise<void>((r) => setTimeout(r, 1000)));
+          perfWatchStop();
+          perfReport(`openProject TOTAL ${(perfOpened - perfStart).toFixed(0)}ms (until navigate)`);
+        })();
         return true;
       } catch (e: any) {
         setIsLoading(false);
+        perfWatchStop();
         if (hasTouchedLocal && isProjectOpen) {
           // 元の状態の書き戻しではなく閉じた状態に落とす。差し替えた地図タイルや辞書は戻せず、中途半端な復元になるため。
           // 開く直前の状態は開く処理の自動バックアップ（ネイティブ）に残っている。ここで閉じる前のバックアップを取ると

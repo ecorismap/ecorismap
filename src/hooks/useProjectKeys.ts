@@ -60,9 +60,10 @@ export type UseProjectKeysReturnType = {
 export const useProjectKeys = (): UseProjectKeysReturnType => {
   /** プロジェクトを開く前の確認。失敗時の message は ensureEncryptionReady の語彙（not-localkey など）か表示文 */
   const prepareProjectKeys = useCallback(async (project: ProjectType) => {
-    // プロジェクトを開くたびにDEKキャッシュをクリアして keys/{uid} を再unwrapさせる。
+    // プロジェクトを開くたびに、そのプロジェクトのDEKキャッシュをクリアして keys/{uid} を再unwrapさせる。
     // （鍵の再共有を受けた後、開き直すだけで復号が回復するようにするため）
-    clearProjectCryptoCache();
+    // ほかのプロジェクトの分は残す（開けなかった結果はもともとキャッシュしないので、残して困るものはない）
+    clearProjectCryptoCache(project.id);
     // 端末に現行の暗号化キーがあるか
     const initResult = await ensureEncryptionReady();
     if (!initResult.isOK) {

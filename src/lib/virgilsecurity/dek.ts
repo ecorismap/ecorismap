@@ -1,6 +1,7 @@
 import { virgilCrypto } from 'react-native-virgil-crypto';
 import { Buffer } from 'buffer';
 import { splitStringsIntoChunksOfLen } from '../../utils/General';
+import { perfCount, perfSync } from '../../utils/perfLog';
 
 /**
  * DEK（Data Encryption Key）= プロジェクト毎のデータ暗号鍵ペア。
@@ -69,9 +70,17 @@ export const encryptWithDEK = async (data: unknown, dekPublicKeyB64: string): Pr
  * dekPrivateKeyB64 はメンバーが自分宛てのラップ済み秘密鍵を開封して得たもの。
  */
 export const decryptWithDEK = async <T = unknown>(encdata: string[], dekPrivateKeyB64: string): Promise<T> => {
-  const privateKey = virgilCrypto.importPrivateKey(Buffer.from(dekPrivateKeyB64, 'base64'));
-  const parts = encdata.map((chunk) =>
-    virgilCrypto.decrypt(Buffer.from(chunk, 'base64'), privateKey).toString('utf8')
+  const privateKey = perfSync('dek: importPrivateKey', () =>
+    virgilCrypto.importPrivateKey(Buffer.from(dekPrivateKeyB64, 'base64'))
   );
-  return JSON.parse(parts.join('')) as T;
+  // 段階ごとに測る（base64の展開・ネイティブの復号・文字列への変換・JSONの解釈のどれが重いかを見るため）
+  const parts = encdata.map((chunk) => {
+    const encrypted = perfSync('dek: base64 -> Buffer', () => Buffer.from(chunk, 'base64'));
+    const decrypted = perfSync('dek: native decrypt', () => virgilCrypto.decrypt(encrypted, privateKey));
+    return perfSync('dek: Buffer -> utf8', () => decrypted.toString('utf8'));
+  });
+  const json = parts.join('');
+  perfCount('dek: chunks per call', encdata.length);
+  perfCount('dek: json chars per call', json.length);
+  return perfSync('dek: JSON.parse', () => JSON.parse(json)) as T;
 };

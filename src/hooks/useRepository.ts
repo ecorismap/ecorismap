@@ -58,6 +58,7 @@ import {
   photoStorageOwnerUid,
   recordsOutsideUpload,
 } from '../utils/photoReferences';
+import { perfNow, perfRecord, perfSync, perfTime, perfWall } from '../utils/perfLog';
 
 export type UploadDataOptions = {
   /**
@@ -460,6 +461,10 @@ export const useRepository = (): UseRepositoryReturnType & {
       // 競合がすべて黙って自動で解決され、利用者は競合があったことにも、どちらかの版が捨てられたことにも気づけない
       const resetConflictState = () => setConflictState({ queue: [], bulkMode: null, visible: false });
       resetConflictState();
+      const mergeStart = perfNow();
+      // 計測用: 画面状態の更新（reducer と、それを見ている画面への通知）にかかる時間を分けて集める
+      const timedDispatch = ((action: Parameters<typeof dispatch>[0]) =>
+        perfSync('merge: dispatch', () => dispatch(action))) as typeof dispatch;
       try {
         // 取り直した範囲のレイヤ。設定は取得の直前に読み込み直されることがある（開く処理）ので、描画時点の layers ではなく
         // ストアの今の値を使う
@@ -497,7 +502,7 @@ export const useRepository = (): UseRepositoryReturnType & {
           privateData = merged.privateData;
           publicData = merged.publicData;
           if (Object.keys(merged.baselineEntries).length > 0) {
-            dispatch(setDataSyncTimestampsAction({ projectId: ownCloud.projectId, entries: merged.baselineEntries }));
+            timedDispatch(setDataSyncTimestampsAction({ projectId: ownCloud.projectId, entries: merged.baselineEntries }));
           }
           // 手元がクラウドと同じになったレイヤは、Web版の離脱確認の対象から外す（別端末で付いた新しい更新日時で、
           // 未アップロードの変更があるように見えないため）。ネイティブでは何もしない
@@ -517,6 +522,7 @@ export const useRepository = (): UseRepositoryReturnType & {
           ])
         );
 
+        perfRecord('merge: prepare (before loop)', perfNow() - mergeStart);
         for (const layerId of allLayerIds) {
           const templateItem = templateData.find((d) => d.layerId === layerId);
           // マージで残ったテンプレート。マージしたときだけ値を持つ（undefined は「すべて利用者の版に置き換わった」）
@@ -528,16 +534,16 @@ export const useRepository = (): UseRepositoryReturnType & {
             //privateItemsは基本的には一つだが、Admin用だと複数人の可能性がある。
 
             // プライベートとテンプレートのマージ
-            const [mergedPrivate, mergedTemplate] = await mergeLayerData({
+            const [mergedPrivate, mergedTemplate] = await perfTime('merge: mergeLayerData', () => mergeLayerData({
               layerData: privateItems,
               templateData: templateItem,
               ownUserId: user.uid,
               strategy: 'manual',
               conflictsResolver,
-            });
+            }));
 
             if (mergedPrivate.length > 0) {
-              dispatch(updateDataAction(mergedPrivate));
+              timedDispatch(updateDataAction(mergedPrivate));
             }
             mergedPrivate.forEach((d) => mergedUserIds.add(d.userId));
             mergedTemplateResult = { merged: true, data: mergedTemplate };
@@ -545,21 +551,21 @@ export const useRepository = (): UseRepositoryReturnType & {
           const publicItems = publicData.filter((d) => d.layerId === layerId);
           if (publicItems.length > 0) {
             // 複数人のパブリックとテンプレートのマージ
-            const [mergedPublic, mergedTemplate] = await mergeLayerData({
+            const [mergedPublic, mergedTemplate] = await perfTime('merge: mergeLayerData', () => mergeLayerData({
               layerData: publicItems,
               templateData: templateItem,
               ownUserId: user.uid,
               strategy: 'manual',
               conflictsResolver,
-            });
+            }));
 
-            dispatch(updateDataAction(mergedPublic));
+            timedDispatch(updateDataAction(mergedPublic));
             mergedPublic.forEach((d) => mergedUserIds.add(d.userId));
 
             // 2) マージ結果に自分(user.uid)が含まれなければ、空配列をセットしてローカルデータをクリア
             const hasSelf = mergedPublic.some((dt) => dt.userId === user.uid);
             if (!hasSelf) {
-              dispatch(
+              timedDispatch(
                 updateDataAction([
                   {
                     layerId,
@@ -574,6 +580,7 @@ export const useRepository = (): UseRepositoryReturnType & {
 
           // 取り直した範囲のレイヤで、マージ結果に無い他人のバケット（管理者が消した・その人のデータが無くなった）を消す。
           // 残すと、クラウドから消えた記録がいつまでも表示される。自分・未ログイン時のバケット・テンプレートは対象外
+          const pruneStart = perfNow();
           if (scopeLayerIds.has(layerId)) {
             const staleBuckets = store
               .getState()
@@ -586,7 +593,7 @@ export const useRepository = (): UseRepositoryReturnType & {
                   !mergedUserIds.has(d.userId) &&
                   !isUndecryptable(layerId, d.userId, false)
               );
-            if (staleBuckets.length > 0) dispatch(deleteDataAction(staleBuckets));
+            if (staleBuckets.length > 0) timedDispatch(deleteDataAction(staleBuckets));
           } else {
             // 範囲外（管理者が PRIVATE を取得しなかったときの PUBLIC など）でも、マージ結果に現れなかった他人のバケットから、
             // 引き継ぎで打ち消された記録（別の管理者が引き継いで直した・消した記録の古い版）は外す。その人の記録が
@@ -601,18 +608,19 @@ export const useRepository = (): UseRepositoryReturnType & {
                 layerBuckets.filter((d) => !untouched.includes(d))
               );
               const changed = resolved.filter((d, i) => d !== untouched[i]);
-              if (changed.length > 0) dispatch(updateDataAction(changed));
+              if (changed.length > 0) timedDispatch(updateDataAction(changed));
             }
           }
 
+          perfRecord('merge: prune / takeover check', perfNow() - pruneStart);
           if (templateItem) {
             if (mergedTemplateResult.merged) {
               // テンプレートの記録がすべて利用者の版に置き換わると undefined になる。そのとき何も送らないと、手元の古い
               // テンプレートが残り、同じ記録が利用者の版と二重に表示される。空のテンプレートで置き換える
-              dispatch(updateDataAction([mergedTemplateResult.data ?? { layerId, userId: 'template', data: [] }]));
+              timedDispatch(updateDataAction([mergedTemplateResult.data ?? { layerId, userId: 'template', data: [] }]));
             } else {
               // private/publicがなくtemplateのみの場合
-              dispatch(updateDataAction([templateItem]));
+              timedDispatch(updateDataAction([templateItem]));
             }
           } else if (fetchedScope?.template && !isUndecryptable(layerId, undefined, true)) {
             // テンプレートを取得したのにこのレイヤの分が無い＝クラウドで消された。手元の古いテンプレートも消す
@@ -621,7 +629,7 @@ export const useRepository = (): UseRepositoryReturnType & {
               .getState()
               .dataSet.find((d) => d.layerId === layerId && d.userId === 'template');
             if (localTemplate !== undefined && localTemplate.data.length > 0) {
-              dispatch(updateDataAction([{ layerId, userId: 'template', data: [] }]));
+              timedDispatch(updateDataAction([{ layerId, userId: 'template', data: [] }]));
             }
           }
         }
@@ -637,6 +645,8 @@ export const useRepository = (): UseRepositoryReturnType & {
         }
         return { isOK: true, message: '' };
       } finally {
+        // ここまでが統合の本体。呼び出し側で測る時間との差が、戻ったあとに走る画面の描き直し
+        perfRecord('merge: body (until return)', perfNow() - mergeStart);
         resetConflictState();
       }
     },
@@ -1540,18 +1550,16 @@ export const useRepository = (): UseRepositoryReturnType & {
     const failedLayerNames: string[] = [];
     for (const layer of layers_) {
       if (layer.dictionaryKey === undefined) continue;
-      const { isOK, data } = await projectStorage.downloadDictionary(
-        projectId,
-        layer.id,
-        layer.dictionaryKey,
-        layer.dictionaryVersion
+      const dictionaryKey = layer.dictionaryKey;
+      const { isOK, data } = await perfTime('dictionary: download', () =>
+        projectStorage.downloadDictionary(projectId, layer.id, dictionaryKey, layer.dictionaryVersion)
       );
       if (!isOK || data === undefined) {
         failedLayerNames.push(layer.name);
         continue;
       }
       try {
-        await importDictionary(data);
+        await perfTime('dictionary: import', () => importDictionary(data));
       } catch (e) {
         console.warn('importDictionary Error:', e);
         failedLayerNames.push(layer.name);
@@ -1571,7 +1579,8 @@ export const useRepository = (): UseRepositoryReturnType & {
     for (const tileMap of tileMaps_) {
       if (tileMap.styleURL === undefined || tileMap.encryptKey === undefined) continue;
       const url = tileMap.styleURL.startsWith('style://') ? tileMap.styleURL.replace('style://', '') : tileMap.styleURL;
-      const { isOK, styleJson } = await projectStorage.downloadStyle(url, tileMap.encryptKey);
+      const encryptKey = tileMap.encryptKey;
+      const { isOK, styleJson } = await perfTime('style: download', () => projectStorage.downloadStyle(url, encryptKey));
       if (!isOK || !styleJson) {
         failedNames.push(tileMap.name);
         continue;
@@ -1619,7 +1628,11 @@ export const useRepository = (): UseRepositoryReturnType & {
       );
       //データを最初に削除
       dispatch(setDataSetAction([]));
-      const { isOK, message, data: projectSettings } = await projectStore.downloadProjectSettings(project.id);
+      const {
+        isOK,
+        message,
+        data: projectSettings,
+      } = await perfWall('3a. settings (getDoc + key + decrypt)', () => projectStore.downloadProjectSettings(project.id));
       if (!isOK || projectSettings === undefined) {
         return { isOK: false, message, region: undefined };
       }
@@ -1631,8 +1644,12 @@ export const useRepository = (): UseRepositoryReturnType & {
       //地図IDは保存先フォルダ名（TILE_FOLDER/{id}）になる。管理者が書き込める設定から来るため、
       //フォルダの外を指すIDの地図はスタイル保存・地図一覧への反映より前に取り除く
       const tileMapsFromSettings = dropUnsafeTileMaps(rawTileMapsFromSettings);
-      await downloadDictionaries(project.id, layersFromSettings);
-      await downloadStyle(project.id, tileMapsFromSettings);
+      await perfWall(`3b. dictionaries (serial, layers=${layersFromSettings.length})`, () =>
+        downloadDictionaries(project.id, layersFromSettings)
+      );
+      await perfWall(`3c. styles (serial, maps=${tileMapsFromSettings.length})`, () =>
+        downloadStyle(project.id, tileMapsFromSettings)
+      );
       //COMMONは実行中のプロジェクトでは管理者しか編集できないので、管理者が編集レイヤのまま保存していても、
       //開いた時点では編集レイヤにしない。以前は activate と書き間違えていて効いておらず、
       //その誤ったキーが保存済みの設定に残っていることがあるので取り除く
@@ -1651,7 +1668,9 @@ export const useRepository = (): UseRepositoryReturnType & {
       // 可視領域レイヤはここでは補完しない。可視領域データを受信したときに
       // createMergedDataSetがオンデマンドで補完する（お試し利用で構成を汚さないため）
       // 管理者が地図の取得元を差し替えていたら、同じIDの旧ソースのタイルを差し替え前に捨てる（M-H6）
-      await discardStaleTileSources({ getState: store.getState, dispatch }, tileMapsFromSettings);
+      await perfWall('3d. discardStaleTileSources', () =>
+        discardStaleTileSources({ getState: store.getState, dispatch }, tileMapsFromSettings)
+      );
       dispatch(setLayersAction(mergedLayers));
       dispatch(setTileMapsAction(tileMapsFromSettings));
       // 保存された mapType は一覧と食い違っていることがある（既定の設定は 'none' で作っていた）ので一覧から導き直す（M-M20）
