@@ -7,6 +7,7 @@ import {
   getPublicKeyFromLedger,
 } from '../firebase/publicKeys';
 import { auth } from '../firebase/firebase';
+import { perfTime } from '../../utils/perfLog';
 
 /**
  * DEKラップ/アンラップの窓口。
@@ -62,12 +63,14 @@ export const unwrapDEK = async (
     const myUid = auth?.currentUser?.uid;
     if (!myUid) return undefined;
     const [myPrivateKey, wrapper] = await Promise.all([
-      loadIdentityPrivateKey(myUid),
-      getPublicKeyFromLedger(wrapperUid),
+      perfTime('unwrap: loadIdentityPrivateKey (keychain)', () => loadIdentityPrivateKey(myUid)),
+      perfTime('unwrap: getPublicKeyFromLedger', () => getPublicKeyFromLedger(wrapperUid)),
     ]);
     if (myPrivateKey === undefined || wrapper === undefined) return undefined;
     try {
-      return await authDecryptWithKeys(wrapped, myPrivateKey, [wrapper.publicKey]);
+      return await perfTime('unwrap: authDecryptWithKeys', () =>
+        authDecryptWithKeys(wrapped, myPrivateKey, [wrapper.publicKey])
+      );
     } catch (e) {
       // 現行鍵で署名検証に失敗: 作り直す前のラップの可能性があるため旧世代でやり直す
       const historyResult = await fetchPublicKeyHistoryFromLedger(wrapperUid);
