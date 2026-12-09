@@ -84,6 +84,7 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
         needsKeyRegist,
         needsKeyBackup,
         needsNewKey,
+        needsRelogin,
         restoreMessage,
         keyGuidance,
         cancelled,
@@ -91,6 +92,22 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
       // キャンセルしたときは何も出さない
       if (cancelled) return;
       if (!isOK) {
+        if (needsRelogin) {
+          // 認証のセッションが無い: ホームでの案内（useAuthSessionLost）と同じ文言で尋ね、ログイン画面へ送る。
+          // LOGOUT を通さないので、同じ人が入り直せば端末の鍵とデータをそのまま使える
+          const ok = await ConfirmAsync(t('Home.confirm.sessionExpired'), {
+            true: t('Home.confirm.sessionExpiredLogin'),
+            false: t('Home.confirm.sessionExpiredLater'),
+          });
+          if (ok) {
+            navigation.navigate('Account', {
+              accountFormState: 'loginUserAccount',
+              message: t('Account.message.sessionExpired'),
+              previous: 'Projects',
+            });
+          }
+          return;
+        }
         if (needsKeyRestore) {
           // 端末に鍵がない復帰セッション: 復元フォームへ
           navigation.navigate('Account', {

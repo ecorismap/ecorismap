@@ -265,3 +265,25 @@ describe('設定の更新日時は一覧を出したあとで埋める', () => {
     expect(settingsPayloads()).toEqual([]);
   });
 });
+
+describe('認証のセッションが無いとき', () => {
+  it('暗号化のエラーにせず、ログインし直しへの誘導を返す（一覧は取りに行かない）', async () => {
+    mockEnsureReady.mockResolvedValue({ isOK: false, message: 'not-signed-in' });
+    const { result } = renderHook(() => useProjects());
+
+    const res = await result.current.fetchProjects(false);
+
+    expect(res).toEqual({ isOK: false, message: '', needsRelogin: true });
+    expect(mockGetAllProjects).not.toHaveBeenCalled();
+    expect(setProjectsPayloads()).toEqual([]);
+  });
+
+  it('鍵の状態を判定できなかったときは、これまでどおり暗号化の初期化の失敗として返す', async () => {
+    mockEnsureReady.mockResolvedValue({ isOK: false, message: 'error' });
+    const { result } = renderHook(() => useProjects());
+
+    const res = await result.current.fetchProjects(false);
+
+    expect(res).toEqual({ isOK: false, message: 'hooks.message.failedInitializeEncrypt' });
+  });
+});
