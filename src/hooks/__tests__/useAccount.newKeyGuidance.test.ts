@@ -20,6 +20,7 @@ jest.mock('../../lib/crypto', () => ({ clearPublicKeyLedgerCache: jest.fn() }));
 jest.mock('../../lib/crypto/legacyKeyCleanup', () => ({ purgeLegacyLocalKeys: jest.fn() }));
 jest.mock('../../lib/crypto/escrow', () => ({
   restoreIdentityKeyFromEscrow: jest.fn(async () => false),
+  canUseIdentityKeyEscrow: jest.fn(async () => false),
   depositIdentityKeyIfNeeded: jest.fn(async () => undefined),
   forgetIdentityKeyDeposit: jest.fn(),
 }));
@@ -189,6 +190,16 @@ describe('この端末に鍵が無い利用者（migrated-need-restore）と、�
     expect(migration.getKeyMigrationState).toHaveBeenCalledTimes(1);
     expect(result.current.accountFormState).toBe('restoreEncryptKey');
     expect(result.current.accountMessage).toBe('hooks.message.inputNewPinRestore');
+  });
+
+  it('二段階認証を通ったのに受け取れなければ（登録の直後）、PINが要る理由を添える', async () => {
+    mocked(migration.getKeyMigrationState).mockResolvedValue({ state: 'migrated-need-restore' });
+    mocked(escrow.canUseIdentityKeyEscrow).mockResolvedValueOnce(true);
+
+    const { result } = await initialize();
+
+    expect(result.current.accountFormState).toBe('restoreEncryptKey');
+    expect(result.current.accountMessage).toBe('hooks.message.inputNewPinRestoreOnce');
   });
 
   it('端末に鍵がある利用者には受け取りを試さず、鍵の預け入れを裏で始める', async () => {

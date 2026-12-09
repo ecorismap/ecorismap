@@ -1,8 +1,9 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { COLOR } from '../../constants/AppConstants';
 import { t } from '../../i18n/config';
+import { copyToClipboard } from '../../utils/Clipboard';
 
 interface Props {
   /** 認証アプリに読ませる中身（otpauth://…） */
@@ -29,6 +30,12 @@ export const TotpSecretView = React.memo((props: Props) => {
   const openInApp = useCallback(() => open(qrCodeUrl), [qrCodeUrl]);
   const openIos = useCallback(() => open(AUTHENTICATOR_APP_URL.ios), []);
   const openAndroid = useCallback(() => open(AUTHENTICATOR_APP_URL.android), []);
+  // ダイアログの中では文字を長押ししても選択できないので、押してコピーできるようにする。
+  // 貼り付け先で余計な空白が問題にならないよう、区切りのない元の文字列を渡す
+  const [copied, setCopied] = useState(false);
+  const copySecret = useCallback(async () => {
+    setCopied(await copyToClipboard(secretKey));
+  }, [secretKey]);
 
   return (
     <View style={styles.container}>
@@ -44,6 +51,11 @@ export const TotpSecretView = React.memo((props: Props) => {
       <Text testID="totp-secret" style={styles.secret} selectable={true}>
         {grouped}
       </Text>
+      <TouchableOpacity testID="totp-copy-secret" style={styles.button} onPress={copySecret}>
+        <Text style={styles.buttonText}>
+          {t(copied ? 'AccountSettings.second_factor.copiedKey' : 'AccountSettings.second_factor.copyKey')}
+        </Text>
+      </TouchableOpacity>
       <Text style={styles.note}>
         {t(
           Platform.OS === 'ios'
