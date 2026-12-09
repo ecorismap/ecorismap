@@ -152,6 +152,8 @@ describe('useProjectKeys.prepareProjectKeys', () => {
 
     expect(res).toEqual({ isOK: true, message: '' });
     expect(mockClearProjectCryptoCache).toHaveBeenCalledTimes(1);
+    // 消すのは開くプロジェクトの分だけ（ほかのプロジェクトの鍵は残し、次の一覧の取得で開封し直さない）
+    expect(mockClearProjectCryptoCache).toHaveBeenCalledWith('project-1');
     expect(mockClearProjectCryptoCache.mock.invocationCallOrder[0]).toBeLessThan(
       mockInitializeUser.mock.invocationCallOrder[0]
     );

@@ -4,7 +4,7 @@
  * - 自分宛ての鍵（keys/{uid}）は端末のキャッシュを先に試し、開けなければサーバーから読み直す
  * - 設定の更新日時は、一覧と分けて後から取れる（getAllProjects の deferSettingsUpdatedAt と getSettingsUpdatedAtMap）
  */
-import { clearProjectCryptoCache, getAllProjects, getSettingsUpdatedAtMap } from '../firestore';
+import { clearProjectCryptoCache, decryptProjectData, getAllProjects, getSettingsUpdatedAtMap } from '../firestore';
 import { decryptWithDEK, isDEKKeyPair } from '../../virgilsecurity/dek';
 import { unwrapDEK } from '../../crypto';
 import { getDoc, getDocFromCache, getDocsFromServer } from '../firebase';
@@ -164,5 +164,50 @@ describe('設定の更新日時を一覧と分けて取る', () => {
 
     expect(map).toEqual({ [PID]: new Date(50000), 'no-settings': null });
     expect('broken' in map).toBe(false);
+  });
+});
+
+describe('プロジェクトを開くときの鍵の取得', () => {
+  const projectDoc = { data: () => projectFS };
+  const serveDocs = () =>
+    mockedGetDoc.mockImplementation(async (path: string) =>
+      path.includes('/keys/') ? keyDoc('WRAP_CURRENT') : projectDoc
+    );
+  const reads = (suffix: string) => mockedGetDoc.mock.calls.filter(([path]) => String(path).endsWith(suffix)).length;
+
+  it('同時に始まった復号は、鍵の取得（doc の読み取りと開封）を1回で共有する', async () => {
+    serveDocs();
+
+    const results = await Promise.all([
+      decryptProjectData(new Date(), ['ENC'], ME, PID),
+      decryptProjectData(new Date(), ['ENC'], ME, PID),
+      decryptProjectData(new Date(), ['ENC'], ME, PID),
+    ]);
+
+    expect(results).toEqual([{ name: 'P' }, { name: 'P' }, { name: 'P' }]);
+    expect(reads(`projects/${PID}`)).toBe(1);
+    expect(reads(`/keys/${ME}`)).toBe(1);
+    expect(mockedUnwrapDEK).toHaveBeenCalledTimes(1);
+  });
+
+  it('projectId を指定したクリアは、そのプロジェクトの鍵だけを捨てる', async () => {
+    serveDocs();
+    await decryptProjectData(new Date(), ['ENC'], ME, PID);
+    await decryptProjectData(new Date(), ['ENC'], ME, 'other');
+    expect(mockedUnwrapDEK).toHaveBeenCalledTimes(2);
+
+    clearProjectCryptoCache(PID);
+    await decryptProjectData(new Date(), ['ENC'], ME, 'other');
+    expect(mockedUnwrapDEK).toHaveBeenCalledTimes(2);
+    await decryptProjectData(new Date(), ['ENC'], ME, PID);
+    expect(mockedUnwrapDEK).toHaveBeenCalledTimes(3);
+  });
+
+  it('鍵の取得に失敗しても、次の復号は取り直せる', async () => {
+    mockedGetDoc.mockRejectedValueOnce(new Error('unavailable'));
+    await expect(decryptProjectData(new Date(), ['ENC'], ME, PID)).rejects.toThrow('unavailable');
+
+    serveDocs();
+    expect(await decryptProjectData(new Date(), ['ENC'], ME, PID)).toEqual({ name: 'P' });
   });
 });

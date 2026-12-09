@@ -45,7 +45,7 @@ import {
   firebaseReady,
 } from './firebase';
 import { t } from '../../i18n/config';
-import { perfTime, perfWall } from '../../utils/perfLog';
+import { perfCount, perfTime, perfWall } from '../../utils/perfLog';
 
 // ============================================================================
 // 暗号方式の分岐とDEK（エンベロープ暗号）の鍵管理
@@ -67,8 +67,15 @@ type ProjectCrypto = {
 };
 const projectCryptoCache = new Map<string, ProjectCrypto>();
 
-/** プロジェクトの暗号情報キャッシュをクリア（ログアウト・プロジェクト切替時に呼ぶ）。 */
-export const clearProjectCryptoCache = () => projectCryptoCache.clear();
+/**
+ * プロジェクトの暗号情報キャッシュをクリア（ログアウト・鍵の再共有の後などに呼ぶ）。
+ * projectId を渡すと、そのプロジェクトの分だけ消す（プロジェクトを開くとき。ほかのプロジェクトの鍵まで捨てると、
+ * 次の一覧の取得で全プロジェクトの鍵の開封をやり直すことになる）
+ */
+export const clearProjectCryptoCache = (projectId?: string) => {
+  if (projectId === undefined) projectCryptoCache.clear();
+  else projectCryptoCache.delete(projectId);
+};
 
 /** 既知のDEKをキャッシュへ事前登録する（新規作成・移行直後に enc が即使えるように）。 */
 export const setProjectCryptoCache = (projectId: string, crypto: ProjectCrypto) => {
@@ -139,11 +146,27 @@ type KnownProjectCrypto = Pick<ProjectFS, 'cryptoScheme' | 'ownerUid' | 'dekPubl
  * known: 呼び出し元がサーバーから読んだばかりのプロジェクト doc を持っているときに渡す。
  *   渡すと、同じ doc の読み直しをしない（一覧の取得では件数ぶんの読み取りが減る）。
  */
+// 取得中の暗号情報。プロジェクトを開くときは設定・共通・公開・個人・テンプレートの復号が同時に始まるので、
+// 同じプロジェクトの鍵の取得（doc の読み取りと開封）を1回にまとめる
+const inflightProjectCrypto = new Map<string, Promise<ProjectCrypto>>();
+
 const getProjectCrypto = async (projectId: string, known?: KnownProjectCrypto): Promise<ProjectCrypto> => {
   // 暗号なしモードでは常に gzip のみ
   if (!FUNC_ENCRYPTION) return { scheme: 'plain' };
   const cached = projectCryptoCache.get(projectId);
   if (cached) return cached;
+  const inflight = inflightProjectCrypto.get(projectId);
+  if (inflight) return inflight;
+  const promise = loadProjectCrypto(projectId, known);
+  inflightProjectCrypto.set(projectId, promise);
+  const release = () => {
+    if (inflightProjectCrypto.get(projectId) === promise) inflightProjectCrypto.delete(projectId);
+  };
+  promise.then(release, release);
+  return promise;
+};
+
+const loadProjectCrypto = async (projectId: string, known?: KnownProjectCrypto): Promise<ProjectCrypto> => {
   let pdata: KnownProjectCrypto | undefined = known;
   if (pdata === undefined) {
     const snap = await perfTime('crypto: getDoc projects/{id} (cache miss)', () =>
@@ -928,10 +951,12 @@ export const downloadProjectSettings = async (
     // ドキュメント参照をモジュラー API で作成
     const settingsRef = doc(firestore, 'projects', projectId, 'settings', 'default');
     // ドキュメントを取得
-    const snap = await getDoc(settingsRef);
+    const snap = await perfTime('settings: getDoc', () => getDoc(settingsRef));
 
     // データを型付きで取得して復号する
-    const data = await decryptProjectSettingsFS(projectId, snap.data() as ProjectSettingsFS);
+    const data = await perfTime('settings: decrypt (incl. key)', () =>
+      decryptProjectSettingsFS(projectId, snap.data() as ProjectSettingsFS)
+    );
 
     return { isOK: true, message: '', data };
   } catch (error) {
@@ -974,6 +999,7 @@ const projectDataSetToDataSet = async (
 
   // 世代方式アップロードの残骸（不完全な新世代・削除し損ねた旧世代）を除外し、最新の完全世代のみ処理する
   const selectedDocs = selectCompleteGenerationDocs<{ data: () => unknown }>(projectDataSet.docs);
+  perfCount('data: docs per query', selectedDocs.length);
 
   // 各ドキュメントを処理
   selectedDocs.forEach((v: any) => {
@@ -1300,7 +1326,7 @@ export const downloadCommonData = async (projectId: string) => {
     const q = query(dataCol, where('permission', '==', 'COMMON'));
 
     // 3. クエリを実行してスナップショットを取得
-    const projectDataSet = await getDocs(q);
+    const projectDataSet = await perfTime('data: getDocs COMMON', () => getDocs(q));
 
     // 4. ユーティリティ関数で変換
     const dataSet = await projectDataSetToDataSet(projectId, projectDataSet);
@@ -1368,7 +1394,7 @@ export const downloadPublicData = async (projectId: string, { excludeUserId }: {
     // 2. 'PUBLIC' 権限のドキュメントを絞り込むクエリを作成
     const q = query(dataCol, where('permission', '==', 'PUBLIC'));
     // 3. クエリを実行してスナップショットを取得
-    const projectDataSet = await getDocs(q);
+    const projectDataSet = await perfTime('data: getDocs PUBLIC', () => getDocs(q));
 
     // 4. excludeUserId があれば対象外ユーザーのドキュメントをフィルタリング
     let docs = projectDataSet.docs;
@@ -1417,7 +1443,8 @@ export const downloadPrivateData = async (
     }
 
     // 4. クエリを実行してスナップショットを取得
-    const projectDataSet = await getDocs(q);
+    const privateQuery = q;
+    const projectDataSet = await perfTime('data: getDocs PRIVATE', () => getDocs(privateQuery));
 
     // 5. スナップショットをアプリ用データ形式に変換
     let undecryptableGroups: UndecryptableGroupType[] = [];
@@ -1443,7 +1470,7 @@ export const downloadTemplateData = async (projectId: string) => {
     // 'data' サブコレクションを参照し、permission==='TEMPLATE' のドキュメントを取得
     const dataCol = collection(firestore, 'projects', projectId, 'data');
     const q = query(dataCol, where('permission', '==', 'TEMPLATE'));
-    const projectDataSet = await getDocs(q);
+    const projectDataSet = await perfTime('data: getDocs TEMPLATE', () => getDocs(q));
 
     // 取得したスナップショットをアプリ用データ形式に変換
     const undecryptableGroups: UndecryptableGroupType[] = [];
