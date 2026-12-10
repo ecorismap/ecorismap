@@ -48,23 +48,76 @@ const useDialogActive = () => {
   return active;
 };
 
+//iOSは、Modalの表示アニメーションの途中で閉じる指示を出すと無視する。RN側は閉じたものとして中身を外すため、
+//空の透明なModalが画面全体に残ってタッチをすべて塞ぎ、以後のModalも出せなくなる（起動直後の更新情報に、
+//起動時の確認ダイアログが重なると起きた）。表示してからこの時間が過ぎるまでは閉じない
+export const MODAL_PRESENT_MS = 600;
+
+//引っ込む側のModalが画面に残っている間（表示の指示から、閉じる指示のMODAL_TRANSITION_MS後まで）を数える。
+//この間はダイアログを出さない（出すと、まだ残っているModalと重なって黙って失敗する）
+const yieldingModalKeys = new Set<symbol>();
+const yieldingModalListeners = new Set<(busy: boolean) => void>();
+
+const setYieldingModalKey = (key: symbol, busy: boolean) => {
+  const wasBusy = yieldingModalKeys.size > 0;
+  if (busy) {
+    yieldingModalKeys.add(key);
+  } else {
+    yieldingModalKeys.delete(key);
+  }
+  const isBusy = yieldingModalKeys.size > 0;
+  if (wasBusy !== isBusy) yieldingModalListeners.forEach((listener) => listener(isBusy));
+};
+
+/** 引っ込む側のModalが画面に残っているかを購読する */
+const useYieldingModalBusy = () => {
+  const [busy, setBusy] = useState(yieldingModalKeys.size > 0);
+  useEffect(() => {
+    yieldingModalListeners.add(setBusy);
+    setBusy(yieldingModalKeys.size > 0);
+    return () => {
+      yieldingModalListeners.delete(setBusy);
+    };
+  }, []);
+  return busy;
+};
+
 /**
  * オーバーレイ系Modal（Loading・ダウンロード進捗等）用。ダイアログ表示中は一時的に引っ込み、
  * 表示はMODAL_TRANSITION_MS遅らせて直前のModalのdismiss完了を待つ。
+ * 表示した直後に引っ込む場合は、表示アニメーションが終わるまで（MODAL_PRESENT_MS）待ってから閉じる。
  * 注意: RN Modalはvisible=falseで子をアンマウントするため、モーダル内にローカル入力stateを持つ画面には使わない
  */
 export const useModalYieldingToDialog = (visible: boolean) => {
   const dialogActive = useDialogActive();
   const target = visible && !dialogActive;
   const [shown, setShown] = useState(false);
+  const shownAtRef = useRef(0);
   useEffect(() => {
-    if (!target) {
+    if (target) {
+      const timer = setTimeout(() => {
+        shownAtRef.current = Date.now();
+        setShown(true);
+      }, MODAL_TRANSITION_MS);
+      return () => clearTimeout(timer);
+    }
+    const wait = shownAtRef.current + MODAL_PRESENT_MS - Date.now();
+    if (wait <= 0) {
       setShown(false);
       return;
     }
-    const timer = setTimeout(() => setShown(true), MODAL_TRANSITION_MS);
+    const timer = setTimeout(() => setShown(false), wait);
     return () => clearTimeout(timer);
   }, [target]);
+
+  useEffect(() => {
+    if (!shown) return;
+    const key = Symbol('yielding-modal');
+    setYieldingModalKey(key, true);
+    return () => {
+      setTimeout(() => setYieldingModalKey(key, false), MODAL_TRANSITION_MS);
+    };
+  }, [shown]);
   return shown;
 };
 
@@ -86,7 +139,8 @@ export const useDialogPresence = (key: string, visible: boolean) => {
     const timer = setTimeout(() => setShown(true), MODAL_TRANSITION_MS);
     return () => clearTimeout(timer);
   }, [visible]);
-  return shown;
+  const yieldingModalBusy = useYieldingModalBusy();
+  return shown && !yieldingModalBusy;
 };
 
 /**
@@ -144,6 +198,9 @@ export const StyledDialog = React.memo(() => {
     return () => clearTimeout(timer);
   }, [hasCurrent]);
 
+  //引っ込む側のModalがまだ画面に残っている間は出さない
+  const yieldingModalBusy = useYieldingModalBusy();
+
   const closeCurrent = useCallback((action?: () => void) => {
     setQueue((prev) => prev.slice(1));
     if (action) action();
@@ -193,7 +250,7 @@ export const StyledDialog = React.memo(() => {
   };
 
   return (
-    <Modal animationType="fade" visible={hasCurrent && visible} transparent={true} onRequestClose={handleDismiss}>
+    <Modal animationType="fade" visible={hasCurrent && visible && !yieldingModalBusy} transparent={true} onRequestClose={handleDismiss}>
       {/* accessible={false}: 既定ではiOSで中身が1つの要素にまとまり、ボタンをVoiceOverやE2Eから個別に押せない */}
       <Pressable style={styles.modalOverlay} onPress={handleDismiss} disablePressedAnimation accessible={false}>
         <Pressable style={styles.modalCard} onPress={() => null} disablePressedAnimation accessible={false}>
