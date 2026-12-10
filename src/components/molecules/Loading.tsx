@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, Modal, Pressable } from 'react-native';
 import { t } from '../../i18n/config';
 import { COLOR } from '../../constants/AppConstants';
-import { useModalYieldingToDialog } from './StyledDialog';
+import { useYieldingModal } from './StyledDialog';
 
 interface Props {
   visible: boolean;
@@ -14,10 +14,11 @@ interface Props {
 export const Loading = React.memo((props: Props) => {
   const { text, visible, onCancel } = props;
   //処理中にダイアログ（衝突確認・結果通知等）が出る場合があるため、その間は引っ込む
-  const shown = useModalYieldingToDialog(visible);
+  //表示が終わった通知（onShow）を渡しておくと、短い処理でも待たずに閉じられる
+  const { shown, onShow } = useYieldingModal(visible);
 
   return (
-    <Modal animationType="none" transparent={true} visible={shown}>
+    <Modal animationType="none" transparent={true} visible={shown} onShow={onShow}>
       <View style={styles.modalContent}>
         {/* 文字やボタンがあるときは白い台紙に載せる（背景が透けるので地図の上で読めなくなるため） */}
         <View style={text !== '' || onCancel !== undefined ? styles.card : undefined}>

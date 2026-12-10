@@ -23,6 +23,8 @@ let enqueueDialog: ((request: DialogRequest) => void) | null = null;
 export const MODAL_TRANSITION_MS = 300;
 
 const dialogActiveKeys = new Set<string>();
+//最後にダイアログが閉じた時刻（閉じるアニメーションが終わったかの目安に使う）
+let lastDialogClosedAt = 0;
 const dialogActiveListeners = new Set<(active: boolean) => void>();
 
 const setDialogActiveKey = (key: string, active: boolean) => {
@@ -33,6 +35,7 @@ const setDialogActiveKey = (key: string, active: boolean) => {
     dialogActiveKeys.delete(key);
   }
   const isActive = dialogActiveKeys.size > 0;
+  if (wasActive && !isActive) lastDialogClosedAt = Date.now();
   if (wasActive !== isActive) dialogActiveListeners.forEach((listener) => listener(isActive));
 };
 
@@ -85,30 +88,56 @@ const useYieldingModalBusy = () => {
 /**
  * オーバーレイ系Modal（Loading・ダウンロード進捗等）用。ダイアログ表示中は一時的に引っ込み、
  * 表示はMODAL_TRANSITION_MS遅らせて直前のModalのdismiss完了を待つ。
- * 表示した直後に引っ込む場合は、表示アニメーションが終わるまで（MODAL_PRESENT_MS）待ってから閉じる。
+ * 表示した直後に引っ込む場合は、表示が終わるまで待ってから閉じる。表示が終わったかは、ModalのonShowへ
+ * 返り値のonShowを渡してあればその通知で、渡していなければMODAL_PRESENT_MSの経過で判断する。
  * 注意: RN Modalはvisible=falseで子をアンマウントするため、モーダル内にローカル入力stateを持つ画面には使わない
  */
-export const useModalYieldingToDialog = (visible: boolean) => {
+export const useYieldingModal = (visible: boolean) => {
   const dialogActive = useDialogActive();
   const target = visible && !dialogActive;
   const [shown, setShown] = useState(false);
+  const shownRef = useRef(false);
   const shownAtRef = useRef(0);
+  //表示が終わった（onShowが来た）か。来ていれば、すぐ閉じてよい
+  const presentedRef = useRef(false);
+  //閉じるのを待っている最中か。onShowが来たらその場で閉じる
+  const hidePendingRef = useRef(false);
+
+  const hide = useCallback(() => {
+    hidePendingRef.current = false;
+    shownRef.current = false;
+    setShown(false);
+  }, []);
+
   useEffect(() => {
     if (target) {
       const timer = setTimeout(() => {
-        shownAtRef.current = Date.now();
+        if (!shownRef.current) {
+          shownRef.current = true;
+          shownAtRef.current = Date.now();
+          presentedRef.current = false;
+        }
         setShown(true);
       }, MODAL_TRANSITION_MS);
       return () => clearTimeout(timer);
     }
-    const wait = shownAtRef.current + MODAL_PRESENT_MS - Date.now();
-    if (wait <= 0) {
-      setShown(false);
+    const wait = presentedRef.current ? 0 : shownAtRef.current + MODAL_PRESENT_MS - Date.now();
+    if (!shownRef.current || wait <= 0) {
+      hide();
       return;
     }
-    const timer = setTimeout(() => setShown(false), wait);
-    return () => clearTimeout(timer);
-  }, [target]);
+    hidePendingRef.current = true;
+    const timer = setTimeout(hide, wait);
+    return () => {
+      clearTimeout(timer);
+      hidePendingRef.current = false;
+    };
+  }, [hide, target]);
+
+  const onShow = useCallback(() => {
+    presentedRef.current = true;
+    if (hidePendingRef.current) hide();
+  }, [hide]);
 
   useEffect(() => {
     if (!shown) return;
@@ -118,7 +147,27 @@ export const useModalYieldingToDialog = (visible: boolean) => {
       setTimeout(() => setYieldingModalKey(key, false), MODAL_TRANSITION_MS);
     };
   }, [shown]);
-  return shown;
+  return { shown, onShow };
+};
+
+export const useModalYieldingToDialog = (visible: boolean) => useYieldingModal(visible).shown;
+
+//待ちが終わらない事態（表示の通知が来ない等）でも処理を止めないための上限
+const MODAL_SETTLE_TIMEOUT_MS = 3000;
+
+/**
+ * 画面を移る前に、ダイアログとオーバーレイ系Modalの出し入れが落ち着くのを待つ。
+ * iOSは、Modalの表示・非表示の最中に画面遷移が重なると、遷移先の画面が操作を受け付けなくなることがある
+ * （速く開けるプロジェクトを開いた直後に、地図が見えているのに触れなくなった）。
+ * 何も出ていなければすぐ返る
+ */
+export const waitForModalsSettled = async (): Promise<void> => {
+  const deadline = Date.now() + MODAL_SETTLE_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const dialogSettled = dialogActiveKeys.size === 0 && Date.now() - lastDialogClosedAt >= MODAL_TRANSITION_MS;
+    if (dialogSettled && yieldingModalKeys.size === 0) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  }
 };
 
 /**
