@@ -35,6 +35,7 @@ import { changeLayerId, isLayerType } from '../utils/Layer';
 import { Feature, FeatureCollection, GeoJsonProperties, Geometry } from 'geojson';
 import { decodeTextBytes, decodeUri } from '../utils/File.web';
 import { importDictionary, exportDatabase } from '../utils/SQLite';
+import { clearDictionaryFetchMarks } from '../utils/dictionaryFetchMark';
 import { generateCSV, generateGeoJson, generateGPX, generateKML } from '../utils/Geometry';
 import { ConfirmAsync, DuplicateLayerConfirmAsync } from '../components/molecules/AlertAsync';
 import { isSafePathSegment, isUriInsideFolder } from '../utils/safePath';
@@ -724,6 +725,8 @@ export const useGeoFile = (): UseGeoFileReturnType => {
           // 置き換えの場合は既存レイヤIDを使用。フィールドIDは元のまま引き継ぐので同じIDへ対応させる
           //（空の対応表だと辞書テーブルが対応なしとして取り込まれない）
           const sameFieldIdMap = Object.fromEntries(json.field.map((f) => [f.id, f.id]));
+          // 手元の辞書を書き換えるので、取得済みの印を消す（残すと、プロジェクトを開き直してもクラウドの内容に戻らない）
+          await clearDictionaryFetchMarks(existingLayerToReplace.id);
           await importDictionary(sqlite, { [originalLayerId]: existingLayerToReplace.id }, sameFieldIdMap);
         }
 
@@ -760,6 +763,8 @@ export const useGeoFile = (): UseGeoFileReturnType => {
               ? await loaded.files[sqliteFile].async('uint8array')
               : await loaded.files[sqliteFile].async('arraybuffer');
 
+          // 手元の辞書を書き換えるので、取得済みの印を消す（残すと、プロジェクトを開き直してもクラウドの内容に戻らない）
+          await clearDictionaryFetchMarks();
           await importDictionary(sqlite, layerIdMap, fieldIdMap);
         }
 

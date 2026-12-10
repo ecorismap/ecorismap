@@ -36,6 +36,7 @@ import { unzipFromUri, ZipTooLargeError } from '../utils/Zip';
 import JSZip from 'jszip';
 import { ulid } from 'ulid';
 import { deleteDatabase, importDictionary } from '../utils/SQLite';
+import { clearDictionaryFetchMarks } from '../utils/dictionaryFetchMark';
 import { useGeoFile } from './useGeoFile';
 import { clearAllDynamicDictionaries } from './useDynamicDictionaryInput';
 import { clearAllVisibilitySnapshots } from './useData';
@@ -291,6 +292,8 @@ export const useEcorisMapFile = (): UseEcorisMapFileReturnType => {
             ? await loaded.files[sqliteFile].async('uint8array')
             : await loaded.files[sqliteFile].async('arraybuffer');
 
+        // 手元の辞書を書き換えるので、取得済みの印を消す（残すと、プロジェクトを開き直してもクラウドの内容に戻らない）
+        await clearDictionaryFetchMarks();
         await importDictionary(sqlite);
       }
     }
@@ -405,6 +408,8 @@ export const useEcorisMapFile = (): UseEcorisMapFileReturnType => {
 
   const clearEcorisMap = useCallback(async () => {
     await deleteDatabase();
+    // 辞書を消したので、取得済みの印も消す
+    await clearDictionaryFetchMarks().catch(() => undefined);
     //レイヤ、データ、地図情報、設定をリセット。設定のtutrial・利用規約同意状態・更新情報の既読は現在の状況を引き継ぐ
     dispatch(setLayersAction(layersInitialState));
     dispatch(setDataSetAction(dataSetInitialState));
