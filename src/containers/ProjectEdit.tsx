@@ -72,13 +72,21 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
   // 鍵リセット済み（ラップが古く本人が開けない）メンバーのuid。管理者にバッジ表示して再共有を促す
   const [staleKeyUids, setStaleKeyUids] = useState<string[]>([]);
 
+  // メンバーの uid を並べた文字列。members の配列は編集のたびに作り直されるので、中身が同じなら確認をやり直さない
+  const memberUidsKey = targetProject.members
+    .map((m) => m.uid)
+    .filter((uid): uid is string => !!uid)
+    .join(',');
   const refreshMemberKeyFreshness = useCallback(async () => {
     if (isNew || targetProject.cryptoScheme !== 'dek') return;
-    const memberUids = targetProject.members.map((m) => m.uid).filter((uid): uid is string => !!uid);
+    // 一般メンバーは他人の鍵を読めず（Rules）、再共有もできないので確かめない。確かめると、メンバーの数だけ
+    // 拒否される読み取りが並び、その間「開く」の読み取りが後ろで待たされる（実機で3〜4秒）
+    if (!isOwnerAdmin) return;
+    const memberUids = memberUidsKey === '' ? [] : memberUidsKey.split(',');
     if (memberUids.length === 0) return;
     const freshness = await getMemberKeyFreshness(targetProject.id, memberUids);
     setStaleKeyUids(memberUids.filter((uid) => freshness[uid] === 'needs-reshare'));
-  }, [isNew, targetProject.cryptoScheme, targetProject.id, targetProject.members]);
+  }, [isNew, isOwnerAdmin, memberUidsKey, targetProject.cryptoScheme, targetProject.id]);
 
   useEffect(() => {
     refreshMemberKeyFreshness();
