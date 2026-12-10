@@ -1,13 +1,14 @@
 /**
  * プロジェクト一覧の取得など、段階ごとの所要時間を調べるための計測ログ。
- * いまは配信ビルド（内部テスト）の実機でプロジェクトを開く処理を測るため、テスト以外では常に動かしている。
+ * 開発ビルドでだけ動く（リリースビルドとテストでは何も測らず、何も出さない）。
  * 出すのは段階名・回数・所要時間だけで、鍵やデータの中身は出さない。
- * TODO(mizutani): 計測が済んだら __DEV__ のときだけに戻す
+ * 配信ビルドの実機で測りたいときは、一時的に下の __DEV__ の条件を外す（開発ビルドは計算が遅く出て、
+ * 実機の配信ビルドとは内訳が大きく違う。直す箇所は配信ビルドの数字で決める）。
  *
  * 並列に走る処理は時間が重なるので、合計(sum)は実際の待ち時間より大きくなる。
  * 実際の待ち時間は perfWall で測った行（wall）を見る。
  */
-export const PERF_LOG_ENABLED = process.env.NODE_ENV !== 'test';
+export const PERF_LOG_ENABLED = __DEV__ && process.env.NODE_ENV !== 'test';
 
 type PerfEntry = { count: number; sum: number; max: number };
 const entries = new Map<string, PerfEntry>();
