@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text } from 'react-native';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import {
   MODAL_PRESENT_MS,
   MODAL_TRANSITION_MS,
@@ -8,6 +8,8 @@ import {
   showStyledDialog,
   useDialogPresence,
   useModalYieldingToDialog,
+  useYieldingModal,
+  waitForModalsSettled,
 } from '../StyledDialog';
 
 // 表示した直後のModalを閉じると、iOSでは空の透明なModalが残って画面が固まる。
@@ -25,7 +27,7 @@ const Presence = ({ visible }: { visible: boolean }) => {
 
 const advance = (ms: number) =>
   act(async () => {
-    jest.advanceTimersByTime(ms);
+    await jest.advanceTimersByTimeAsync(ms);
   });
 
 const show = (message: string) =>
@@ -39,7 +41,12 @@ describe('useModalYieldingToDialog', () => {
   beforeEach(() => {
     jest.useFakeTimers();
   });
-  afterEach(() => {
+  afterEach(async () => {
+    // 片づけのタイマー（Modalが残っている印を外す等）を流してから戻す。残すと次のテストへ持ち越す
+    await screen.unmount();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(5000);
+    });
     jest.useRealTimers();
   });
 
@@ -122,5 +129,96 @@ describe('useModalYieldingToDialog', () => {
     expect(textOf('presence')).toBe('hidden');
     await advance(MODAL_TRANSITION_MS);
     expect(textOf('presence')).toBe('shown');
+  });
+
+  it('表示が終わった通知（onShow）が来ていれば、待たずに閉じる', async () => {
+    let notifyShown: () => void = () => undefined;
+    const WithOnShow = ({ visible }: { visible: boolean }) => {
+      const { shown, onShow } = useYieldingModal(visible);
+      notifyShown = onShow;
+      return <Text testID="yielding">{shown ? 'shown' : 'hidden'}</Text>;
+    };
+    await render(<WithOnShow visible={true} />);
+    await advance(MODAL_TRANSITION_MS);
+    expect(textOf('yielding')).toBe('shown');
+
+    // 表示から100msで表示完了の通知が来て、その直後に閉じる指示が来る
+    await advance(100);
+    await act(async () => notifyShown());
+    await screen.rerender(<WithOnShow visible={false} />);
+    expect(textOf('yielding')).toBe('hidden');
+  });
+
+  it('閉じるのを待っている間に onShow が来たら、その場で閉じる', async () => {
+    let notifyShown: () => void = () => undefined;
+    const WithOnShow = ({ visible }: { visible: boolean }) => {
+      const { shown, onShow } = useYieldingModal(visible);
+      notifyShown = onShow;
+      return <Text testID="yielding">{shown ? 'shown' : 'hidden'}</Text>;
+    };
+    await render(<WithOnShow visible={true} />);
+    await advance(MODAL_TRANSITION_MS + 50);
+    await screen.rerender(<WithOnShow visible={false} />);
+    // 表示が終わるまでは閉じない
+    expect(textOf('yielding')).toBe('shown');
+    await act(async () => notifyShown());
+    expect(textOf('yielding')).toBe('hidden');
+  });
+});
+
+// 速く開けるプロジェクトを開いた直後、確認ダイアログと読み込み中の表示が片づく前に地図画面へ移ると、
+// iOS のリリースビルドで地図が操作を受け付けなくなった。画面を移る前に落ち着くのを待つ
+describe('waitForModalsSettled', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(async () => {
+    // 片づけのタイマー（Modalが残っている印を外す等）を流してから戻す。残すと次のテストへ持ち越す
+    await screen.unmount();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(5000);
+    });
+    jest.useRealTimers();
+  });
+
+  const settledAfter = async (ms: number, promise: Promise<void>) => {
+    let done = false;
+    promise
+      .then(() => {
+        done = true;
+      })
+      .catch(() => undefined);
+    await advance(ms);
+    return done;
+  };
+
+  it('ダイアログを閉じた直後は、閉じ終わるまで待つ', async () => {
+    await render(<StyledDialog />);
+    await show('confirm');
+    await advance(MODAL_TRANSITION_MS);
+    await fireEvent.press(screen.getByTestId('dialog-button-0'));
+    const promise = waitForModalsSettled();
+    expect(await settledAfter(MODAL_TRANSITION_MS - 100, promise)).toBe(false);
+    expect(await settledAfter(200, promise)).toBe(true);
+  });
+
+  it('読み込み中の表示が残っている間は待ち、消えて落ち着いてから返る', async () => {
+    await render(<Yielding visible={true} />);
+    // 十分に時間がたっていて、ダイアログ側の待ちは無い状態にする
+    await advance(MODAL_TRANSITION_MS + 100);
+    expect(textOf('yielding')).toBe('shown');
+    const promise = waitForModalsSettled();
+    await screen.rerender(<Yielding visible={false} />);
+    // 表示から MODAL_PRESENT_MS までは閉じず、その間は返らない
+    expect(await settledAfter(MODAL_PRESENT_MS - 100, promise)).toBe(false);
+    // 閉じたあと MODAL_TRANSITION_MS 待ってから返る
+    expect(await settledAfter(MODAL_TRANSITION_MS + 100, promise)).toBe(true);
+  });
+
+  it('何も出ていなければ、すぐ返る', async () => {
+    await render(<StyledDialog />);
+    await advance(MODAL_TRANSITION_MS * 3);
+    const promise = waitForModalsSettled();
+    expect(await settledAfter(0, promise)).toBe(true);
   });
 });

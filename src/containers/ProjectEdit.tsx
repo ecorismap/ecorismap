@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ulid } from 'ulid';
 import ProjectEdit from '../components/pages/ProjectEdit';
 import { AlertAsync, ConfirmAsync } from '../components/molecules/AlertAsync';
+import { waitForModalsSettled } from '../components/molecules/StyledDialog';
 import { leaveWithTrackingGuard } from '../utils/trackingLeaveGuard';
 import { useProjectEdit } from '../hooks/useProjectEdit';
 import { Props_ProjectEdit } from '../routes';
@@ -260,6 +261,9 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         openProject();
         setIsLoading(false);
         const perfOpened = performance.now();
+        // 確認ダイアログと読み込み中の表示が片づく前に画面を移ると、iOSでは地図が操作を受け付けなくなる。
+        // 速く開けるプロジェクト（開く処理が1秒未満）で起きるので、出し入れが落ち着くのを待ってから移る
+        await waitForModalsSettled();
 
         navigation.navigate('Home', {
           jumpTo: projectSettingsResult.region,
