@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 import { decodeUri } from '../utils/File.web';
 import * as FileSystem from 'expo-file-system/legacy';
 import { getDatabase, isValidTableName } from '../utils/SQLite';
+import { clearDictionaryFetchMarks } from '../utils/dictionaryFetchMark';
 import { isCodeTargetFormat } from '../utils/Layer';
 import { ulid } from 'ulid';
 
@@ -302,6 +303,8 @@ export const useFieldList = (
       // CSVファイルを読み込む
       const csvStrings = Platform.OS === 'web' ? await decodeUri(uri) : await FileSystem.readAsStringAsync(uri);
       const values = csvStrings.split('\n');
+      // 手元の辞書を書き換えるので、取得済みの印を消す（残すと、プロジェクトを開き直してもクラウドの内容に戻らない）
+      await clearDictionaryFetchMarks();
       // テーブルを削除する（存在する場合）
       await db.execAsync(`DROP TABLE IF EXISTS "${tableName}"`);
       console.log(`Table ${tableName} dropped (if it existed).`);

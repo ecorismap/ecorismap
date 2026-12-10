@@ -47,6 +47,8 @@ import { useRepository } from '../useRepository';
 import * as projectStore from '../../lib/firebase/firestore';
 import * as projectStorage from '../../lib/firebase/storage';
 import * as AlertAsyncModule from '../../components/molecules/AlertAsync';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { clearDictionaryFetchMarks } from '../../utils/dictionaryFetchMark';
 import { exportDatabase, hasDictionaryTables, importDictionary } from '../../utils/SQLite';
 import type { LayerType, ProjectSettingsType, TileMapType } from '../../types';
 import { discardStaleTileSources } from '../../utils/tileSourceCleanup';
@@ -142,9 +144,10 @@ const setup = (opts: { cloudLayers: LayerType[]; localLayers: LayerType[]; setti
 
 const savedLayers = (): LayerType[] => (uploadSettingsSpy.mock.calls[0][2] as ProjectSettingsType).layers;
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.restoreAllMocks();
   jest.clearAllMocks();
+  await AsyncStorage.clear();
   calls.length = 0;
   mockedHasDictionaryTables.mockResolvedValue(true);
   mockedExportDatabase.mockResolvedValue('file:///tmp/dict.sqlite');
@@ -255,6 +258,90 @@ describe('M11: 辞書を版付きのパスへ書き、設定の書き込みに�
     expect(downloadSpy).toHaveBeenCalledWith('proj1', 'd2', 'K2', undefined);
     expect(mockedImportDictionary).toHaveBeenCalledTimes(1);
     expect(alertSpy).toHaveBeenCalledWith('hooks.message.failDownloadDictionaries');
+  });
+
+  describe('同じ内容の辞書は取り直さない', () => {
+    const settingsWith = (overrides: object) =>
+      jest.spyOn(projectStore, 'downloadProjectSettings').mockResolvedValue({
+        isOK: true,
+        message: '',
+        data: settingsOf([layer('d1', { field: [dictField], dictionaryKey: 'OLDKEY', dictionaryVersion: 'v-old', ...overrides } as never)]),
+      });
+    const open = async () => {
+      const { result } = renderWithStore(makeStore([]));
+      await act(async () => {
+        await result.current.downloadProjectSettings(project);
+      });
+    };
+    let downloadSpy: jest.SpyInstance;
+    beforeEach(async () => {
+      await AsyncStorage.clear();
+      downloadSpy = jest.spyOn(projectStorage, 'downloadDictionary').mockResolvedValue({ isOK: true, message: '', data: '' });
+    });
+
+    test('鍵と版が同じで表が手元にあれば、2回目は取り直さない', async () => {
+      settingsWith({});
+      await open();
+      await open();
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+      expect(mockedImportDictionary).toHaveBeenCalledTimes(1);
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    test('版が同じでも鍵が変わっていれば取り直す（更新前のアプリで保存された辞書）', async () => {
+      settingsWith({});
+      await open();
+      settingsWith({ dictionaryKey: 'NEWKEY' });
+      await open();
+      expect(downloadSpy).toHaveBeenCalledTimes(2);
+      expect(downloadSpy).toHaveBeenLastCalledWith('proj1', 'd1', 'NEWKEY', 'v-old');
+    });
+
+    test('版が変わっていれば取り直す', async () => {
+      settingsWith({});
+      await open();
+      settingsWith({ dictionaryKey: 'NEWKEY', dictionaryVersion: 'v-new' });
+      await open();
+      expect(downloadSpy).toHaveBeenCalledTimes(2);
+    });
+
+    test('表が手元に無ければ取り直す（データを初期化したあとなど）', async () => {
+      settingsWith({});
+      await open();
+      mockedHasDictionaryTables.mockResolvedValue(false);
+      await open();
+      expect(downloadSpy).toHaveBeenCalledTimes(2);
+    });
+
+    test('手元の辞書を書き換えて印が消えていれば取り直す', async () => {
+      settingsWith({});
+      await open();
+      await clearDictionaryFetchMarks('d1');
+      await open();
+      expect(downloadSpy).toHaveBeenCalledTimes(2);
+    });
+
+    test('取り込みに失敗したら取得済みにせず、次も取り直す', async () => {
+      settingsWith({});
+      mockedImportDictionary.mockRejectedValueOnce(new Error('broken'));
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await open();
+      expect(alertSpy).toHaveBeenCalledWith('hooks.message.failDownloadDictionaries');
+      await open();
+      expect(downloadSpy).toHaveBeenCalledTimes(2);
+    });
+
+    test('取得に失敗したら、前に付いていた印も残さない（古い内容のまま取得済みにしない）', async () => {
+      settingsWith({});
+      await open();
+      settingsWith({ dictionaryKey: 'NEWKEY' });
+      downloadSpy.mockResolvedValueOnce({ isOK: false, message: 'x' });
+      await open();
+      // 設定が元の鍵に戻っても、取得に失敗した間に何が起きたか分からないので取り直す
+      settingsWith({});
+      await open();
+      expect(downloadSpy).toHaveBeenCalledTimes(3);
+    });
   });
 
   test('辞書をすべて取得できたら知らせない', async () => {

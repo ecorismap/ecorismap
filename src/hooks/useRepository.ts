@@ -47,6 +47,12 @@ import { t } from '../i18n/config';
 import { canDeleteProject } from '../utils/projectPermission';
 import { AlertAsync, ConfirmAsync, DataConflictConfirmAsync } from '../components/molecules/AlertAsync';
 import { exportDatabase, hasDictionaryTables, importDictionary } from '../utils/SQLite';
+import {
+  clearDictionaryFetchMarks,
+  dictionaryFingerprint,
+  isDictionaryFetched,
+  markDictionaryFetched,
+} from '../utils/dictionaryFetchMark';
 import { ulid } from 'ulid';
 import { saveStyleToPmtilesDb } from '../utils/pmtilesLocalStore';
 import { pickProjectSettings } from '../utils/Project';
@@ -1551,6 +1557,19 @@ export const useRepository = (): UseRepositoryReturnType & {
     for (const layer of layers_) {
       if (layer.dictionaryKey === undefined) continue;
       const dictionaryKey = layer.dictionaryKey;
+      // 同じ内容（鍵＋版）を取得済みで、表が手元にあり、取得後に書き換えていなければ取り直さない。
+      // 確かめられなかったときは、今までどおり取り直す
+      const fingerprint = dictionaryFingerprint(dictionaryKey, layer.dictionaryVersion);
+      const alreadyFetched = await perfTime('dictionary: check fetched mark', async () => {
+        try {
+          return (await isDictionaryFetched(layer.id, fingerprint)) && (await hasDictionaryTables(layer.id));
+        } catch (e) {
+          return false;
+        }
+      });
+      if (alreadyFetched) continue;
+      // 取り込みの途中で失敗すると、表が古い内容のまま残ることがある。先に印を消しておき、成功したときだけ付け直す
+      await clearDictionaryFetchMarks(layer.id).catch(() => undefined);
       const { isOK, data } = await perfTime('dictionary: download', () =>
         projectStorage.downloadDictionary(projectId, layer.id, dictionaryKey, layer.dictionaryVersion)
       );
@@ -1560,6 +1579,7 @@ export const useRepository = (): UseRepositoryReturnType & {
       }
       try {
         await perfTime('dictionary: import', () => importDictionary(data));
+        await markDictionaryFetched(layer.id, fingerprint);
       } catch (e) {
         console.warn('importDictionary Error:', e);
         failedLayerNames.push(layer.name);
