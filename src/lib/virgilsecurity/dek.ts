@@ -73,10 +73,19 @@ export const decryptWithDEK = async <T = unknown>(encdata: string[], dekPrivateK
   const privateKey = perfSync('dek: importPrivateKey', () =>
     virgilCrypto.importPrivateKey(Buffer.from(dekPrivateKeyB64, 'base64'))
   );
-  // 段階ごとに測る（base64の展開・ネイティブの復号・文字列への変換・JSONの解釈のどれが重いかを見るため）
+  // encdata は base64 の文字列。ライブラリは受け取った Buffer を base64 に直してからネイティブへ渡すので、
+  // ここで Buffer に展開すると「展開して、また base64 に戻す」往復になる（実機で復号時間の半分近く）。
+  // 文字列のまま渡す（ライブラリは base64 の文字列をそのままネイティブへ渡す）。
+  // 表記の揺れ（改行・パディング欠け）でネイティブ側が読めなかったときに備え、失敗したら従来の渡し方でやり直す
   const parts = encdata.map((chunk) => {
-    const encrypted = perfSync('dek: base64 -> Buffer', () => Buffer.from(chunk, 'base64'));
-    const decrypted = perfSync('dek: native decrypt', () => virgilCrypto.decrypt(encrypted, privateKey));
+    let decrypted: Buffer;
+    try {
+      decrypted = perfSync('dek: native decrypt (base64 as is)', () => virgilCrypto.decrypt(chunk, privateKey));
+    } catch (e) {
+      decrypted = perfSync('dek: native decrypt (via Buffer, retry)', () =>
+        virgilCrypto.decrypt(Buffer.from(chunk, 'base64'), privateKey)
+      );
+    }
     return perfSync('dek: Buffer -> utf8', () => decrypted.toString('utf8'));
   });
   const json = parts.join('');
