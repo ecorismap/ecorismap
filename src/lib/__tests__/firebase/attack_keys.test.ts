@@ -171,6 +171,18 @@ describe('keys: 読み取り', () => {
     await firebase.assertFails(getDocs(collection(ctx(uid3, 'test3').firestore(), `projects/${documentId}/keys`)));
   });
 
+  it('[A-KEY-13b] 管理者・オーナーは keys コレクションを一覧取得できる（メンバーの鍵の鮮度を1回の読み取りで確かめるため）', async () => {
+    await seedProject();
+    await seedKey(uid1);
+    await seedKey(uid3);
+    await seedKey(uid6);
+    const asAdmin = await firebase.assertSucceeds(
+      getDocs(collection(ctx(uid2, 'test2').firestore(), `projects/${documentId}/keys`))
+    );
+    expect(asAdmin.docs.map((d) => d.id).sort()).toEqual([uid1, uid3, uid6].sort());
+    await firebase.assertSucceeds(getDocs(collection(ctx(uid1, 'test1').firestore(), `projects/${documentId}/keys`)));
+  });
+
   it('[A-KEY-14] 一般メンバーが他の一般メンバー宛ての鍵を読めない', async () => {
     await seedProject();
     await seedKey(uid6);

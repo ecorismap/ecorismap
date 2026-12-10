@@ -1770,21 +1770,30 @@ export const getMemberKeyFreshness = async (
     memberUids.forEach((uid) => (result[uid] = 'unknown'));
     return result;
   }
+  // keys は1人ずつではなく、コレクションを1回で読む。スマホ版は読み取りを並べて投げても1件ずつ処理され、
+  // 1回あたり100ミリ秒ほどかかる。メンバーの数だけ読むと、その間ほかの読み取り（プロジェクトを開く処理など）が
+  // 後ろで待たされる。一覧で読めるのは管理者とオーナーだけ（Rules）。一般メンバーは読めないので全員 unknown
+  const keyByUid = new Map<string, ProjectKeyFS>();
+  try {
+    const snapshot = await getDocs(collection(firestore, 'projects', projectId, 'keys'));
+    snapshot.docs.forEach((d) => keyByUid.set(d.id, d.data() as ProjectKeyFS));
+  } catch (e) {
+    // 権限なし(一般メンバー)等
+    memberUids.forEach((uid) => (result[uid] = 'unknown'));
+    return result;
+  }
   await Promise.all(
     memberUids.map(async (uid) => {
       try {
-        const [keySnapshot, ledger] = await Promise.all([
-          getDoc(doc(firestore, 'projects', projectId, 'keys', uid)),
-          getPublicKeyFromLedger(uid),
-        ]);
-        if (!keySnapshot.exists() || ledger === undefined) {
+        const keyData = keyByUid.get(uid);
+        const ledger = keyData === undefined ? undefined : await getPublicKeyFromLedger(uid);
+        if (keyData === undefined || ledger === undefined) {
           result[uid] = 'unknown';
           return;
         }
-        const keyData = keySnapshot.data() as ProjectKeyFS;
         result[uid] = toDate(keyData.encryptedAt) < toDate(ledger.createdAt) ? 'needs-reshare' : 'ok';
       } catch (e) {
-        // 権限なし(一般メンバー)等
+        // 台帳を読めなかった等
         result[uid] = 'unknown';
       }
     })

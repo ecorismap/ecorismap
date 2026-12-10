@@ -4,6 +4,7 @@ import { ProjectEditContext } from '../../contexts/ProjectEdit';
 import ProjectEditContainer from '../ProjectEdit';
 import { Props_ProjectEdit } from '../../routes';
 import { ProjectType } from '../../types';
+import { getMemberKeyFreshness } from '../../lib/firebase/firestore';
 
 // ACCOUNT_AUDIT_2026-11 のレビュー指摘
 // - A-H2: 今のプロジェクトの同期の基準値は、鍵の問題などで開く前に中止したときは捨てない
@@ -30,6 +31,8 @@ const mockProject: ProjectType = {
   license: 'Unknown',
 } as unknown as ProjectType;
 let mockIsNew = false;
+let mockIsOwnerAdmin = true;
+let mockTargetProject: ProjectType;
 
 jest.mock('../../components/pages/ProjectEdit', () => {
   const { useContext: useCtx } = jest.requireActual('react');
@@ -68,10 +71,10 @@ jest.mock('../../hooks/useProjectEdit', () => ({
   useProjectEdit: () => ({
     isProjectOpen: true,
     isOwner: true,
-    isOwnerAdmin: true,
+    isOwnerAdmin: mockIsOwnerAdmin,
     isNew: mockIsNew,
     user: { uid: 'u1' },
-    targetProject: mockProject,
+    targetProject: mockTargetProject,
     originalProject: mockProject,
     isEdited: true,
     checkedProject: jest.fn(async () => ({ isOK: true, message: '', project: mockProject })),
@@ -129,6 +132,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockOrder.length = 0;
   mockIsNew = false;
+  mockIsOwnerAdmin = true;
+  mockTargetProject = mockProject;
   mockCaptured.ctx = undefined;
 });
 
@@ -154,6 +159,36 @@ describe('pressOpenProject: 基準値を捨てる時機', () => {
       await mockCaptured.ctx?.pressOpenProject(false);
     });
     expect(mockOrder).toEqual(['discard', 'downloadSettings']);
+  });
+});
+
+describe('メンバーの鍵の鮮度の確認（再共有のバッジ）', () => {
+  const dekProject: ProjectType = {
+    ...mockProject,
+    cryptoScheme: 'dek',
+    members: [
+      { uid: 'u1', email: 'u1@example.com', verified: 'OK', role: 'OWNER' },
+      { uid: 'u2', email: 'u2@example.com', verified: 'OK', role: 'MEMBER' },
+    ],
+    membersUid: ['u1', 'u2'],
+  };
+  const mockFreshness = getMemberKeyFreshness as jest.MockedFunction<typeof getMemberKeyFreshness>;
+
+  it('管理者・オーナーは、画面を開いたときに1回だけ確かめる', async () => {
+    mockTargetProject = dekProject;
+    await renderContainer();
+    await waitFor(() => expect(mockFreshness).toHaveBeenCalledTimes(1));
+    expect(mockFreshness).toHaveBeenCalledWith('p-initial', ['u1', 'u2']);
+  });
+
+  it('一般メンバーは確かめない（他人の鍵は読めず、拒否される読み取りが「開く」の読み取りを待たせるため）', async () => {
+    mockTargetProject = dekProject;
+    mockIsOwnerAdmin = false;
+    await renderContainer();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mockFreshness).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,5 @@
-import { countProjectsAffectedByKeyReset, findStaleMemberKeys } from '../firestore';
-import { getDoc, getDocsFromServer } from '../firebase';
+import { countProjectsAffectedByKeyReset, findStaleMemberKeys, getMemberKeyFreshness } from '../firestore';
+import { getDoc, getDocs, getDocsFromServer } from '../firebase';
 
 jest.mock('../../../constants/AppConstants', () => ({
   FUNC_ENCRYPTION: true,
@@ -26,7 +26,7 @@ jest.mock('../firebase', () => ({
   firebaseReady: Promise.resolve(),
   doc: jest.fn((_db: unknown, ...segments: string[]) => segments.join('/')),
   getDoc: jest.fn(),
-  collection: jest.fn(),
+  collection: jest.fn((_db: unknown, ...segments: string[]) => segments.join('/')),
   deleteDoc: jest.fn(),
   getDocs: jest.fn(),
   getDocsFromServer: jest.fn(),
@@ -40,6 +40,7 @@ jest.mock('../firebase', () => ({
 }));
 
 const mockedGetDoc = getDoc as jest.Mock;
+const mockedGetDocs = getDocs as jest.Mock;
 const mockedGetDocsFromServer = getDocsFromServer as jest.Mock;
 
 const ts = (iso: string) => ({ seconds: Math.floor(new Date(iso).getTime() / 1000), nanoseconds: 0 });
@@ -54,6 +55,12 @@ const setupDocs = (docs: { [path: string]: object | undefined }) => {
   mockedGetDoc.mockImplementation(async (path: string) => ({
     exists: () => docs[path] !== undefined,
     data: () => docs[path],
+  }));
+  // コレクションの読み取り（projects/{id}/keys）は、その下にあるドキュメントを返す
+  mockedGetDocs.mockImplementation(async (collectionPath: string) => ({
+    docs: Object.keys(docs)
+      .filter((path) => path.startsWith(`${collectionPath}/`) && docs[path] !== undefined)
+      .map((path) => ({ id: path.slice(collectionPath.length + 1), data: () => docs[path] })),
   }));
 };
 
@@ -136,5 +143,39 @@ describe('countProjectsAffectedByKeyReset', () => {
       ],
     });
     await expect(countProjectsAffectedByKeyReset('me')).resolves.toEqual({ shared: 2, solo: 1 });
+  });
+});
+
+describe('getMemberKeyFreshness', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+  const keyReads = () => mockedGetDoc.mock.calls.filter(([path]) => String(path).includes('/keys/')).length;
+
+  it('keys はコレクションを1回で読み、メンバーごとには読まない', async () => {
+    setupDocs({
+      'projects/p1/keys/a': { encDek: 'x', wrapperUid: 'owner', encryptedAt: OLD },
+      'projects/p1/keys/b': { encDek: 'x', wrapperUid: 'owner', encryptedAt: NEWER },
+      'publicKeys/a': { publicKey: 'A', keyVersion: 2, createdAt: RESET },
+      'publicKeys/b': { publicKey: 'B', keyVersion: 1, createdAt: OLD },
+    });
+
+    const res = await getMemberKeyFreshness('p1', ['a', 'b', 'no-key']);
+
+    // a: ラップが鍵の作り直しより古い → 再共有が要る / b: 新しい / no-key: 鍵が配られていない
+    expect(res).toEqual({ a: 'needs-reshare', b: 'ok', 'no-key': 'unknown' });
+    expect(mockedGetDocs).toHaveBeenCalledTimes(1);
+    expect(mockedGetDocs).toHaveBeenCalledWith('projects/p1/keys');
+    expect(keyReads()).toBe(0);
+  });
+
+  it('一覧を読めない（一般メンバー）ときは全員 unknown とし、1人ずつ読みに行かない', async () => {
+    setupDocs({});
+    mockedGetDocs.mockRejectedValue(new Error('permission-denied'));
+
+    const res = await getMemberKeyFreshness('p1', ['a', 'b']);
+
+    expect(res).toEqual({ a: 'unknown', b: 'unknown' });
+    expect(mockedGetDoc).not.toHaveBeenCalled();
   });
 });
