@@ -124,7 +124,11 @@ const downloadDictionaryAt = async (path: string, key: string) => {
         await FileSystem.deleteAsync(uri);
         return { isOK: false, message: t('firebase.message.failGetDictionary') };
       }
-      const dbPath = `${FileSystem.documentDirectory}SQLite/temp.sqlite`;
+      // SQLite フォルダは、端末でデータベースを一度も開いていないと存在しない（入れたばかりの端末など）。
+      // 無いままコピーすると失敗し、辞書を取得できない。iOS は親フォルダを自動では作らない
+      const dbDir = `${FileSystem.documentDirectory}SQLite`;
+      await FileSystem.makeDirectoryAsync(dbDir, { intermediates: true });
+      const dbPath = `${dbDir}/temp.sqlite`;
       await FileSystem.copyAsync({ from: 'file://' + decUri, to: dbPath });
       return { isOK: true, message: '', data: '' };
     }

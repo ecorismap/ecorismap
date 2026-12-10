@@ -101,3 +101,29 @@ describe('M11: 辞書ファイルを版付きのパスに置く', () => {
     expect(mockedDeleteObject).toHaveBeenCalledWith(V1);
   });
 });
+
+// 端末でデータベースを一度も開いていないと SQLite フォルダが無く、iOS はコピー先の親フォルダを作らないので
+// 辞書を取得できなかった（入れたばかりの iPhone で「辞書を取得できませんでした」と毎回出た）
+describe('辞書の取得: コピー先の SQLite フォルダを先に作る', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('コピーの前に SQLite フォルダを作り、その中へ写す', async () => {
+    const FileSystem = jest.requireMock('expo-file-system/legacy') as {
+      makeDirectoryAsync: jest.Mock;
+      copyAsync: jest.Mock;
+    };
+    mockedGetDownloadURL.mockResolvedValue('https://example.test/dict');
+
+    const res = await downloadDictionary('P1', 'L1', 'KEY');
+
+    expect(res.isOK).toBe(true);
+    expect(FileSystem.makeDirectoryAsync).toHaveBeenCalledWith('file:///docs/SQLite', { intermediates: true });
+    expect(FileSystem.copyAsync).toHaveBeenCalledWith({
+      from: 'file:///cache/dec.sqlite',
+      to: 'file:///docs/SQLite/temp.sqlite',
+    });
+    expect(FileSystem.makeDirectoryAsync.mock.invocationCallOrder[0]).toBeLessThan(
+      FileSystem.copyAsync.mock.invocationCallOrder[0]
+    );
+  });
+});
