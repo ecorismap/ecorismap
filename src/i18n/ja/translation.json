@@ -1233,6 +1233,8 @@
       "corsError": "外部サーバーのPDFはWeb版では取得できません。モバイル版をご利用ください。",
       "wrongInput": "入力内容が正しくありません。",
       "wrongExtension": "ファイルの種類が正しくありません。",
+      "shapefileNeedsShp": "シェープファイルは、.shp と同じ名前の .dbf・.prj などを一緒に選ぶか、ZIPにまとめてください。",
+      "shapefileNoPrj": ".prj ファイルが無いため、座標系が分かりません",
       "failedUpdatePassword": "暗号化パスワードの変更に失敗しました。変更前のパスワードは正しいですか？忘れた場合は暗号化キーをリセットしてください。",
       "inputCorrectFilename": "有効なファイル名を入力してください。",
       "failSaveFile": "ファイルの保存に失敗しました。",

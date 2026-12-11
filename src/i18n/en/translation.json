@@ -931,6 +931,8 @@
       "corsError": "PDFs from external servers cannot be accessed on the web version. Please use the mobile version.",
       "wrongInput": "Invalid input.",
       "wrongExtension": "Incorrect file type.",
+      "shapefileNeedsShp": "For a shapefile, select the .shp together with its .dbf, .prj and other files of the same name, or put them in a ZIP.",
+      "shapefileNoPrj": "The coordinate system is unknown because there is no .prj file",
       "failedUpdatePassword": "Failed to change the encrypted password. \nIs the password correct before change? \nReset the encryption key if you forget it.",
       "inputCorrectFilename": "Please enter a valid file name.",
       "failSaveFile": "Failed to save file.",

@@ -13,6 +13,8 @@ import { clearPickerInbox } from '../utils/File';
 import * as DocumentPicker from 'expo-document-picker';
 import { useGeoFile } from '../hooks/useGeoFile';
 import { getExt } from '../utils/General';
+import { isShapefileImportSupported } from '../utils/Shapefile';
+import { groupShapefileSets } from '../utils/shapefileSet';
 import { useBottomSheetNavigation } from '../contexts/BottomSheetNavigationContext';
 import { TextInputDialog } from '../components/molecules/TextInputDialog';
 
@@ -34,7 +36,7 @@ export default function LayerContainer() {
     onDragBegin,
   } = useLayers();
   const { isRunningProject } = usePermission();
-  const { importGeoFile } = useGeoFile();
+  const { importGeoFile, importShapefile } = useGeoFile();
   const { runTutrial } = useTutrial();
   const [groupNameDialogVisible, setGroupNameDialogVisible] = useState(false);
 
@@ -55,39 +57,65 @@ export default function LayerContainer() {
   const pressImportLayerAndData = useCallback(async () => {
     await runTutrial('LAYERS_BTN_IMPORT');
 
-    const file = await DocumentPicker.getDocumentAsync({});
+    // Web版はシェープファイル（.shp と .dbf・.prj など）をまとめて選べるよう、複数選択にする
+    const file = await DocumentPicker.getDocumentAsync(isShapefileImportSupported ? { multiple: true } : {});
     await clearPickerInbox();
     if (file.assets === null) return;
-    const ext = getExt(file.assets[0].name)?.toLowerCase();
-    if (
-      !(
-        ext === 'gpx' ||
-        ext === 'geojson' ||
-        ext === 'kml' ||
-        ext === 'kmz' ||
-        ext === 'zip' ||
-        ext === 'csv' ||
-        ext === 'json'
-      )
-    ) {
-      await AlertAsync(t('hooks.message.wrongExtension'));
+    const { sets, orphans, others } = isShapefileImportSupported
+      ? groupShapefileSets(file.assets)
+      : { sets: [], orphans: [], others: file.assets };
+    if (orphans.length > 0) {
+      await AlertAsync(t('hooks.message.shapefileNeedsShp'));
       return;
     }
-    if (ext === 'json' && isRunningProject) {
-      await AlertAsync(t('hooks.message.cannotInRunningProject'));
-      return;
+    for (const asset of others) {
+      const ext = getExt(asset.name)?.toLowerCase();
+      if (
+        !(
+          ext === 'gpx' ||
+          ext === 'geojson' ||
+          ext === 'kml' ||
+          ext === 'kmz' ||
+          ext === 'zip' ||
+          ext === 'csv' ||
+          ext === 'json'
+        )
+      ) {
+        await AlertAsync(t('hooks.message.wrongExtension'));
+        return;
+      }
+      if (ext === 'json' && isRunningProject) {
+        await AlertAsync(t('hooks.message.cannotInRunningProject'));
+        return;
+      }
     }
-    if (file.assets[0].size === undefined) {
-      await AlertAsync(t('hooks.message.cannotGetFileSize'));
-      return;
+    const items = [
+      ...others.map((asset) => ({
+        name: asset.name,
+        sizes: [asset.size],
+        run: () => importGeoFile(asset.uri, asset.name),
+      })),
+      ...sets.map((set) => {
+        const parts = Object.values(set.parts);
+        return { name: set.name, sizes: parts.map((part) => part.size), run: () => importShapefile(parts) };
+      }),
+    ];
+    for (const item of items) {
+      if (item.sizes.some((size) => size === undefined)) {
+        await AlertAsync(t('hooks.message.cannotGetFileSize'));
+        return;
+      }
+      if (item.sizes.reduce<number>((total, size) => total + (size ?? 0), 0) / 1024 > 100000) {
+        await AlertAsync(t('hooks.message.cannotImportData'));
+        return;
+      }
     }
-    if (file.assets[0].size / 1024 > 100000) {
-      await AlertAsync(t('hooks.message.cannotImportData'));
-      return;
+    for (const item of items) {
+      const { message } = await item.run();
+      // 複数まとめて取り込んだときは、どのファイルの結果か分かるように名前を付ける
+      if (message !== '') await AlertAsync(items.length > 1 ? `${item.name}:${message}` : message);
     }
-    const { message } = await importGeoFile(file.assets[0].uri, file.assets[0].name);
-    if (message !== '') await AlertAsync(message);
-  }, [importGeoFile, isRunningProject, runTutrial]);
+  }, [importGeoFile, importShapefile, isRunningProject, runTutrial]);
 
   const gotoLayerEditForAdd = useCallback(() => {
     if (isRunningProject) {

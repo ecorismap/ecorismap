@@ -203,7 +203,7 @@ export async function getDropedFile(acceptedFiles: any) {
 }
 
 // TextDecoderのfatalオプションは実行環境（Hermes等）で対応がまちまちなため、UTF-8の妥当性は自前で判定する
-const isValidUtf8 = (bytes: Uint8Array): boolean => {
+export const isValidUtf8 = (bytes: Uint8Array): boolean => {
   let i = 0;
   while (i < bytes.length) {
     const b = bytes[i];
