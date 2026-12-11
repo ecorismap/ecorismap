@@ -43,6 +43,17 @@ describe('shapefileExtOf', () => {
 });
 
 describe('groupShapefileSets', () => {
+  test('.shp と同じ名前の索引・メタデータ（.sbn・.sbx・.shp.xml など）は読み飛ばす', () => {
+    const files = ['地点_p.shp', '地点_p.dbf', '地点_p.SBN', '地点_p.sbx', '地点_p.shp.xml', '別.sbn', 'memo.xml'].map(
+      (name) => ({ name })
+    );
+    const { sets, orphans, others } = groupShapefileSets(files);
+    expect(sets).toHaveLength(1);
+    expect(orphans).toEqual([]);
+    // 組になる .shp が無いものは、従来どおり「種類が正しくない」と伝えるために残す
+    expect(others).toEqual([{ name: '別.sbn' }, { name: 'memo.xml' }]);
+  });
+
   test('同じ名前のファイルを1組にまとめ、それ以外は others に残す', () => {
     const files = ['a.dbf', 'a.shp', 'a.prj', 'b.shp', 'c.geojson'].map((name) => ({ name }));
     const { sets, orphans, others } = groupShapefileSets(files);
