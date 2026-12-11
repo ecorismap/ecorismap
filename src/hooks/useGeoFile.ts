@@ -31,6 +31,8 @@ import { ulid } from 'ulid';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 
 import { unzipFromUri } from '../utils/Zip';
+import { convertShapefileToGeoJson, isShapefileImportSupported, ShapefileParts } from '../utils/Shapefile';
+import { groupShapefileSets, SHAPEFILE_EXTS, shapefileExtOf } from '../utils/shapefileSet';
 import { changeLayerId, isLayerType } from '../utils/Layer';
 import { Feature, FeatureCollection, GeoJsonProperties, Geometry } from 'geojson';
 import { decodeTextBytes, decodeUri } from '../utils/File.web';
@@ -47,6 +49,13 @@ export type UseGeoFileReturnType = {
     uri: string,
     name: string
   ) => Promise<{
+    isOK: boolean;
+    message: string;
+  }>;
+  /**
+   * シェープファイル1組（.shp と、同じ名前の .dbf・.prj など）を取り込む。Web版のみ
+   */
+  importShapefile: (files: { uri: string; name: string }[]) => Promise<{
     isOK: boolean;
     message: string;
   }>;
@@ -126,8 +135,10 @@ const askSimplifyPolygons = async (
 
 // 文字列として読む。Webは decodeUri（Shift_JIS/UTF-16LE判定つき）、ネイティブはUTF-8。
 // 先頭のBOMは後段（JSONは stripBom、CSV・XMLは各パーサ）で吸収する
-const readTextFile = (uri: string) =>
-  Platform.OS === 'web' ? decodeUri(uri) : FileSystem.readAsStringAsync(uri);
+const readTextFile = (uri: string) => (Platform.OS === 'web' ? decodeUri(uri) : FileSystem.readAsStringAsync(uri));
+
+// Web専用（シェープファイルの取り込み）。ドロップしたファイルは data URI、選択したファイルは blob URL で渡ってくる
+const readUriBytes = async (uri: string) => new Uint8Array(await (await fetch(uri)).arrayBuffer());
 
 // geoJson2Dataは元のフィーチャーとの対応を返さず、PHOTOも常に[]にする。
 // 写真名の照合と除外件数の算出のため、レイヤに無い一時項目でフィーチャーの番号を通しておく
@@ -284,8 +295,7 @@ const toFeatureCollection = (json: unknown): FeatureCollection<Geometry | null, 
 
 // macOSのFinderで圧縮すると、本体と同じ拡張子のAppleDouble（__MACOSX/配下や._で始まるファイル）が入る。
 // 中身は拡張属性のバイナリで、本体として読むと解析に失敗する
-const isMacMetadataEntry = (path: string) =>
-  path.split('/').includes('__MACOSX') || getBaseName(path).startsWith('._');
+const isMacMetadataEntry = (path: string) => path.split('/').includes('__MACOSX') || getBaseName(path).startsWith('._');
 
 // dictionaryKeyはプロジェクトのクラウド辞書を復号する鍵。ファイルとして持ち出したレイヤに付けておく理由が無い
 // （dictionaryVersionも、元のプロジェクトのクラウドにある辞書ファイルを指すだけなので一緒に外す）
@@ -332,7 +342,11 @@ const createImportedPhotoThumbnail = async (uri: string) => {
  * @returns ZIPに見つからなかった・取り込めなかった写真の枚数
  * （テストから直接呼ぶために export している）
  */
-export const restorePhotosFromZip = async (converted: ConvertedGeoJson, layer: LayerType, zip: JSZip): Promise<number> => {
+export const restorePhotosFromZip = async (
+  converted: ConvertedGeoJson,
+  layer: LayerType,
+  zip: JSZip
+): Promise<number> => {
   const photoFields = layer.field.filter((f) => f.format === 'PHOTO');
   if (photoFields.length === 0) return 0;
 
@@ -615,11 +629,75 @@ export const useGeoFile = (): UseGeoFileReturnType => {
     [importCsv]
   );
 
+  const loadShapefileParts = useCallback(
+    async (parts: ShapefileParts, name: string) => {
+      const { geojson, hasPrj } = await convertShapefileToGeoJson(parts);
+      const featureCount = countFeatures(geojson);
+      if (featureCount === 0) return loadOutcome('empty');
+      const importedIndices = await importAllFeatureTypes(geojson, name, await askSimplifyPolygons(geojson));
+      if (importedIndices.size === 0) {
+        // .prj が無く座標も緯度経度の範囲に無いときは、座標系が原因だと伝える
+        return hasPrj
+          ? loadOutcome('empty')
+          : { ...loadOutcome('empty'), emptyReason: t('hooks.message.shapefileNoPrj') };
+      }
+      return loadOutcome('imported', featureCount - importedIndices.size);
+    },
+    [importAllFeatureTypes]
+  );
+
+  const loadShapefile = useCallback(
+    async (files: { uri: string; name: string }[]) => {
+      const { sets } = groupShapefileSets(files);
+      if (!isShapefileImportSupported || sets.length !== 1) throw new Error('invalid extension');
+      const parts: ShapefileParts = {};
+      for (const ext of SHAPEFILE_EXTS) {
+        const file = sets[0].parts[ext];
+        if (file !== undefined) parts[ext] = await readUriBytes(file.uri);
+      }
+      return await loadShapefileParts(parts, sets[0].name);
+    },
+    [loadShapefileParts]
+  );
+
+  // シェープファイルをまとめたZIP。複数組が入っていれば全部取り込む
+  const loadShapefileZip = useCallback(
+    async (loaded: JSZip) => {
+      const entries = Object.values(loaded.files).filter((file) => !file.dir && !isMacMetadataEntry(file.name));
+      const { sets } = groupShapefileSets(entries);
+      let imported = 0;
+      let skipped = 0;
+      let emptyReason: string | undefined;
+      for (const set of sets) {
+        const parts: ShapefileParts = {};
+        for (const ext of SHAPEFILE_EXTS) {
+          const entry = set.parts[ext];
+          if (entry !== undefined) parts[ext] = await entry.async('uint8array');
+        }
+        const outcome = await loadShapefileParts(parts, set.name);
+        if (outcome.status === 'imported') {
+          imported += 1;
+          skipped += outcome.skipped;
+        } else {
+          emptyReason = emptyReason ?? outcome.emptyReason;
+        }
+      }
+      if (imported === 0)
+        return emptyReason === undefined ? loadOutcome('empty') : { ...loadOutcome('empty'), emptyReason };
+      return loadOutcome('imported', skipped);
+    },
+    [loadShapefileParts]
+  );
+
   const loadZip = useCallback(
     async (uri: string, name: string) => {
       const loaded = await unzipFromUri(uri);
       //console.log(loaded);
       const files = Object.keys(loaded.files);
+      // EcorisMapの書き出しZIPにシェープファイルは入らない。.shp があればシェープファイルのZIPとして読む
+      if (isShapefileImportSupported && files.some((f) => shapefileExtOf(f) === 'shp' && !isMacMetadataEntry(f))) {
+        return await loadShapefileZip(loaded);
+      }
       const jsonFile = files.find((f) => getExt(f) === 'json' && !isMacMetadataEntry(f));
       if (jsonFile === undefined) throw new Error('invalid zip file');
       const jsonDecompressed = await loaded.files[jsonFile].async('text');
@@ -732,7 +810,7 @@ export const useGeoFile = (): UseGeoFileReturnType => {
 
         // 既存データを置き換える（消える記録のうちアップロード済みのものは墓標で残す）
         const replacementRecords =
-          updatedLayer.type === 'LAYERGROUP' ? [] : replacing?.records ?? replacingCsvRecords ?? [];
+          updatedLayer.type === 'LAYERGROUP' ? [] : (replacing?.records ?? replacingCsvRecords ?? []);
         dispatch(
           replaceRecordsKeepingTombstonesAction({
             layerId: existingLayerToReplace.id,
@@ -799,7 +877,7 @@ export const useGeoFile = (): UseGeoFileReturnType => {
       }
       return loadOutcome('imported');
     },
-    [dispatch, importCsv, importGeoJson, layers, dataUser.uid, dataUser.displayName]
+    [dispatch, importCsv, importGeoJson, layers, loadShapefileZip, dataUser.uid, dataUser.displayName]
   );
 
   const loadJson = useCallback(
@@ -832,46 +910,57 @@ export const useGeoFile = (): UseGeoFileReturnType => {
           return await loadGpx(uri, name);
         case 'geojson':
           return await loadGeojson(uri, name);
+        case 'shp':
+          // .shp だけを渡されたとき。属性（.dbf）と座標系（.prj）は無いものとして読む
+          return await loadShapefile([{ uri, name }]);
         default:
           throw new Error('invalid extension');
       }
     },
-    [loadCsv, loadGeojson, loadGpx, loadJson, loadKml, loadKmz, loadZip]
+    [loadCsv, loadGeojson, loadGpx, loadJson, loadKml, loadKmz, loadShapefile, loadZip]
   );
 
-  const importGeoFile = useCallback(
-    async (uri: string, name: string) => {
-      try {
-        //console.log(file);
-        setIsLoading(true);
+  // 取り込みを実行し、結果を利用者向けのメッセージにする
+  const runImport = useCallback(async (load: () => Promise<LoadOutcome>) => {
+    try {
+      //console.log(file);
+      setIsLoading(true);
 
-        const result = await loadFile(name, uri);
-        if (result.status === 'cancelled') {
-          // キャンセル時はメッセージを空にする
-          return { isOK: false, message: '' };
-        }
-        if (result.status === 'empty') {
-          // 何も追加していないのに「インポートしました」と出すと、取り込めなかったことに気付けない
-          if (result.emptyReason !== undefined) {
-            // 座標系が緯度経度でないなど、原因が分かっているときはそれを伝える（理由はcrsの名前を含む）
-            return {
-              isOK: false,
-              message: `${t('hooks.message.noImportableData')}\n${t('hooks.message.failLoadFile')}\n(${result.emptyReason})`,
-            };
-          }
-          return { isOK: false, message: t('hooks.message.noImportableData') };
-        }
-        const notes = [t('hooks.message.receiveFile')];
-        if (result.skipped > 0) notes.push(t('hooks.message.someFeaturesSkipped', { count: result.skipped }));
-        if (result.missingPhotos > 0) notes.push(t('hooks.message.somePhotosMissing', { count: result.missingPhotos }));
-        return { isOK: true, message: notes.join('\n') };
-      } catch (e: any) {
-        return { isOK: false, message: e.message + '\n' + t('hooks.message.failReceiveFile') };
-      } finally {
-        setIsLoading(false);
+      const result = await load();
+      if (result.status === 'cancelled') {
+        // キャンセル時はメッセージを空にする
+        return { isOK: false, message: '' };
       }
-    },
-    [loadFile]
+      if (result.status === 'empty') {
+        // 何も追加していないのに「インポートしました」と出すと、取り込めなかったことに気付けない
+        if (result.emptyReason !== undefined) {
+          // 座標系が緯度経度でないなど、原因が分かっているときはそれを伝える（理由はcrsの名前を含む）
+          return {
+            isOK: false,
+            message: `${t('hooks.message.noImportableData')}\n${t('hooks.message.failLoadFile')}\n(${result.emptyReason})`,
+          };
+        }
+        return { isOK: false, message: t('hooks.message.noImportableData') };
+      }
+      const notes = [t('hooks.message.receiveFile')];
+      if (result.skipped > 0) notes.push(t('hooks.message.someFeaturesSkipped', { count: result.skipped }));
+      if (result.missingPhotos > 0) notes.push(t('hooks.message.somePhotosMissing', { count: result.missingPhotos }));
+      return { isOK: true, message: notes.join('\n') };
+    } catch (e: any) {
+      return { isOK: false, message: e.message + '\n' + t('hooks.message.failReceiveFile') };
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const importGeoFile = useCallback(
+    (uri: string, name: string) => runImport(() => loadFile(name, uri)),
+    [loadFile, runImport]
+  );
+
+  const importShapefile = useCallback(
+    (files: { uri: string; name: string }[]) => runImport(() => loadShapefile(files)),
+    [loadShapefile, runImport]
   );
 
   const generateExportGeoData = useCallback(
@@ -974,12 +1063,12 @@ export const useGeoFile = (): UseGeoFileReturnType => {
               if (photo.uri || photo.url) {
                 // ローカルファイルがある場合はそれを使用、ない場合は空文字列
                 // Firebase URLとキーは別途渡す
-                exportData.push({ 
+                exportData.push({
                   // 他メンバーのレコードのuriは送り手の端末のパスがそのまま届く。ネイティブでは写真フォルダ外の
                   // ファイル（端末内の任意ファイル）を書き出しに混ぜないよう、空にしてクラウドから取得させる
-                  data: Platform.OS === 'web' || isUriInsideFolder(photo.uri, PHOTO_FOLDER) ? photo.uri || '' : '', 
-                  name: photo.name, 
-                  type: 'PHOTO', 
+                  data: Platform.OS === 'web' || isUriInsideFolder(photo.uri, PHOTO_FOLDER) ? photo.uri || '' : '',
+                  name: photo.name,
+                  type: 'PHOTO',
                   folder: exportFolder,
                   // Firebase URLとキーを追加（ローカルがない場合のフォールバック用）
                   url: photo.url,
@@ -1001,6 +1090,7 @@ export const useGeoFile = (): UseGeoFileReturnType => {
   return {
     isLoading,
     importGeoFile,
+    importShapefile,
     generateExportGeoData,
   } as const;
 };

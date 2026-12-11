@@ -113,6 +113,7 @@ import { hasAuthSession } from '../lib/firebase/sign-in';
 import { reloginRequiredMessage, useAuthSessionLost } from '../hooks/useAuthSessionLost';
 import { getReceivedFiles, deleteReceivedFiles, exportFileFromData, exportFileFromUri } from '../utils/File';
 import { getDropedFile } from '../utils/File.web';
+import { groupShapefileSets } from '../utils/shapefileSet';
 import { useMapMemo } from '../hooks/useMapMemo';
 import { useVectorTile } from '../hooks/useVectorTile';
 import { useWindow } from '../hooks/useWindow';
@@ -366,7 +367,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
   //Androidでカメラ起動中にActivityが破棄された場合の撮影結果の回収とデータ編集画面の復帰
   usePendingPhotoCapture({ navigateToSplit, openSheet });
 
-  const { importGeoFile } = useGeoFile();
+  const { importGeoFile, importShapefile } = useGeoFile();
   const { runTutrial } = useTutrial();
   const { zoom, zoomDecimal, zoomIn, zoomOut, changeMapRegion, syncMapHeading } = useMapView(mapViewRef);
   const { isConnected } = useNetInfo();
@@ -664,9 +665,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       if (user.uid) {
         const { isOK: readyOK, message: readyMessage } = await ensureEncryptionReady();
         if (!readyOK) {
-          throw new Error(
-            `${t('hooks.message.failedInitializeEncrypt')}${readyMessage ? `: ${readyMessage}` : ''}`
-          );
+          throw new Error(`${t('hooks.message.failedInitializeEncrypt')}${readyMessage ? `: ${readyMessage}` : ''}`);
         }
       }
       // 自分のクラウドのデータも取り、同じアカウントの別端末の変更を取り込む（同期監査 L4）。手元の自分のデータとは
@@ -767,7 +766,9 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       }
       closeSheet();
     },
-    [closeSheet, openSheet, 
+    [
+      closeSheet,
+      openSheet,
       dispatch,
       isEditingLayer,
       isEditingMap,
@@ -994,7 +995,14 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       setIsLoading(false);
       await AlertAsync(e.message);
     }
-  }, [viewshedTarget, viewshedDistanceKm, viewshedObserverHeight, viewshedUseSnap, viewshedSnapPoint, addViewshedResult]);
+  }, [
+    viewshedTarget,
+    viewshedDistanceKm,
+    viewshedObserverHeight,
+    viewshedUseSnap,
+    viewshedSnapPoint,
+    addViewshedResult,
+  ]);
 
   const pressViewshedCancel = useCallback(() => {
     setViewshedTarget(null);
@@ -1296,7 +1304,15 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       setDrawTool('NONE');
     }
     await openLayerSwitcher(featureButton);
-  }, [featureButton, isEditingDraw, isEditingObject, openLayerSwitcher, resetDrawTools, revertErasedSymbols, setDrawTool]);
+  }, [
+    featureButton,
+    isEditingDraw,
+    isEditingObject,
+    openLayerSwitcher,
+    resetDrawTools,
+    revertErasedSymbols,
+    setDrawTool,
+  ]);
 
   const selectMapMemoTool = useCallback(
     async (value: MapMemoToolType | undefined) => {
@@ -1410,7 +1426,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
     const layer = featureButton === 'POLYGON' ? activePolygonLayer : activeLineLayer;
     const strokeColor =
       layer !== undefined && layer.colorStyle.colorType === 'SINGLE'
-        ? hex2rgba(layer.colorStyle.color) ?? 'rgba(0,0,0,0.7)'
+        ? (hex2rgba(layer.colorStyle.color) ?? 'rgba(0,0,0,0.7)')
         : 'rgba(0,0,0,0.7)';
     return {
       strokeColor,
@@ -1493,12 +1509,12 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       width === undefined
         ? undefined
         : width <= 3
-        ? 'PEN_THIN'
-        : width <= 7
-        ? 'PEN_MEDIUM'
-        : width <= 14
-        ? 'PEN_THICK'
-        : 'PEN_EXTRA_THICK';
+          ? 'PEN_THIN'
+          : width <= 7
+            ? 'PEN_MEDIUM'
+            : width <= 14
+              ? 'PEN_THICK'
+              : 'PEN_EXTRA_THICK';
     //_strokeStyleはブラシ種別も入るため、矢印値のときだけ初期表示に使う
     const objArrowStyle: ArrowStyleType | undefined =
       field._strokeStyle === 'NONE' || field._strokeStyle === 'ARROW_END' || field._strokeStyle === 'ARROW_BOTH'
@@ -1753,7 +1769,10 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
             convertSelectionToHandwriting(handwritingPenStyleParam);
           }
           //逆に手書きセッションのストロークがあれば、プロット編集（ノード編集）へ変換する
-          if ((value === 'PLOT_LINE' || value === 'PLOT_POLYGON') && (isSelectedDraw || isEditingDraw || isEditingObject)) {
+          if (
+            (value === 'PLOT_LINE' || value === 'PLOT_POLYGON') &&
+            (isSelectedDraw || isEditingDraw || isEditingObject)
+          ) {
             convertSessionToPlot(featureButton);
           }
 
@@ -1845,9 +1864,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
   //undo/redoの統一ハンドラ。メモモードの通常時はメモ書き込み履歴、
   //それ以外（作図モード、メモの編集選択操作中）は作図編集のundoを使う
   const usesDrawHistory =
-    (featureButton !== 'MEMO' && !isEraserTool(currentMapMemoTool)) ||
-    currentDrawTool === 'SELECT' ||
-    isSelectedDraw;
+    (featureButton !== 'MEMO' && !isEraserTool(currentMapMemoTool)) || currentDrawTool === 'SELECT' || isSelectedDraw;
   const isUndoAvailable = usesDrawHistory ? isDrawUndoable : isUndoable;
   const isRedoAvailable = usesDrawHistory ? isDrawRedoable : isRedoable;
   const pressUndo = useCallback(async () => {
@@ -2379,9 +2396,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       if (user.uid) {
         const { isOK: readyOK, message: readyMessage } = await ensureEncryptionReady();
         if (!readyOK) {
-          await AlertAsync(
-            `${t('hooks.message.failedInitializeEncrypt')}${readyMessage ? `: ${readyMessage}` : ''}`
-          );
+          await AlertAsync(`${t('hooks.message.failedInitializeEncrypt')}${readyMessage ? `: ${readyMessage}` : ''}`);
           setIsLoading(false);
           return;
         }
@@ -2684,7 +2699,8 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       const mapUri = await generatePDF(data, undefined, {
         cancel,
         isOffline: effectiveOffline,
-        onProgress: (done, total) => setPdfProgress({ text: `${generatingText}\n${done} / ${total}`, cancelable: true }),
+        onProgress: (done, total) =>
+          setPdfProgress({ text: `${generatingText}\n${done} / ${total}`, cancelable: true }),
       });
       //ここから先（データ一覧・共有）は中止できないので中止ボタンを消す
       setPdfProgress(undefined);
@@ -2930,7 +2946,8 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       });
       return false; // フィーチャーが見つかったのでfalseを返す
     },
-    [openSheet, 
+    [
+      openSheet,
       isEditingRecord,
       isLandscape,
       navigateToSplit,
@@ -3393,7 +3410,8 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       // 長押し発火フラグをリセット
       longPressFiredRef.current = false;
     },
-    [openSheet, 
+    [
+      openSheet,
       cancelPlotGrant,
       commitHandwritingStroke,
       currentDrawStyle,
@@ -3403,7 +3421,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       getInfoOfFeature,
       getInfoOfMap,
       getPXY,
-        pauseMapMemoDrawing,
+      pauseMapMemoDrawing,
       handleReleaseHandwriting,
       handleReleaseMapMemo,
       handleReleasePlotLinePolygon,
@@ -3511,12 +3529,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
 
       return () => clearTimeout(timer);
     }
-  }, [
-    pendingEditPosition,
-    mapRegion,
-    selectObjectByFeature,
-    setDrawTool,
-  ]);
+  }, [pendingEditPosition, mapRegion, selectObjectByFeature, setDrawTool]);
 
   // 分割確認ダイアログの処理
   const isSplitConfirmingRef = useRef(false);
@@ -3638,9 +3651,37 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
   const onDrop = useCallback(
     async (acceptedFiles: any) => {
       if (Platform.OS !== 'web') return;
-      const files = await getDropedFile(acceptedFiles);
-      if (files.length > 0) {
+      const droppedFiles = await getDropedFile(acceptedFiles);
+      if (droppedFiles.length > 0) {
         let allOK = true;
+        // シェープファイルは同じ名前の .shp・.dbf・.prj などを1組にまとめて取り込む。それ以外は1ファイルずつ
+        const { sets, orphans, others: files } = groupShapefileSets(droppedFiles);
+        if (orphans.length > 0) {
+          await AlertAsync(t('hooks.message.shapefileNeedsShp'));
+          allOK = false;
+        }
+        for (const set of sets) {
+          const parts = Object.values(set.parts);
+          if (parts.some((part) => part.size === undefined)) {
+            await AlertAsync(t('hooks.message.cannotGetFileSize'));
+            allOK = false;
+            continue;
+          }
+          if (parts.reduce((total, part) => total + (part.size ?? 0), 0) / 1024 > 5000) {
+            await AlertAsync(t('hooks.message.cannotImportData'));
+            allOK = false;
+            continue;
+          }
+          const result = await importShapefile(parts);
+          const notes = result.isOK
+            ? result.message
+                .split('\n')
+                .filter((line) => line !== '' && line !== t('hooks.message.receiveFile'))
+                .join('\n')
+            : result.message;
+          if (notes !== '') await AlertAsync(`${set.name}:${notes}`);
+          if (!result.isOK) allOK = false;
+        }
         for (const file of files) {
           const ext = getExt(file.name)?.toLowerCase();
           if (
@@ -3703,7 +3744,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
         await AlertAsync(t('hooks.message.cannotGetFileSize'));
       }
     },
-    [gotoMaps, importGeoFile, importPdfFile, importPmtilesFile]
+    [gotoMaps, importGeoFile, importPdfFile, importPmtilesFile, importShapefile]
   );
 
   useEffect(() => {
@@ -4291,126 +4332,126 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
   return (
     <MapViewContext.Provider value={mapViewContextValue}>
       <MapViewStableContext.Provider value={mapViewStableContextValue}>
-      <DrawingToolsContext.Provider value={drawingToolsContextValue}>
-        <PDFExportContext.Provider value={pdfExportContextValue}>
-          <LocationTrackingContext.Provider value={locationTrackingContextValue}>
-            <ProjectContext.Provider value={projectContextValue}>
-              <SVGDrawingContext.Provider value={svgDrawingContextValue}>
-                <TileManagementContext.Provider value={tileManagementContextValue}>
-                  <MapMemoContext.Provider value={mapMemoContextValue}>
-                    <DataSelectionContext.Provider value={dataSelectionContextValue}>
-                      <InfoToolContext.Provider value={infoToolContextValue}>
-                        <AppStateContext.Provider value={appStateContextValue}>
-                          <Home />
-                          <HomeModalTermsOfUse />
-                          <HomeModalUpdateInfo />
-                          <HomeModalMapMemoSettings
-                            visible={visibleMapMemoSettings}
-                            mode={featureButton === 'MEMO' ? 'MEMO' : 'DRAW_LINE'}
-                            handwritingSubTool={handwritingSubTool}
-                            selectHandwritingSubTool={setHandwritingSubTool}
-                            tab={mapMemoSettingsTab}
-                            currentMapMemoTool={currentMapMemoTool}
-                            currentPenWidth={currentPenWidth}
-                            arrowStyle={arrowStyle}
-                            isStraightStyle={isStraightStyle}
-                            snapWithLine={snapWithLine}
-                            selectMapMemoTool={selectMapMemoTool}
-                            selectMapMemoPenWidth={setPenWidth}
-                            selectMapMemoArrowStyle={setArrowStyle}
-                            selectMapMemoStraightStyle={setIsStraightStyle}
-                            selectMapMemoSnapWithLine={setSnapWithLine}
-                            setTab={setMapMemoSettingsTab}
-                            close={closeMapMemoSettings}
-                          />
-                          <HomeModalInfoPicker
-                            modalVisible={visibleInfoPicker}
-                            currentInfoTool={currentInfoTool}
-                            selectInfoTool={selectInfoTool}
-                            setVisibleInfoPicker={setVisibleInfoPicker}
-                          />
-                          <HomeModalLayerSelect {...layerSelectProps} />
-                          <HomeModalPDFSettings
-                            visible={isPDFSettingsVisible}
-                            pdfOrientation={pdfOrientation}
-                            pdfPaperSize={pdfPaperSize}
-                            pdfScale={pdfScale}
-                            pdfOrientations={pdfOrientations}
-                            pdfPaperSizes={pdfPaperSizes}
-                            pdfScales={pdfScales}
-                            pdfTileMapZoomLevel={pdfTileMapZoomLevel}
-                            pdfTileMapZoomLevels={pdfTileMapZoomLevels}
-                            outputVRT={outputVRT}
-                            outputDataPDF={outputDataPDF}
-                            setPdfOrientation={setPdfOrientation}
-                            setPdfPaperSize={setPdfPaperSize}
-                            setPdfScale={setPdfScale}
-                            setPdfTileMapZoomLevel={setPdfTileMapZoomLevel}
-                            setOutputVRT={setOutputVRT}
-                            setOutputDataPDF={setOutputDataPDF}
-                            pressOK={() => setIsPDFSettingsVisible(false)}
-                          />
-                          <HomeModalViewshedSettings
-                            visible={viewshedTarget !== null}
-                            distanceKm={viewshedDistanceKm}
-                            observerHeight={viewshedObserverHeight}
-                            setDistanceKm={setViewshedDistanceKm}
-                            setObserverHeight={setViewshedObserverHeight}
-                            snapName={viewshedSnapPoint?.name}
-                            useSnapPoint={viewshedUseSnap}
-                            setUseSnapPoint={setViewshedUseSnap}
-                            pressOK={pressViewshedOK}
-                            pressCancel={pressViewshedCancel}
-                          />
-                          {conflictState.visible && conflictState.queue.length > 0 && (
-                            <ConflictResolverModal
-                              visible={conflictState.visible}
-                              candidates={conflictState.queue[0].candidates}
-                              id={conflictState.queue[0].id}
-                              onSelect={handleSelect}
-                              onBulkSelect={handleBulkSelect}
+        <DrawingToolsContext.Provider value={drawingToolsContextValue}>
+          <PDFExportContext.Provider value={pdfExportContextValue}>
+            <LocationTrackingContext.Provider value={locationTrackingContextValue}>
+              <ProjectContext.Provider value={projectContextValue}>
+                <SVGDrawingContext.Provider value={svgDrawingContextValue}>
+                  <TileManagementContext.Provider value={tileManagementContextValue}>
+                    <MapMemoContext.Provider value={mapMemoContextValue}>
+                      <DataSelectionContext.Provider value={dataSelectionContextValue}>
+                        <InfoToolContext.Provider value={infoToolContextValue}>
+                          <AppStateContext.Provider value={appStateContextValue}>
+                            <Home />
+                            <HomeModalTermsOfUse />
+                            <HomeModalUpdateInfo />
+                            <HomeModalMapMemoSettings
+                              visible={visibleMapMemoSettings}
+                              mode={featureButton === 'MEMO' ? 'MEMO' : 'DRAW_LINE'}
+                              handwritingSubTool={handwritingSubTool}
+                              selectHandwritingSubTool={setHandwritingSubTool}
+                              tab={mapMemoSettingsTab}
+                              currentMapMemoTool={currentMapMemoTool}
+                              currentPenWidth={currentPenWidth}
+                              arrowStyle={arrowStyle}
+                              isStraightStyle={isStraightStyle}
+                              snapWithLine={snapWithLine}
+                              selectMapMemoTool={selectMapMemoTool}
+                              selectMapMemoPenWidth={setPenWidth}
+                              selectMapMemoArrowStyle={setArrowStyle}
+                              selectMapMemoStraightStyle={setIsStraightStyle}
+                              selectMapMemoSnapWithLine={setSnapWithLine}
+                              setTab={setMapMemoSettingsTab}
+                              close={closeMapMemoSettings}
                             />
-                          )}
-                          {savingTrackStatus.isSaving && (
-                            <View style={styles.savingIndicator}>
-                              <View style={styles.savingIndicatorContent}>
-                                <ActivityIndicator size="large" color={COLOR.PROGRESS_BAR_FILL} />
-                                <Text style={styles.savingIndicatorText}>{savingTrackStatus.message}</Text>
-                                {savingTrackStatus.phase !== '' && (
-                                  <View style={styles.progressBar}>
-                                    <View
-                                      style={[
-                                        styles.progressBarFill,
-                                        {
-                                          width: `${
-                                            savingTrackStatus.phase === 'merging'
-                                              ? 25
-                                              : savingTrackStatus.phase === 'filtering'
-                                              ? 50
-                                              : savingTrackStatus.phase === 'cleaning'
-                                              ? 75
-                                              : savingTrackStatus.phase === 'saving'
-                                              ? 90
-                                              : 0
-                                          }%`,
-                                        },
-                                      ]}
-                                    />
-                                  </View>
-                                )}
+                            <HomeModalInfoPicker
+                              modalVisible={visibleInfoPicker}
+                              currentInfoTool={currentInfoTool}
+                              selectInfoTool={selectInfoTool}
+                              setVisibleInfoPicker={setVisibleInfoPicker}
+                            />
+                            <HomeModalLayerSelect {...layerSelectProps} />
+                            <HomeModalPDFSettings
+                              visible={isPDFSettingsVisible}
+                              pdfOrientation={pdfOrientation}
+                              pdfPaperSize={pdfPaperSize}
+                              pdfScale={pdfScale}
+                              pdfOrientations={pdfOrientations}
+                              pdfPaperSizes={pdfPaperSizes}
+                              pdfScales={pdfScales}
+                              pdfTileMapZoomLevel={pdfTileMapZoomLevel}
+                              pdfTileMapZoomLevels={pdfTileMapZoomLevels}
+                              outputVRT={outputVRT}
+                              outputDataPDF={outputDataPDF}
+                              setPdfOrientation={setPdfOrientation}
+                              setPdfPaperSize={setPdfPaperSize}
+                              setPdfScale={setPdfScale}
+                              setPdfTileMapZoomLevel={setPdfTileMapZoomLevel}
+                              setOutputVRT={setOutputVRT}
+                              setOutputDataPDF={setOutputDataPDF}
+                              pressOK={() => setIsPDFSettingsVisible(false)}
+                            />
+                            <HomeModalViewshedSettings
+                              visible={viewshedTarget !== null}
+                              distanceKm={viewshedDistanceKm}
+                              observerHeight={viewshedObserverHeight}
+                              setDistanceKm={setViewshedDistanceKm}
+                              setObserverHeight={setViewshedObserverHeight}
+                              snapName={viewshedSnapPoint?.name}
+                              useSnapPoint={viewshedUseSnap}
+                              setUseSnapPoint={setViewshedUseSnap}
+                              pressOK={pressViewshedOK}
+                              pressCancel={pressViewshedCancel}
+                            />
+                            {conflictState.visible && conflictState.queue.length > 0 && (
+                              <ConflictResolverModal
+                                visible={conflictState.visible}
+                                candidates={conflictState.queue[0].candidates}
+                                id={conflictState.queue[0].id}
+                                onSelect={handleSelect}
+                                onBulkSelect={handleBulkSelect}
+                              />
+                            )}
+                            {savingTrackStatus.isSaving && (
+                              <View style={styles.savingIndicator}>
+                                <View style={styles.savingIndicatorContent}>
+                                  <ActivityIndicator size="large" color={COLOR.PROGRESS_BAR_FILL} />
+                                  <Text style={styles.savingIndicatorText}>{savingTrackStatus.message}</Text>
+                                  {savingTrackStatus.phase !== '' && (
+                                    <View style={styles.progressBar}>
+                                      <View
+                                        style={[
+                                          styles.progressBarFill,
+                                          {
+                                            width: `${
+                                              savingTrackStatus.phase === 'merging'
+                                                ? 25
+                                                : savingTrackStatus.phase === 'filtering'
+                                                  ? 50
+                                                  : savingTrackStatus.phase === 'cleaning'
+                                                    ? 75
+                                                    : savingTrackStatus.phase === 'saving'
+                                                      ? 90
+                                                      : 0
+                                            }%`,
+                                          },
+                                        ]}
+                                      />
+                                    </View>
+                                  )}
+                                </View>
                               </View>
-                            </View>
-                          )}
-                        </AppStateContext.Provider>
-                      </InfoToolContext.Provider>
-                    </DataSelectionContext.Provider>
-                  </MapMemoContext.Provider>
-                </TileManagementContext.Provider>
-              </SVGDrawingContext.Provider>
-            </ProjectContext.Provider>
-          </LocationTrackingContext.Provider>
-        </PDFExportContext.Provider>
-      </DrawingToolsContext.Provider>
+                            )}
+                          </AppStateContext.Provider>
+                        </InfoToolContext.Provider>
+                      </DataSelectionContext.Provider>
+                    </MapMemoContext.Provider>
+                  </TileManagementContext.Provider>
+                </SVGDrawingContext.Provider>
+              </ProjectContext.Provider>
+            </LocationTrackingContext.Provider>
+          </PDFExportContext.Provider>
+        </DrawingToolsContext.Provider>
       </MapViewStableContext.Provider>
     </MapViewContext.Provider>
   );
