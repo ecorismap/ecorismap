@@ -4,6 +4,26 @@ import { isValidUtf8 } from './File.web';
 export const SHAPEFILE_EXTS = ['shp', 'shx', 'dbf', 'prj', 'cpg'] as const;
 export type ShapefileExt = (typeof SHAPEFILE_EXTS)[number];
 
+// GISソフトが一緒に書き出すが、取り込みには使わないもの（空間索引・属性索引・メタデータなど）。
+// フォルダの中身をまとめて選ぶ人が多いので、.shp と同じ名前なら黙って読み飛ばす
+const SHAPEFILE_SIDECAR_SUFFIXES = [
+  '.sbn',
+  '.sbx',
+  '.fbn',
+  '.fbx',
+  '.ain',
+  '.aih',
+  '.atx',
+  '.ixs',
+  '.mxs',
+  '.qix',
+  '.qpj',
+  '.qmd',
+  '.shp.xml',
+  '.shp.ea.iso.xml',
+  '.shp.iso.xml',
+];
+
 export type ShapefileSet<T> = {
   // .shp のファイル名（フォルダを除く）。レイヤ名と利用者への表示に使う
   name: string;
@@ -30,16 +50,17 @@ export const shapefileExtOf = (name: string): ShapefileExt | undefined => {
  * 同じ名前（拡張子違い）のファイルを1組のシェープファイルにまとめる。
  * Windowsで作ると FOO.SHP と foo.dbf のように大文字小文字が揃わないことがあるため、名前は大文字小文字を区別しない。
  * @returns sets: .shp がある組 / orphans: .shp が無い .dbf や .prj / others: シェープファイル以外
+ *   （.shp と同じ名前の索引・メタデータは、どれにも入れずに捨てる）
  */
 export const groupShapefileSets = <T extends { name: string }>(
   files: T[]
 ): { sets: ShapefileSet<T>[]; orphans: T[]; others: T[] } => {
-  const others: T[] = [];
+  const rest: T[] = [];
   const groups = new Map<string, Partial<Record<ShapefileExt, T>>>();
   for (const file of files) {
     const ext = shapefileExtOf(file.name);
     if (ext === undefined) {
-      others.push(file);
+      rest.push(file);
       continue;
     }
     const key = splitPath(file.name).stem.toLowerCase();
@@ -56,6 +77,13 @@ export const groupShapefileSets = <T extends { name: string }>(
       sets.push({ name: splitPath(parts.shp.name).fileName, parts });
     }
   }
+  const shpStems = new Set([...groups.entries()].filter(([, parts]) => parts.shp !== undefined).map(([key]) => key));
+  const others = rest.filter((file) => {
+    const lower = file.name.toLowerCase();
+    return !SHAPEFILE_SIDECAR_SUFFIXES.some(
+      (suffix) => lower.endsWith(suffix) && shpStems.has(lower.slice(0, lower.length - suffix.length))
+    );
+  });
   return { sets, orphans, others };
 };
 
