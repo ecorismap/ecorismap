@@ -41,6 +41,16 @@
           {
             "name": "expo-media-library",
             "message": "ルートの旧関数APIは実行時に例外を投げます。'expo-media-library/legacy' から読み込んでください"
+          },
+          {
+            "name": "firebase-admin",
+            "message": "Admin SDKはクライアントで使えません（.claude/rules/security.md）。サーバー側の処理は ../functions リポジトリに書いてください"
+          }
+        ],
+        "patterns": [
+          {
+            "group": ["firebase-admin/*"],
+            "message": "Admin SDKはクライアントで使えません（.claude/rules/security.md）。サーバー側の処理は ../functions リポジトリに書いてください"
           }
         ]
       }
@@ -54,6 +64,26 @@
       {
         "selector": "CallExpression[callee.object.name='jest'][callee.property.name='mock'] > Literal[value='expo-media-library']",
         "message": "テストではルートではなく 'expo-media-library/legacy' をモックしてください（ルートのモックは実挙動を隠します）"
+      },
+      // Hermesのコンパイルバグ: 三項演算子の分岐内のオブジェクト/配列リテラルにawaitがあると、式全体が数値の0になる
+      // （Drive保存で「Untitled」ファイルができた不具合の真因）。`cond ? await x : y` は問題ない
+      {
+        "selector": "ConditionalExpression > :matches(ObjectExpression, ArrayExpression) AwaitExpression",
+        "message": "三項演算子の中のオブジェクト/配列にawaitを書くと、Hermesでは式全体が0になることがあります。先に `const x = await …` で取り出してから使ってください"
+      },
+      // react-native-fsのread/write/copyAssetsFileIOSは、iOSのNew Architectureで引数(NSInteger)を変換できず必ず例外になる
+      {
+        "selector": "CallExpression[callee.object.name='RNFS'][callee.property.name=/^(read|write|copyAssetsFileIOS)$/]",
+        "message": "RNFS.read/write/copyAssetsFileIOS はiOSのNew Architectureで必ず例外になります。部分読み込みは 'expo-file-system/legacy' の readAsStringAsync(uri, { position, length }) を使ってください（readFile/writeFile/copyFile は安全）"
+      },
+      {
+        "selector": "ImportDeclaration[source.value='react-native-fs'] > ImportSpecifier[imported.name=/^(read|write|copyAssetsFileIOS)$/]",
+        "message": "react-native-fsのread/write/copyAssetsFileIOS はiOSのNew Architectureで必ず例外になります。部分読み込みは 'expo-file-system/legacy' の readAsStringAsync(uri, { position, length }) を使ってください"
+      },
+      // httpsページから127.0.0.1へのfetchにtargetAddressSpaceを付けると、ChromeのLocal Network Accessが送信ごと止める
+      {
+        "selector": "Property[key.name='targetAddressSpace']",
+        "message": "fetchに targetAddressSpace を付けると、Chrome（Local Network Access）がloopback宛ての送信を止めます。指定しないでください"
       }
     ]
     //"complexity": ["error", 10]

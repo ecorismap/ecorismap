@@ -393,7 +393,12 @@ export const restorePhotosFromZip = async (
         uri = undefined;
       }
     }
-    const photo = uri === undefined ? undefined : { uri, ...(await createImportedPhotoThumbnail(uri)) };
+    // awaitは三項演算子内のオブジェクトの外で済ませる（Hermesでは式全体が0になることがある。.eslintrc.jsonで禁止）
+    let photo: RestoredPhoto | undefined;
+    if (uri !== undefined) {
+      const thumbnail = await createImportedPhotoThumbnail(uri);
+      photo = { uri, ...thumbnail };
+    }
     restored.set(name, photo);
     return photo;
   };
