@@ -9,9 +9,8 @@ EcorisMapにおけるReact Native + Expo開発のベストプラクティスで�
 
 ## 技術スタック
 
-- **React Native 0.81.5** + **Expo 54**（Bare Workflow）
-- **TypeScript 5.9**（strictモード）
-- **React Navigation 7**
+- React Native + Expo（Bare Workflow）、TypeScript（strictモード）、React Navigation
+- 版は`package.json`を見る（ここには書かない。書くと古くなる）
 
 ## コンポーネント設計
 

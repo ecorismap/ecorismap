@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: "Firebase認証・Virgil暗号化・Security Rulesの観点でコードの安全性をレビューするエージェント。セキュリティチェックや認証周りの確認を依頼されたときに使用。"
+description: "Firebase認証・共有プロジェクトの暗号化・Security Rulesの観点でコードの安全性をレビューするエージェント。セキュリティチェックや認証周りの確認を依頼されたときに使用。"
 model: sonnet
 ---
 
@@ -27,7 +27,7 @@ Owner > Admin > Member
 ### 2. データ保護
 
 #### 暗号化
-- [ ] Virgil E3Kitが適切に使用されているか
+- [ ] 暗号化の構成が `.claude/rules/security.md` の「暗号化」に沿っているか（DEKを各メンバーの公開鍵で包む。Virgilのサービスとは通信しない）
 - [ ] `encdata`フィールドの処理が正しいか
 - [ ] 鍵管理が適切か
 
@@ -69,12 +69,13 @@ Owner > Admin > Member
 ### 最重要
 - `firestore.rules`
 - `storage.rules`
-- `src/hooks/useAuth.ts`
-- `functions/*.ts`
+- `src/lib/crypto/`・`src/lib/virgilsecurity/dek.ts`
+- `src/lib/firebase/sign-in.ts`・`src/lib/firebase/mfa.ts`
+- `../functions/src/*.ts`（別リポジトリ）
 
 ### 重要
 - `src/modules/user.ts`
-- `src/containers/Auth*.tsx`
+- `src/containers/Account.tsx`・`src/containers/AccountSettings.tsx`
 - API関連のユーティリティ
 
 ## 出力形式
