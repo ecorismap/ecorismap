@@ -1,11 +1,12 @@
 import React, { useContext, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ViewStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { COLOR } from '../../constants/AppConstants';
 import { Button } from '../atoms';
 import { Pressable } from '../atoms/Pressable';
 import { MapsContext } from '../../contexts/Maps';
 import { isPdfTileMap } from '../../utils/pdfTileMap';
+import { TileMapType } from '../../types';
 import {
   DndContext,
   closestCenter,
@@ -18,6 +19,10 @@ import {
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { t } from 'i18next';
+
+// Web（react-native-web）はCSSのcursor値をそのまま受け付けるが、React Nativeの型は'auto'|'pointer'しか持たない
+const webCursor = (value: string) => value as ViewStyle['cursor'];
+const CURSOR_GRAB = webCursor('grab');
 
 // タイトル行
 const MapTableTitle = () => (
@@ -47,15 +52,15 @@ const SortableMapRow = React.memo(
     changeExpand,
     pressMapOrder,
   }: {
-    item: any;
+    item: TileMapType;
     /** 表示順（0始まり）。E2E用のtestIDに使う */
     index: number;
-    changeVisible: (visible: boolean, item: any) => void;
-    pressDownloadMap: (item: any) => void;
-    gotoMapEdit: (item: any) => void;
-    jumpToBoundary: (item: any) => void;
-    changeExpand: (expanded: boolean, item: any) => void;
-    pressMapOrder: (item: any, direction: 'up' | 'down') => void;
+    changeVisible: (visible: boolean, item: TileMapType) => void;
+    pressDownloadMap: (item: TileMapType) => void;
+    gotoMapEdit: (item: TileMapType) => void;
+    jumpToBoundary: (item: TileMapType) => void;
+    changeExpand: (expanded: boolean, item: TileMapType) => void;
+    pressMapOrder: (item: TileMapType, direction: 'up' | 'down') => void;
   }) => {
     const isGroupExpanded = item.isGroup && item.expanded;
     const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -109,7 +114,7 @@ const SortableMapRow = React.memo(
           </View>
           <Pressable
             testID={`maps-row-${index}`}
-            style={[styles.td, { flex: 4, cursor: 'grab' } as any]}
+            style={[styles.td, { flex: 4, cursor: CURSOR_GRAB }]}
             onPress={() => {
               if (item.isGroup) {
                 changeExpand(!item.expanded, item);
@@ -212,8 +217,8 @@ export const MapTable = React.memo(() => {
       const { active, over } = event;
 
       if (over && active.id !== over.id) {
-        const oldIndex = filterdMaps.findIndex((map: any) => map.id === active.id);
-        const newIndex = filterdMaps.findIndex((map: any) => map.id === over.id);
+        const oldIndex = filterdMaps.findIndex((map) => map.id === active.id);
+        const newIndex = filterdMaps.findIndex((map) => map.id === over.id);
 
         if (oldIndex !== -1 && newIndex !== -1) {
           updateMapOrder(filterdMaps, oldIndex, newIndex > oldIndex ? newIndex + 1 : newIndex);
@@ -225,7 +230,7 @@ export const MapTable = React.memo(() => {
 
   const handleDragStart = useCallback(
     (event: { active: { id: string | number } }) => {
-      const map = filterdMaps.find((m: any) => m.id === event.active.id);
+      const map = filterdMaps.find((m) => m.id === event.active.id);
       if (map) {
         onDragBegin(map);
       }
@@ -233,7 +238,7 @@ export const MapTable = React.memo(() => {
     [filterdMaps, onDragBegin]
   );
 
-  const itemIds = useMemo(() => filterdMaps.map((map: any) => map.id), [filterdMaps]);
+  const itemIds = useMemo(() => filterdMaps.map((map) => map.id), [filterdMaps]);
 
   return (
     <View style={styles.container}>
@@ -250,7 +255,7 @@ export const MapTable = React.memo(() => {
         >
           {/* @ts-ignore - dnd-kit is not compatible with React 19 types */}
           <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
-            {filterdMaps.map((item: any, index: number) => (
+            {filterdMaps.map((item, index) => (
               <SortableMapRow
                 key={item.id}
                 item={item}

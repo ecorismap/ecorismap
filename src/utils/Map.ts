@@ -4,22 +4,24 @@ import { RegionType, TileMapItemType, TileMapType } from '../types';
 import { isSafeTileMapId } from './tileMapId';
 import { parseCsv } from './csvParse';
 
-export const isMapView = (map: any): map is MapView => {
-  return map && typeof map.animateCamera === 'function';
+export const isMapView = (map: unknown): map is MapView => {
+  // 偽の値（null/undefined）はそのまま返す（従来の戻り値を保つ）
+  return (map && typeof (map as { animateCamera?: unknown }).animateCamera === 'function') as boolean;
 };
 
-export const isMapRef = (map: any): map is MapRef => {
-  return map && typeof map.getMap().getBounds === 'function';
+export const isMapRef = (map: unknown): map is MapRef => {
+  // 偽の値（null/undefined）はそのまま返す（従来の戻り値を保つ）
+  return (map && typeof (map as { getMap: () => { getBounds?: unknown } }).getMap().getBounds === 'function') as boolean;
 };
-export const isRegionType = (region: any): region is RegionType => {
+export const isRegionType = (region: object): region is RegionType => {
   return 'zoom' in region && 'latitudeDelta' in region;
 };
 
-export const isRegion = (region: any): region is Region => {
+export const isRegion = (region: object): region is Region => {
   return !('zoom' in region) && 'latitudeDelta' in region;
 };
 
-export const isViewState = (region: any): region is ViewState => {
+export const isViewState = (region: object): region is ViewState => {
   return 'zoom' in region && !('latitudeDelta' in region);
 };
 
@@ -55,17 +57,17 @@ export const csvToJsonArray = (csv: string, delimiter = ',') => {
 
       object[header] = val; // ヘッダーと値をマッピング
       return object;
-    }, {} as Record<string, any>);
+    }, {} as Record<string, string | number | boolean>);
     return el;
   });
 
   return jsonArray;
 };
 
-const isTileMapItem = (data: any): data is TileMapItemType => {
+const isTileMapItem = (value: unknown): value is TileMapItemType => {
+  if (typeof value !== 'object' || value === null) return false;
+  const data = value as Record<string, unknown>;
   return (
-    typeof data === 'object' &&
-    data !== null &&
     data.name !== undefined &&
     typeof data.name === 'string' &&
     data.url !== undefined &&
@@ -154,11 +156,11 @@ export const parseMapListCsv = (csv: string): { items: TileMapItemType[]; invali
   return { items, invalidCount };
 };
 
-export const isMapListArray = (data: any): data is TileMapItemType[] => data.every((d: any) => isTileMapItem(d));
-export const isTileMapType = (data: any): data is TileMapType => {
+export const isMapListArray = (data: unknown[]): data is TileMapItemType[] => data.every((d) => isTileMapItem(d));
+export const isTileMapType = (data: unknown): data is TileMapType => {
   if (!data || typeof data !== 'object') return false;
-  
-  const { id, maptype, visible, boundary, encryptKey, redraw, ...mapItem } = data;
+
+  const { id, maptype, visible, boundary, encryptKey, redraw, ...mapItem } = data as Record<string, unknown>;
   return (
     isTileMapItem(mapItem) &&
     // idはTILE_FOLDER配下のフォルダ名になるため、フォルダの外を指せる値は受け付けない

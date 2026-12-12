@@ -1,12 +1,29 @@
 // Web環境用のMMKV互換実装（sessionStorageを使用）
 import { Storage } from 'redux-persist';
+import type { LocationType } from '../types';
+import type { TrackChunkMetadata } from './Location';
+import type { MMKV } from 'react-native-mmkv';
+// 型だけを読む（実行時には消える）。Web版の形をネイティブ版に合わせ、ずれたら型チェックで分かるようにする
+import type { trackLogMMKV as NativeTrackLogMMKV } from './mmkvStorage';
+
+// ネイティブ版のstorage（MMKV）のうち、アプリが使っているメソッド
+type WebStorage = Pick<
+  MMKV,
+  'set' | 'getString' | 'getNumber' | 'getBoolean' | 'contains' | 'remove' | 'getAllKeys' | 'clearAll'
+>;
+
+// 移行元（AsyncStorage）のうち、移行で使う部分だけ
+type AsyncStorageLike = {
+  getAllKeys: () => Promise<readonly string[]>;
+  getItem: (key: string) => Promise<string | null>;
+};
 
 // Web環境では通常のsessionStorageを使用
 const webStorage = typeof window !== 'undefined' ? window.sessionStorage : null;
 
 // Redux Persist用のストレージアダプター（Web用）
 export const reduxMMKVStorage: Storage = {
-  setItem: (key: string, value: any): Promise<boolean> => {
+  setItem: (key: string, value: string): Promise<boolean> => {
     if (webStorage) {
       webStorage.setItem(key, value);
     }
@@ -60,7 +77,7 @@ export const MMKVAsyncStorageCompat = {
 };
 
 // mainストレージ（Web用）
-export const storage = {
+export const storage: WebStorage = {
   set: (key: string, value: string): void => {
     if (webStorage) {
       webStorage.setItem(key, value);
@@ -91,10 +108,12 @@ export const storage = {
     return undefined;
   },
 
-  delete: (key: string): void => {
-    if (webStorage) {
-      webStorage.removeItem(key);
-    }
+  contains: (key: string): boolean => (webStorage ? webStorage.getItem(key) !== null : false),
+
+  remove: (key: string): boolean => {
+    if (!webStorage || webStorage.getItem(key) === null) return false;
+    webStorage.removeItem(key);
+    return true;
   },
 
   getAllKeys: (): string[] => {
@@ -122,8 +141,8 @@ export const trackLogStorage = storage;
 // デバッグログMMKV関連のコードは削除済み
 
 // トラックログ専用のストレージ操作（Web用）
-export const trackLogMMKV = {
-  setTrackLog: (data: any): void => {
+export const trackLogMMKV: typeof NativeTrackLogMMKV = {
+  setTrackLog: (data: unknown): void => {
     try {
       const jsonString = JSON.stringify(data);
       if (webStorage) {
@@ -135,7 +154,7 @@ export const trackLogMMKV = {
     }
   },
 
-  getTrackLog: (): any | null => {
+  getTrackLog: (): unknown => {
     try {
       if (!webStorage) return null;
       const jsonString = webStorage.getItem('tracklog');
@@ -165,7 +184,7 @@ export const trackLogMMKV = {
   },
 
   // 現在地のみを保存・取得するメソッド
-  setCurrentLocation: (location: any | null): void => {
+  setCurrentLocation: (location: LocationType | null): void => {
     try {
       if (webStorage) {
         if (location) {
@@ -179,7 +198,7 @@ export const trackLogMMKV = {
     }
   },
 
-  getCurrentLocation: (): any | null => {
+  getCurrentLocation: (): LocationType | null => {
     try {
       if (!webStorage) return null;
       const jsonString = webStorage.getItem('current-location');
@@ -189,8 +208,42 @@ export const trackLogMMKV = {
     }
   },
 
+  // 軌跡記録・GPSの状態。Webでは軌跡記録もGPSボタンも出さないので今は呼ばれないが、
+  // ネイティブ版と同じ形にしておく（共通コードから呼ばれたときに「関数でない」で落ちないように）
+  setTrackingState: (state: 'on' | 'off'): void => {
+    try {
+      webStorage?.setItem('trackingState', state);
+    } catch (error) {
+      // 保存できなくても続行する（ネイティブ版と同じ）
+    }
+  },
+
+  getTrackingState: (): 'on' | 'off' => {
+    try {
+      return (webStorage?.getItem('trackingState') as 'on' | 'off' | null) ?? 'off';
+    } catch (error) {
+      return 'off';
+    }
+  },
+
+  setGpsState: (state: 'off' | 'show' | 'follow'): void => {
+    try {
+      webStorage?.setItem('gpsState', state);
+    } catch (error) {
+      // 保存できなくても続行する（ネイティブ版と同じ）
+    }
+  },
+
+  getGpsState: (): 'off' | 'show' | 'follow' => {
+    try {
+      return (webStorage?.getItem('gpsState') as 'off' | 'show' | 'follow' | null) ?? 'off';
+    } catch (error) {
+      return 'off';
+    }
+  },
+
   // チャンク操作用メソッド
-  setChunk: (key: string, data: any): void => {
+  setChunk: (key: string, data: LocationType[]): void => {
     try {
       if (webStorage) {
         webStorage.setItem(key, JSON.stringify(data));
@@ -200,7 +253,7 @@ export const trackLogMMKV = {
     }
   },
 
-  getChunk: (key: string): any | null => {
+  getChunk: (key: string): LocationType[] | null => {
     try {
       if (!webStorage) return null;
       const jsonString = webStorage.getItem(key);
@@ -221,7 +274,7 @@ export const trackLogMMKV = {
   },
 
   // メタデータ操作
-  setMetadata: (metadata: any): void => {
+  setMetadata: (metadata: TrackChunkMetadata): void => {
     try {
       if (webStorage) {
         webStorage.setItem('track_metadata', JSON.stringify(metadata));
@@ -231,7 +284,7 @@ export const trackLogMMKV = {
     }
   },
 
-  getMetadata: (): any | null => {
+  getMetadata: (): TrackChunkMetadata | null => {
     try {
       if (!webStorage) return null;
       const jsonString = webStorage.getItem('track_metadata');
@@ -264,7 +317,7 @@ export const trackLogMMKV = {
 };
 
 // データマイグレーション用ユーティリティ（Web用）
-export const migrateFromAsyncStorage = async (_AsyncStorage: any): Promise<void> => {
+export const migrateFromAsyncStorage = async (_AsyncStorage: AsyncStorageLike): Promise<void> => {
   // Web環境ではマイグレーション不要
   // console.log('Migration not needed for web environment');
 };

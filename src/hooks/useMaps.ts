@@ -24,6 +24,7 @@ import { db } from '../utils/db';
 import { saveStyleToPmtilesDb } from '../utils/pmtilesLocalStore';
 import { parseStyleLayers } from '../utils/vectorStyleFile';
 import { withTimeout } from '../utils/promiseTimeout';
+import { getErrorMessage } from '../utils/errorInfo';
 import { findPdfPageMaps } from '../utils/pdfTileMap';
 import { isSharedPdfMap, mapExportNotice, prepareMapsForExport } from '../utils/mapExport';
 import { clearRefetchableTileCache, clearWebTileCache, regionsAfterTileCacheClear } from '../utils/tileCacheCleanup';
@@ -178,8 +179,8 @@ export const useMaps = (): UseMapsReturnType => {
           return { isOK: false, message: t('hooks.message.someInvalidMapList', { count: invalidCount }) };
         }
         return { isOK: true, message: '' };
-      } catch (error: any) {
-        if (error.name === 'AbortError') {
+      } catch (error) {
+        if (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError') {
           //console.log('Aborted!!');
           return { isOK: true, message: '' };
         }
@@ -730,8 +731,8 @@ export const useMaps = (): UseMapsReturnType => {
         } else {
           return { isOK: false, message: t('hooks.message.invalidDataFormat') };
         }
-      } catch (e: any) {
-        return { isOK: false, message: e.message + '\n' + t('hooks.message.failReceiveFile') };
+      } catch (e) {
+        return { isOK: false, message: getErrorMessage(e) + '\n' + t('hooks.message.failReceiveFile') };
       }
     },
     [dispatch, maps, updatePmtilesURL]
@@ -952,7 +953,7 @@ export const useMaps = (): UseMapsReturnType => {
             },
           },
         };
-      } catch (e: any) {
+      } catch (e) {
         return { header: undefined, boundary: undefined };
       }
     },

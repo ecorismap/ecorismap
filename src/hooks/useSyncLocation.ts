@@ -20,7 +20,7 @@ export const useSyncLocation = (projectId: string | undefined): UseSyncLocationR
   const dispatch = useDispatch();
   const isSynced = useSelector((state: RootState) => state.settings.isSynced, shallowEqual);
   const user = useSelector((state: RootState) => state.user);
-  const syncSubscriber = useRef<any>(undefined);
+  const syncSubscriber = useRef<(() => void) | undefined>(undefined);
   // 初回は即アップロードさせるため基準値はepochにする
   const lastUploadTime = useRef<dayjs.Dayjs>(dayjs(0));
 
@@ -34,7 +34,7 @@ export const useSyncLocation = (projectId: string | undefined): UseSyncLocationR
           async (snapshot) => {
             // レコード単位で復号し、失敗したメンバーの位置だけスキップする（全滅させない）
             const results = await Promise.all(
-              snapshot.docs.map(async (v: any): Promise<MemberLocationType | undefined> => {
+              snapshot.docs.map(async (v): Promise<MemberLocationType | undefined> => {
                 try {
                   const { encdata, encryptedAt } = v.data() as PositionFS;
                   const dataString = await dec(toDate(encryptedAt), encdata, v.id, projectId_);

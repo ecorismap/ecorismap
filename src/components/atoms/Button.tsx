@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { COLOR } from '../../constants/AppConstants';
 import CustomIcon, { isCustomIcon } from './CustomIcon';
 import { Pressable } from './Pressable';
+
+type MaterialCommunityIconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 interface Props {
   id?: string;
@@ -13,16 +15,17 @@ interface Props {
   onPress?: () => void;
   onLongPress?: () => void;
   onPressCustom?: () => void;
-  name: any;
+  /** MaterialCommunityIconsの名前、またはCustomIconの名前（`*-custom`） */
+  name: string;
   size?: number;
   borderRadius?: number;
   color?: string;
   backgroundColor?: string;
   borderColor?: string;
   borderWidth?: number;
-  style?: any;
+  style?: StyleProp<ViewStyle>;
   tooltipText?: string;
-  tooltipPosition?: any;
+  tooltipPosition?: StyleProp<ViewStyle>;
   labelText?: string;
   labelTextColor?: string;
   labelFontSize?: number;
@@ -146,7 +149,13 @@ const Button = React.memo((props: Props) => {
     const icon = isCustomIcon(name) ? (
       <CustomIcon name={name} size={iconSize} color={color} />
     ) : (
-      <MaterialCommunityIcons name={name} size={iconSize} color={color || COLOR.WHITE} selectable={undefined} />
+      <MaterialCommunityIcons
+        //カスタムアイコンでなければMaterialCommunityIconsの名前（isCustomIconは型ガードではないためここで絞る）
+        name={name as MaterialCommunityIconName}
+        size={iconSize}
+        color={color || COLOR.WHITE}
+        selectable={undefined}
+      />
     );
     return (
       //無効なボタンは中身を薄くする。背景色だけだと「押せる操作」に見えてしまう

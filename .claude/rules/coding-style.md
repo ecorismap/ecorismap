@@ -4,7 +4,7 @@ EcorisMapプロジェクトのコーディング規約です。
 
 ## TypeScript
 
-- strictモード。`any`型の使用禁止（やむを得ない場合はコメントで理由を明記）。ESLintが検査する（テストは対象外）。まだ`any`が残るファイルは`.eslintrc.json`の未対応一覧にあり、直したら一覧から外す
+- strictモード。`any`型の使用禁止（やむを得ない場合はコメントで理由を明記）。ESLintが検査する（テストは対象外）。catchした値は`unknown`のまま扱い、メッセージやコードは`src/utils/errorInfo.ts`で取り出す
 - 共通型は`src/types/`に配置、コンポーネントPropsは同一ファイル内で定義
 - コミット前に`npx tsc --noEmit`必須
 

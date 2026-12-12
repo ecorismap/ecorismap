@@ -1,4 +1,5 @@
 import { AppState } from 'react-native';
+import type { PersistConfig } from 'redux-persist';
 import autoMergeLevel1 from 'redux-persist/lib/stateReconciler/autoMergeLevel1';
 import { storage } from './mmkvStorage';
 import { registerPersistFlusher } from './persistFlush';
@@ -62,17 +63,18 @@ export const loadPersistedDataSet = (): DataType[] | undefined => {
  * これが無いと旧形式のpersist:rootにdataSetが残っている移行初回起動で、
  * REHYDRATEが移行済みのdataSet（preloadedState）をstale値で上書きしてしまう。
  */
-export const dataSetExcludingReconciler = (
-  inboundState: any,
-  originalState: any,
-  reducedState: any,
-  config: any
-): any => {
+export const dataSetExcludingReconciler = <S>(
+  // 保存されていた内容。旧形式ではdataSetを含みうるので、Sとは限らない
+  inboundState: unknown,
+  originalState: S,
+  reducedState: S,
+  config: PersistConfig<S>
+): S => {
   if (inboundState && typeof inboundState === 'object' && 'dataSet' in inboundState) {
     const { dataSet: _ignored, ...rest } = inboundState;
-    return autoMergeLevel1(rest as any, originalState, reducedState, config);
+    return autoMergeLevel1(rest as S, originalState, reducedState, config);
   }
-  return autoMergeLevel1(inboundState, originalState, reducedState, config);
+  return autoMergeLevel1(inboundState as S, originalState, reducedState, config);
 };
 
 type DataSetStore = {

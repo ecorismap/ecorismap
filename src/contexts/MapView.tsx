@@ -1,4 +1,5 @@
 import React from 'react';
+import { PanResponderInstance } from 'react-native';
 import MapView, { Region } from 'react-native-maps';
 import { MapRef, ViewState } from 'react-map-gl/maplibre';
 import { LocationStateType, LocationType, PoiInfoType, MapLocationInfoType, TrackPointInfoType } from '../types';
@@ -8,13 +9,13 @@ export interface MapViewContextType {
   mapType: string;
   zoom: number;
   zoomDecimal: number;
-  onRegionChangeMapView: (region: Region | ViewState, isGestureMove?: boolean) => void;
+  onRegionChangeMapView: (region: Region | ViewState) => void;
   // 移動中（回転操作・アニメーション中）のregionイベント。地図の方位の追従に使う（ネイティブ2Dのみ）
   onRegionChangingMapView: () => void;
   // 2D地図を2本指で回転できるか（ネイティブのみ。Webは常にmaplibre側の設定に従う）
   mapRotateEnabled: boolean;
   onDragMapView: () => void;
-  onDrop: (newPoint: any) => void;
+  onDrop: (acceptedFiles: File[]) => void;
   pressZoomIn: () => void;
   pressZoomOut: () => void;
   pressCompass: () => void;
@@ -35,7 +36,7 @@ export interface MapViewContextType {
   // Web専用: maplibre GeolocateControl（地図の現在地ボタン）のイベントからアプリのGPS状態を同期する
   updateLocationFromWebGeolocate: (coords: LocationType) => void;
   endWebGeolocate: () => void;
-  panResponder: any;
+  panResponder: PanResponderInstance;
   isDrawLineVisible: boolean;
   isTerrainActive?: boolean;
   toggleTerrain?: () => void;

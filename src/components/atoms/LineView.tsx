@@ -1,9 +1,14 @@
 import React from 'react';
-import { View } from 'react-native';
+import { ColorValue, StyleProp, View, ViewStyle } from 'react-native';
 
 import { COLOR } from '../../constants/AppConstants';
 
-const LineView = React.memo((props: any) => {
+interface Props {
+  style?: StyleProp<ViewStyle>;
+  color?: ColorValue;
+}
+
+const LineView = React.memo((props: Props) => {
   const { style, color } = props;
   return (
     <View

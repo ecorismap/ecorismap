@@ -1097,7 +1097,7 @@ export const useLocation = (mapViewRef: React.RefObject<MapView | MapRef | null>
         maximumAge: 0, // キャッシュ位置を採用しない（best-effort。iOSでは無視され得るため下のageで再判定）。
         desiredAccuracy: gpsAccuracyOption.desiredAccuracy,
         timeout: 30,
-      } as any);
+      });
 
       // iOSは maximumAge を無視して古いキャッシュ位置を返すことがある（issue #113）。
       // 戻り値の age を見て、古ければ最後に取得済みの位置（MMKV・年齢無制限）へ

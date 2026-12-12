@@ -61,7 +61,7 @@ export const usePointTool = (): UsePointToolReturnType => {
         maximumAge: 0, // キャッシュ位置を採用しない（best-effort。iOSでは無視され得るため下のageで再判定）。
         desiredAccuracy: BackgroundGeolocation.DesiredAccuracy.High,
         timeout: 30,
-      } as any);
+      });
       if (!location) return undefined;
       // iOSは maximumAge を無視して古いキャッシュ位置を返すことがある（issue #113）。
       // age が大きい古い位置は採用しない（呼び出し側でGPS ON/記録中はライブ現在地が優先される）。

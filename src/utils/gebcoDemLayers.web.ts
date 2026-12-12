@@ -19,7 +19,7 @@
  * relief:// パイプライン（gebco配色）で近似表示する。
  */
 import { encode as fastPngEncode } from 'fast-png';
-import type { LayerSpecification, RequestParameters } from 'maplibre-gl';
+import type { AddProtocolAction, LayerSpecification, RequestParameters } from 'maplibre-gl';
 import mlcontour from 'maplibre-contour';
 import { decodeElevation, toDemUrl } from './terrainShading';
 import { CONTOUR_INTERVALS, GEBCO_RELIEF_RAMP } from './colorRelief';
@@ -275,7 +275,7 @@ export function createBathymetryTerrainProtocolHandler() {
 }
 
 // ---- maplibre-contour のDemSource（demURLごとにシングルトン。プロトコル二重登録を防ぐ）----
-type MaplibreLike = { addProtocol: (id: string, handler: any) => void };
+type MaplibreLike = { addProtocol: (id: string, handler: AddProtocolAction) => void };
 const demSources = new Map<string, { contourTilesUrl: string }>();
 let demSourceSeq = 0;
 

@@ -14,6 +14,7 @@ import { findStaleMemberKeys, getAllProjects, StaleMemberKey } from '../lib/fire
 import { ProjectType } from '../types';
 import { isReshareLikelyNeeded, managedMemberUids, markReshareChecked } from '../lib/crypto/reshareNotice';
 import { ReshareCandidate } from '../components/organisms/ProjectsModalReshareKeys';
+import { getErrorMessage } from '../utils/errorInfo';
 
 export default function ProjectsContainers({ navigation, route }: Props_Projects) {
   const [reshareProgress, setReshareProgress] = useState('');
@@ -56,8 +57,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
         project: generateProject(),
         isNew: true,
       });
-    } catch (e: any) {
-      Alert.alert('error', e.message);
+    } catch (e) {
+      Alert.alert('error', getErrorMessage(e));
     }
   }, [generateProject, isSettingProject, navigation]);
 
@@ -161,8 +162,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
           previous: 'Projects',
         });
       }
-    } catch (e: any) {
-      Alert.alert('error', e.message);
+    } catch (e) {
+      Alert.alert('error', getErrorMessage(e));
     }
   }, [fetchProjects, navigation, resetEncryptKey]);
 
@@ -174,8 +175,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
       if (!isOK || message) {
         await AlertAsync(message);
       }
-    } catch (e: any) {
-      Alert.alert('error', e.message);
+    } catch (e) {
+      Alert.alert('error', getErrorMessage(e));
     }
   }, [toggleShowArchive]);
 
@@ -186,8 +187,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
       try {
         const { isOK, message } = await archiveProject(projectId);
         if (!isOK) await AlertAsync(message);
-      } catch (e: any) {
-        Alert.alert('error', e.message);
+      } catch (e) {
+        Alert.alert('error', getErrorMessage(e));
       }
     },
     [archiveProject]
@@ -200,8 +201,8 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
       try {
         const { isOK, message } = await unarchiveProject(projectId);
         if (!isOK) await AlertAsync(message);
-      } catch (e: any) {
-        Alert.alert('error', e.message);
+      } catch (e) {
+        Alert.alert('error', getErrorMessage(e));
       }
     },
     [unarchiveProject]
@@ -288,9 +289,9 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
       setReshareProgress('');
       setStaleMemberKeys(stale);
       setIsReshareModalOpen(true);
-    } catch (e: any) {
+    } catch (e) {
       setReshareProgress('');
-      Alert.alert('error', e.message);
+      Alert.alert('error', getErrorMessage(e));
     }
   }, [projects, user.uid]);
 
@@ -335,10 +336,10 @@ export default function ProjectsContainers({ navigation, route }: Props_Projects
           setIsReshareNeeded(false);
         }
         await AlertAsync(text);
-      } catch (e: any) {
+      } catch (e) {
         setReshareProgress('');
         setIsReshareRunning(false);
-        Alert.alert('error', e.message);
+        Alert.alert('error', getErrorMessage(e));
       }
     },
     [projects, reshareLookupProjects, reshareMemberKeys, staleMemberKeys, user.uid]

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Text, TextInput, Modal, Pressable } from 'react-native';
+import { View, StyleSheet, Text, TextInput, TextInputProps, Modal, Pressable } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { Button } from '../atoms';
@@ -125,7 +125,15 @@ export const ProjectEditMembers = (props: Props) => {
   );
 };
 
-const MemberTextInput = React.memo((props: any) => {
+type MemberTextInputProps = Omit<TextInputProps, 'onChangeText'> & {
+  label: string;
+  verified: Props['verified'];
+  keyStale: boolean;
+  //Propsの宣言は (name, value) => void だが、TextInputから実際に渡されるのはtextだけ
+  onChangeText?: (text: string, ...rest: never[]) => void;
+};
+
+const MemberTextInput = React.memo((props: MemberTextInputProps) => {
   const { label, verified, keyStale } = props;
   return (
     <View style={styles.tr2}>
@@ -141,7 +149,7 @@ const MemberTextInput = React.memo((props: any) => {
             },
           ]}
         >
-          <MaterialCommunityIcons name={verified ? 'account-check' : 'account-alert'} size={18} color={COLOR.WHITE} />
+          <MaterialCommunityIcons name={verified === 'OK' ? 'account-check' : 'account-alert'} size={18} color={COLOR.WHITE} />
         </View>
         {keyStale && (
           <View style={styles.staleBadge}>

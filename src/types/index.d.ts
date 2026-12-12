@@ -440,7 +440,7 @@ export interface ProjectSettingsType {
   mapRegion: RegionType;
   layers: LayerType[];
   tileMaps: TileMapType[];
-  plugins: any;
+  plugins: Record<string, unknown>;
 }
 
 export interface SettingsType {
@@ -469,7 +469,7 @@ export interface SettingsType {
         record: RecordType;
       }
     | undefined;
-  plugins: any;
+  plugins: Record<string, unknown>;
   // photosToBeDeleted: {
   //   projectId: string;
   //   layerId: string;
@@ -575,7 +575,7 @@ export interface ProximityAlertSettingsType {
 
 export interface ActionType {
   type: string;
-  value: any;
+  value: unknown;
 }
 
 export interface ProjectFS {

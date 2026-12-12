@@ -8,7 +8,7 @@ import { ExportCancelledError, ExportZipOptions, generateZipCancellable, throwIf
 import iconv from 'iconv-lite';
 
 //bugのため以下の記述が必要。https://github.com/eligrey/FileSaver.js/pull/533
-let FileSaver: { saveAs: (arg0: any, arg1: string) => void };
+let FileSaver: { saveAs: (arg0: Blob | string, arg1: string) => void };
 if (Platform.OS === 'web') {
   FileSaver = require('file-saver');
 }
@@ -174,9 +174,9 @@ export const generateEcorisMapZip = async (
 
 export const clearCacheData = async () => {};
 
-export async function getDropedFile(acceptedFiles: any) {
+export async function getDropedFile(acceptedFiles: File[]) {
   try {
-    const filePromises = acceptedFiles.map((f: any) => {
+    const filePromises = acceptedFiles.map((f) => {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onabort = (error) => reject(error);
@@ -295,8 +295,9 @@ export async function getReceivedFiles() {}
 
 export async function customShareAsync() {}
 
-export async function moveFile() {}
-export async function unlink() {}
+// Webにはファイルシステムが無いので何もしない。引数はネイティブ版（File.ts）と揃える
+export async function moveFile(_uri: string, _destPath: string) {}
+export async function unlink(_uri: string) {}
 
 export function saveAs(fileBytes: Uint8Array | Blob, fileName: string): void {
   const blob = fileBytes instanceof Blob ? fileBytes : new Blob([fileBytes] as BlobPart[]);

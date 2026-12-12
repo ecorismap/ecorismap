@@ -1,5 +1,13 @@
 import { createMMKV, MMKV } from 'react-native-mmkv';
 import { Storage } from 'redux-persist';
+import type { LocationType } from '../types';
+import type { TrackChunkMetadata } from './Location';
+
+// 移行元（AsyncStorage）のうち、移行で使う部分だけ
+type AsyncStorageLike = {
+  getAllKeys: () => Promise<readonly string[]>;
+  getItem: (key: string) => Promise<string | null>;
+};
 
 // MMKVインスタンスを作成（アプリ全体で再利用）
 // v4では new MMKV() から createMMKV() に変更
@@ -18,7 +26,7 @@ export const trackLogStorage: MMKV = createMMKV({
 // 受けないので、同期で投げるとタイマーやflushのコールバックから未捕捉例外として漏れてアプリが落ちる。
 // rejectに変えて書き込み失敗として扱わせる（どちらでも保存はされない。変わるのは落ちるかどうかだけ。設定監査 S-M4）
 export const reduxMMKVStorage: Storage = {
-  setItem: (key: string, value: any): Promise<boolean> => {
+  setItem: (key: string, value: string): Promise<boolean> => {
     try {
       storage.set(key, value);
     } catch (e) {
@@ -90,7 +98,7 @@ export const MMKVAsyncStorageCompat = {
 
 // トラックログ専用のストレージ操作
 export const trackLogMMKV = {
-  setTrackLog: (data: any): void => {
+  setTrackLog: (data: unknown): void => {
     try {
       // MMKVは大容量データも効率的に処理できるが、念のためサイズチェック
       const jsonString = JSON.stringify(data);
@@ -107,7 +115,7 @@ export const trackLogMMKV = {
     }
   },
   
-  getTrackLog: (): any | null => {
+  getTrackLog: (): unknown => {
     try {
       const jsonString = trackLogStorage.getString('tracklog');
       if (!jsonString) return null;
@@ -134,7 +142,7 @@ export const trackLogMMKV = {
   },
   
   // 現在地のみを保存・取得するメソッド
-  setCurrentLocation: (location: any | null): void => {
+  setCurrentLocation: (location: LocationType | null): void => {
     try {
       if (location) {
         trackLogStorage.set('current-location', JSON.stringify(location));
@@ -147,7 +155,7 @@ export const trackLogMMKV = {
     }
   },
   
-  getCurrentLocation: (): any | null => {
+  getCurrentLocation: (): LocationType | null => {
     try {
       const jsonString = trackLogStorage.getString('current-location');
       return jsonString ? JSON.parse(jsonString) : null;
@@ -212,7 +220,7 @@ export const trackLogMMKV = {
   },
 
   // チャンク操作用メソッド
-  setChunk: (key: string, data: any): void => {
+  setChunk: (key: string, data: LocationType[]): void => {
     try {
       trackLogStorage.set(key, JSON.stringify(data));
     } catch (error) {
@@ -221,7 +229,7 @@ export const trackLogMMKV = {
     }
   },
   
-  getChunk: (key: string): any | null => {
+  getChunk: (key: string): LocationType[] | null => {
     try {
       const jsonString = trackLogStorage.getString(key);
       return jsonString ? JSON.parse(jsonString) : null;
@@ -241,7 +249,7 @@ export const trackLogMMKV = {
   },
   
   // メタデータ操作
-  setMetadata: (metadata: any): void => {
+  setMetadata: (metadata: TrackChunkMetadata): void => {
     try {
       trackLogStorage.set('track_metadata', JSON.stringify(metadata));
     } catch (error) {
@@ -250,7 +258,7 @@ export const trackLogMMKV = {
     }
   },
   
-  getMetadata: (): any | null => {
+  getMetadata: (): TrackChunkMetadata | null => {
     try {
       const jsonString = trackLogStorage.getString('track_metadata');
       return jsonString ? JSON.parse(jsonString) : null;
@@ -263,7 +271,7 @@ export const trackLogMMKV = {
 // デバッグログMMKV関連のコードは削除済み
 
 // データマイグレーション用ユーティリティ
-export const migrateFromAsyncStorage = async (AsyncStorage: any): Promise<void> => {
+export const migrateFromAsyncStorage = async (AsyncStorage: AsyncStorageLike): Promise<void> => {
   try {
     const allKeys = await AsyncStorage.getAllKeys();
     // console.log(`Migrating ${allKeys.length} keys from AsyncStorage to MMKV...`);

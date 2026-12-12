@@ -1,9 +1,14 @@
 import React from 'react';
-import { View, Text as RNText, StyleSheet } from 'react-native';
+import { View, Text as RNText, StyleSheet, TextProps } from 'react-native';
 
 import { COLOR } from '../../constants/AppConstants';
 
-const Text = React.memo((props: any) => {
+type Props = TextProps & {
+  label?: string;
+  value?: React.ReactNode;
+};
+
+const Text = React.memo((props: Props) => {
   const { label, value } = props;
   return (
     <View style={styles.tr2}>

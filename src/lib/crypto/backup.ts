@@ -1,6 +1,7 @@
 import { functions, httpsCallable, firebaseReady } from '../firebase/firebase';
 import { deriveKB64, generateSaltB64, DEFAULT_KDF_ITERATIONS } from './kdf';
 import { encryptWithKeyMaterial, decryptWithKeyMaterial } from './identity';
+import { getErrorCode } from '../../utils/errorInfo';
 
 /**
  * 識別秘密鍵のPINバックアップ（Virgil Keyknox/Pythia の後継、クライアント側）。
@@ -24,10 +25,10 @@ export type KeyBackupStatus = {
 };
 
 // callableエラーをUI向けのメッセージキーへ正規化する
-const normalizeError = (e: any): { message: string; lockedUntil?: number } => {
-  const code: string = e?.code ?? '';
+const normalizeError = (e: unknown): { message: string; lockedUntil?: number } => {
+  const code = getErrorCode(e) ?? '';
   if (code.endsWith('failed-precondition')) {
-    return { message: 'backup-locked', lockedUntil: e?.details?.lockedUntil };
+    return { message: 'backup-locked', lockedUntil: (e as { details?: { lockedUntil?: number } | null }).details?.lockedUntil };
   }
   if (code.endsWith('permission-denied')) {
     return { message: 'backup-wrong-pin' };

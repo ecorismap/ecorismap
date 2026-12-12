@@ -104,7 +104,9 @@ export async function exportDatabase(layerId: string) {
 }
 
 export async function importDictionary(
-  sqlite: any,
+  //ネイティブに実際に渡るのは '' （取得済みの temp.sqlite を開く）か Uint8Array（テストではBuffer）。
+  //ArrayBuffer はWeb版(SQLite.web.ts)の引数で、呼び出し側が両方の型をそのまま渡せるように受ける
+  sqlite: ArrayBufferView | ArrayBuffer | string,
   layerIdMap: { [key: string]: string } | null = null,
   fieldIdMap: { [key: string]: string } | null = null
 ) {
@@ -113,7 +115,7 @@ export async function importDictionary(
   if (sqlite === '') {
     importDb = await SQLite.openDatabaseAsync('temp.sqlite', { useNewConnection: true });
   } else {
-    importDb = await SQLite.deserializeDatabaseAsync(sqlite);
+    importDb = await SQLite.deserializeDatabaseAsync(sqlite as Uint8Array);
   }
   const tables = (await importDb.getAllAsync('SELECT name FROM sqlite_schema WHERE type="table"')) as {
     name: string;

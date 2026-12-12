@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { View, StyleSheet, Text, ScrollView } from 'react-native';
+import { View, StyleSheet, Text, ScrollView, ViewStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   DndContext,
@@ -20,6 +20,10 @@ import { LayerType } from '../../types';
 import { Pressable } from '../atoms/Pressable';
 import { useProject } from '../../hooks/useProject';
 import { usePermission } from '../../hooks/usePermission';
+
+// Web（react-native-web）はCSSのcursor値をそのまま受け付けるが、React Nativeの型は'auto'|'pointer'しか持たない
+const webCursor = (value: string) => value as ViewStyle['cursor'];
+const CURSOR_GRAB = webCursor('grab');
 
 // ドラッグ可能なレイヤー行コンポーネント
 const SortableLayerRow = React.memo(
@@ -153,7 +157,7 @@ const SortableLayerRow = React.memo(
           <Pressable
             testID={`layers-row-${index}`}
             // グループ親はラベル列を表示しないため、レイヤ名+ラベルの2列分の幅を使う
-            style={[styles.td, isParent ? { flex: 10, width: 310 } : { flex: 5, width: 150 }, { height: 60, cursor: 'grab' } as any]}
+            style={[styles.td, isParent ? { flex: 10, width: 310 } : { flex: 5, width: 150 }, { height: 60, cursor: CURSOR_GRAB }]}
             onPress={() => (item.type === 'LAYERGROUP' ? changeExpand(item) : gotoData(item))}
             {...listeners}
           >

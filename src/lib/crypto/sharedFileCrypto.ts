@@ -21,8 +21,8 @@ async function ensureVirgilCryptoInitialized() {
       console.error('Failed to initialize VirgilCrypto:', error);
       // 既に初期化されている場合のエラーは無視
       if (error && typeof error === 'object' && 'message' in error) {
-        const message = (error as any).message;
-        if (message?.includes('already initialized') || message?.includes('global instances')) {
+        const message = error.message;
+        if (typeof message === 'string' && (message.includes('already initialized') || message.includes('global instances'))) {
           isVirgilCryptoInitialized = true;
         } else {
           throw error;
@@ -66,7 +66,7 @@ export const encryptSharedFile = async (file: File | Blob) => {
       resolve(encryptedChunks);
     };
 
-    const onErrorCallback = (err: Error) => {
+    const onErrorCallback = (err: unknown) => {
       reject(err);
       streamCipher.dispose();
     };
@@ -115,7 +115,7 @@ export const decryptSharedFile = async (file: File | Blob, fileKey: string) => {
       resolve(decryptedChunks);
     };
 
-    const onErrorCallback = (err: Error) => {
+    const onErrorCallback = (err: unknown) => {
       streamDecipher.dispose();
       reject(err);
     };

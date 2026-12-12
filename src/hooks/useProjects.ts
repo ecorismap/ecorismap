@@ -23,6 +23,7 @@ import { isLoggedIn } from '../utils/Account';
 import { t } from '../i18n/config';
 import { ensureEncryptionReady } from '../lib/crypto/readiness';
 import { perfReport, perfReset, perfWall } from '../utils/perfLog';
+import { getErrorMessage } from '../utils/errorInfo';
 
 /** 鍵の状態に応じて誘導する暗号化キーのフォームと、そこで表示するメッセージ */
 export type KeyGuidanceType = {
@@ -254,9 +255,9 @@ export const useProjects = (): UseProjectsReturnType => {
         })();
         // キャンセル後は、鍵の誘導や案内も呼び出し元に返さない
         return isCancelled() ? cancelledResult : result;
-      } catch (e: any) {
+      } catch (e) {
         if (isCancelled()) return cancelledResult;
-        return { isOK: false, message: e.message };
+        return { isOK: false, message: getErrorMessage(e) };
       } finally {
         perfReport(`fetchProjects TOTAL ${(performance.now() - perfStart).toFixed(0)}ms`);
         // キャンセル済みなら表示は cancelFetchProjects か後続の取得が持っている

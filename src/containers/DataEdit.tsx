@@ -516,7 +516,7 @@ export default function DataEditContainer() {
 
   const getJumpRegion = (
     targetLayer_: { type: string },
-    targetRecord_: { coords: any },
+    targetRecord_: { coords: RecordType['coords'] },
     mapRegion_: { latitudeDelta: number; longitudeDelta: number; zoom: number },
     windowWidth_: number,
     isLandscape_: boolean

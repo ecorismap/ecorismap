@@ -413,7 +413,7 @@ export async function getReceivedFiles() {
       return { name, uri, size };
     });
     return await Promise.all(filesPromise);
-  } catch (e: any) {
+  } catch (e) {
     console.log(e);
     await clearCacheData();
     return undefined;
@@ -470,7 +470,7 @@ export async function deleteReceivedFiles(
   }
 }
 
-export async function moveFile(uri: any, destPath: string) {
+export async function moveFile(uri: string, destPath: string) {
   await RNFS.moveFile(uri, destPath);
 }
 

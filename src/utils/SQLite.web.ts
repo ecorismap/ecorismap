@@ -1,6 +1,7 @@
 // SQLite.web.ts
 
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
+import type { BindableValue, JsStorageDb, SqlValue, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { isValidTableName } from './SQLiteTableName';
 import { bulkInsertValues } from './SQLiteBulkInsert';
 
@@ -9,12 +10,18 @@ import { bulkInsertValues } from './SQLiteBulkInsert';
 //Web版にも同じ名前のエクスポートが必要（無いとundefinedを呼び出して例外になる）
 export { isValidTableName } from './SQLiteTableName';
 
+// rowMode: 'object' で読んだ1行（列名 → 値）
+type SQLiteRow = { [columnName: string]: SqlValue };
+
+// 型定義のコンストラクタは引数がmodeだけだが、実装は第2引数のflagsも受け取る（DBと共通の引数処理）
+type JsStorageDbConstructor = new (mode: 'local' | 'session', flags?: string) => JsStorageDb;
+
 interface SQLiteDatabase {
   closeAsync: () => Promise<void>;
-  execAsync: (sql: string, params?: any[]) => Promise<void>;
-  runAsync: (sql: string, params?: any[]) => Promise<void>;
+  execAsync: (sql: string, params?: BindableValue[]) => Promise<void>;
+  runAsync: (sql: string, params?: BindableValue[]) => Promise<void>;
   withTransactionAsync: (callback: () => Promise<void>) => Promise<void>;
-  getAllSync: (sql: string, params?: any[]) => any[];
+  getAllSync: (sql: string, params?: BindableValue[]) => SQLiteRow[];
   exportSQLite: () => Uint8Array;
   exportDatabaseForLayer: (layerId: string) => Promise<Uint8Array>;
   openDatabase: () => Promise<void>;
@@ -24,12 +31,12 @@ interface SQLiteDatabase {
     fieldIdMap: { [key: string]: string } | null
   ) => Promise<void>;
   clearStorage: () => void;
-  isOpen: () => boolean;
+  isOpen: () => boolean | undefined;
 }
 
 class WebSQLiteDatabase implements SQLiteDatabase {
-  private db: any;
-  private static sqlite3: any;
+  private db: JsStorageDb | null = null;
+  private static sqlite3: Sqlite3Static;
 
   constructor(_dbName: string) {
     // dbNameは使用しない（sql.js-httpvifsではメモリDBを使用）
@@ -50,7 +57,8 @@ class WebSQLiteDatabase implements SQLiteDatabase {
 
   async openDatabase(): Promise<void> {
     const sqlite3 = await WebSQLiteDatabase.initSqlite();
-    this.db = new sqlite3.oo1.JsStorageDb('session', 'c');
+    const JsStorageDbWithFlags: JsStorageDbConstructor = sqlite3.oo1.JsStorageDb;
+    this.db = new JsStorageDbWithFlags('session', 'c');
     //this.db = new sqlite3.oo1.DB(`/${this.dbName}`, 'ct');
   }
   async closeAsync(): Promise<void> {
@@ -67,21 +75,25 @@ class WebSQLiteDatabase implements SQLiteDatabase {
       console.log('db sizeB =', this.db.storageSize());
     }
   }
-  isOpen(): boolean {
+  isOpen(): boolean | undefined {
     return this.db?.isOpen();
   }
-  async execAsync(sql: string, params: any[] = []): Promise<void> {
+  async execAsync(sql: string, params: BindableValue[] = []): Promise<void> {
     if (!this.db?.isOpen()) {
       await this.openDatabase();
     }
-    this.db.exec(sql, params);
+    if (params.length > 0) {
+      this.db!.exec({ sql, bind: params });
+    } else {
+      this.db!.exec(sql);
+    }
   }
 
-  async runAsync(sql: string, params: any[] = []): Promise<void> {
+  async runAsync(sql: string, params: BindableValue[] = []): Promise<void> {
     if (!this.db?.isOpen()) {
       await this.openDatabase();
     }
-    this.db.prepare(sql).bind(params).stepFinalize();
+    this.db!.prepare(sql).bind(params).stepFinalize();
   }
 
   async withTransactionAsync(callback: () => Promise<void>): Promise<void> {
@@ -89,16 +101,16 @@ class WebSQLiteDatabase implements SQLiteDatabase {
       await this.openDatabase();
     }
     try {
-      this.db.exec('BEGIN TRANSACTION');
+      this.db!.exec('BEGIN TRANSACTION');
       await callback();
-      this.db.exec('COMMIT');
+      this.db!.exec('COMMIT');
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      this.db!.exec('ROLLBACK');
       throw error;
     }
   }
 
-  getAllSync(sql: string, params: any[] = []): any[] {
+  getAllSync(sql: string, params: BindableValue[] = []): SQLiteRow[] {
     if (!this.db?.isOpen()) {
       throw new Error('Database is not open');
     }
@@ -141,9 +153,11 @@ class WebSQLiteDatabase implements SQLiteDatabase {
         const tableName = table.name;
 
         // テーブル構造をコピー
-        const createTableSql = this.getAllSync(`SELECT sql FROM sqlite_master WHERE type='table' AND name=?`, [
-          tableName,
-        ])[0].sql;
+        const createTableSql = (
+          this.getAllSync(`SELECT sql FROM sqlite_master WHERE type='table' AND name=?`, [tableName]) as {
+            sql: string;
+          }[]
+        )[0].sql;
         tempDb.exec(createTableSql);
 
         // データをコピー
@@ -170,7 +184,7 @@ class WebSQLiteDatabase implements SQLiteDatabase {
   }
 
   async importDatabase(
-    sqlite: any,
+    sqlite: ArrayBuffer,
     layerIdMap: { [key: string]: string } | null = null,
     fieldIdMap: { [key: string]: string } | null = null
   ) {
@@ -182,7 +196,8 @@ class WebSQLiteDatabase implements SQLiteDatabase {
       const p = WebSQLiteDatabase.sqlite3.wasm.allocFromTypedArray(sqlite);
 
       const rc = WebSQLiteDatabase.sqlite3.capi.sqlite3_deserialize(
-        importDb.pointer,
+        // 開いた直後のDBなのでpointerは必ずある（型定義では閉じた後のundefinedを含む）
+        importDb.pointer!,
         'main',
         p,
         sqlite.byteLength,
@@ -194,7 +209,7 @@ class WebSQLiteDatabase implements SQLiteDatabase {
         sql: "SELECT name FROM sqlite_master WHERE type='table'",
         rowMode: 'object',
         returnValue: 'resultRows',
-      });
+      }) as { name: string }[];
 
       for (const table of tables) {
         //table.nameは_layerId_fieldIdの形式.これをlayerIdMapとfieldIdMapを使って変換する.

@@ -26,7 +26,12 @@ export const VECTOR_GLYPHS_URL = 'https://map.ecoris.info/glyphs/{fontstack}/{ra
 const getDefaultStyle = async (tileMap: TileMapType, tileSignatures: TileSignaturesType) => {
   try {
     const pmtile = new pmtiles.PMTiles(withTileSignature(tileMap.url, tileSignatures).replace('pmtiles://', ''));
-    const metadata: any = await pmtile.getMetadata();
+    // PMTilesのメタデータは作成ツール次第で形が決まっていない。ここで読む項目だけを型にする
+    const metadata = (await pmtile.getMetadata()) as {
+      type?: string;
+      json?: string;
+      vector_layers?: LayerSpecification[];
+    };
 
     //const header = await pmtile.getHeader();
     let layers_: LayerSpecification[] = [];
@@ -35,7 +40,7 @@ const getDefaultStyle = async (tileMap: TileMapType, tileSignatures: TileSignatu
       layers_ = [];
     }
 
-    let vector_layers: LayerSpecification[];
+    let vector_layers: LayerSpecification[] | undefined;
     if (metadata.json) {
       const j = JSON.parse(metadata.json);
       vector_layers = j.vector_layers;

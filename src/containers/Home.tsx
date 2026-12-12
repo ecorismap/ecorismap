@@ -86,7 +86,8 @@ import { usePointTool } from '../hooks/usePointTool';
 import { useDrawTool } from '../hooks/useDrawTool';
 import { MapViewContext } from '../contexts/MapView';
 import { MapViewStableContext } from '../contexts/MapViewStable';
-import { DrawingToolsContext } from '../contexts/DrawingTools';
+import { DrawingToolsContext, DragEndEvent } from '../contexts/DrawingTools';
+import { getErrorMessage } from '../utils/errorInfo';
 import { PDFExportContext } from '../contexts/PDFExport';
 import { LocationTrackingContext } from '../contexts/LocationTracking';
 import { ProjectContext } from '../contexts/Project';
@@ -870,7 +871,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
 
   const getInfoOfMap = useCallback(
     async (latlon: Position, xy: Position) => {
-      let properties: { [key: string]: any }[];
+      let properties: { [key: string]: unknown }[];
 
       //vectorTileの情報を取得
       if (Platform.OS === 'web') {
@@ -991,9 +992,9 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       } else {
         await AlertAsync(message);
       }
-    } catch (e: any) {
+    } catch (e) {
       setIsLoading(false);
-      await AlertAsync(e.message);
+      await AlertAsync(getErrorMessage(e));
     }
   }, [
     viewshedTarget,
@@ -2370,9 +2371,9 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       const { warning } = await downloadData({ isAdmin, shouldPhotoDownload: false });
       setIsLoading(false);
       await AlertAsync(warning ? `${t('Home.alert.download')}\n${warning}` : t('Home.alert.download'));
-    } catch (e: any) {
+    } catch (e) {
       setIsLoading(false);
-      await AlertAsync(e.message);
+      await AlertAsync(getErrorMessage(e));
     }
   }, [downloadData, isConnected, isOwnerAdmin]);
 
@@ -2412,9 +2413,9 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       } else {
         await AlertAsync(t('Home.alert.upload'));
       }
-    } catch (e: any) {
+    } catch (e) {
       setIsLoading(false);
-      await AlertAsync(e.message);
+      await AlertAsync(getErrorMessage(e));
     }
   }, [isConnected, uploadData, user.uid]);
 
@@ -2466,9 +2467,9 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
       navigateToSplit?.('Layers');
       clearProject();
       navigation.navigate('ProjectEdit', { previous: 'Projects', project: project!, isNew: false });
-    } catch (e: any) {
+    } catch (e) {
       setIsLoading(false);
-      await AlertAsync(e.message);
+      await AlertAsync(getErrorMessage(e));
     }
   }, [clearProject, isProjectSettingCurrent, navigateToSplit, navigation, project, saveProjectSetting]);
 
@@ -2741,9 +2742,9 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
   }, [setIsPDFSettingsVisible]);
 
   const onDragEndPoint = useCallback(
-    async (e: any, layer: LayerType, feature: RecordType) => {
+    async (e: DragEndEvent, layer: LayerType, feature: RecordType) => {
       const coordinate =
-        Platform.OS === 'web' ? { longitude: e.lngLat.lng, latitude: e.lngLat.lat } : e.nativeEvent.coordinate;
+        Platform.OS === 'web' ? { longitude: e.lngLat!.lng, latitude: e.lngLat!.lat } : e.nativeEvent.coordinate;
       //他のメンバー・テンプレートの記録を動かしてよいか（同期監査 L1）。だめなら元の位置に戻して理由を出す。
       //戻さないと、ストアは変わらない（modules/recordOwnership が受け付けない）のにマーカーだけが動いた位置に残る
       const modifiable = checkRecordsModifiable(layer, [feature], 'edit');
@@ -3649,7 +3650,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
   }, [route.params?.jumpTo, route.params?.previous, route.params?.tileMap, route.params?.mode]);
 
   const onDrop = useCallback(
-    async (acceptedFiles: any) => {
+    async (acceptedFiles: File[]) => {
       if (Platform.OS !== 'web') return;
       const droppedFiles = await getDropedFile(acceptedFiles);
       if (droppedFiles.length > 0) {

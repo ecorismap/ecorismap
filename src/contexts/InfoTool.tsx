@@ -9,7 +9,7 @@ export interface InfoToolContextType {
   vectorTileInfo:
     | {
         position: Position;
-        properties: { [key: string]: any }[];
+        properties: { [key: string]: unknown }[];
       }
     | undefined;
 

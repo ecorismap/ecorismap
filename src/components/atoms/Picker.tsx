@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, ViewStyle } from 'react-native';
 import { Pressable } from './Pressable';
 
 import { COLOR } from '../../constants/AppConstants';
@@ -9,7 +9,7 @@ import ModalSelector from 'react-native-modal-selector';
 import { AncestorScrollSnapshot, guardAncestorScroll, snapshotAncestorScroll } from '../../utils/ancestorScrollGuard';
 
 interface Props {
-  style?: any;
+  style?: ViewStyle;
   label?: string;
   selectedValue: string;
   onValueChange: (itemValue: ItemValue, itemIndex: number) => void;
