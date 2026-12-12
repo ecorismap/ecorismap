@@ -57,7 +57,7 @@ description: システム設計・アーキテクチャ決定を行うエージ�
 
 4. **セキュリティ**
    - Firebase Authentication
-   - Virgil E3Kit暗号化
+   - 共有プロジェクトの暗号化（プロジェクトごとの鍵。`.claude/rules/security.md`参照）
    - Security Rulesの設計
 
 ### パターンカタログ

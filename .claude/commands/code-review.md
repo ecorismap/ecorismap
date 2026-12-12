@@ -82,6 +82,4 @@
 
 ## 関連コマンド
 
-- `/tdd` - TDD開発
-- `/refactor-clean` - リファクタリング
 - `/commit` - コミット作成
