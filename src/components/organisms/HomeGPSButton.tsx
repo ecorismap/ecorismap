@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t } from 'i18next';
 import { useSelector } from 'react-redux';
 import { RootState } from '../../store';
+import { LocationStateType } from '../../types';
 import { useExternalGnssStatus } from '../../hooks/useExternalGnssStatus';
 import { formatDuration, formatRawBytes } from '../../lib/gnss/rawLogNames';
 import { isGnssReceiverAvailable } from '../../../modules/gnss-receiver/src';
@@ -20,7 +21,7 @@ import {
   formatAccuracy,
 } from '../../lib/gnss/toLocation';
 interface Props {
-  gpsState: any;
+  gpsState: LocationStateType;
   onPressGPS: () => void;
   onOpenGpsSettings?: () => void;
 }

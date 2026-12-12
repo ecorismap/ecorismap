@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, GestureResponderEvent } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, GestureResponderEvent, ViewStyle } from 'react-native';
 import { Pressable } from '../atoms/Pressable';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { COLOR } from '../../constants/AppConstants';
@@ -18,6 +18,10 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+
+// Web（react-native-web）はCSSのcursor値をそのまま受け付けるが、React Nativeの型は'auto'|'pointer'しか持たない
+const webCursor = (value: string) => value as ViewStyle['cursor'];
+const CURSOR_GRAB = webCursor('grab');
 
 // ドラッグ可能なデータ行コンポーネント
 const SortableDataRow = React.memo(
@@ -51,7 +55,7 @@ const SortableDataRow = React.memo(
       disabled: isDragDisabled,
     });
     //ドラッグできないときにgrabカーソルを出すと、掴めるのに戻されるように見えるため外す
-    const dragCursor = isDragDisabled ? undefined : 'grab';
+    const dragCursor = isDragDisabled ? undefined : CURSOR_GRAB;
     //ドラッグ無効の行では掴んで動かしても dnd-kit が受け取らず、離した瞬間にただのクリックとして
     //編集画面が開いてしまう。押した位置から一定以上動いていたらクリックとして扱わない
     const pressStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -103,7 +107,7 @@ const SortableDataRow = React.memo(
           {projectId !== undefined && layer.permission !== 'COMMON' && (
             <Pressable
               testID={`data-user-${index}`}
-              style={[styles.td, { flex: 2, width: 100, cursor: dragCursor } as any]}
+              style={[styles.td, { flex: 2, width: 100, cursor: dragCursor }]}
               onPressIn={onPressInRow}
               onPress={onPressRow}
               {...listeners}
@@ -129,7 +133,7 @@ const SortableDataRow = React.memo(
               <Pressable
                 key={field_index}
                 testID={field_index === 0 ? `data-row-${index}` : `data-cell-${index}-${field_index}`}
-                style={[styles.td, { flex: 2, width: 120, cursor: dragCursor } as any]}
+                style={[styles.td, { flex: 2, width: 120, cursor: dragCursor }]}
                 onPressIn={onPressInRow}
                 onPress={onPressRow}
                 {...listeners}

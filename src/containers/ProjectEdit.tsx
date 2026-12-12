@@ -14,6 +14,7 @@ import { useProjectKeys } from '../hooks/useProjectKeys';
 import { useRepository } from '../hooks/useRepository';
 import { exportGeoFile } from '../utils/File';
 import { truncateForFileName } from '../utils/General';
+import { getErrorMessage } from '../utils/errorInfo';
 import { pickNewProjectIdForSave } from '../utils/Project';
 import { ProjectType } from '../types';
 import { FUNC_ENCRYPTION } from '../constants/AppConstants';
@@ -279,7 +280,7 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
           perfReport(`openProject TOTAL ${(perfOpened - perfStart).toFixed(0)}ms (until navigate)`);
         })();
         return true;
-      } catch (e: any) {
+      } catch (e) {
         setIsLoading(false);
         perfWatchStop();
         if (hasTouchedLocal && isProjectOpen) {
@@ -289,9 +290,10 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
           // 開いていなかったときは閉じない。projectId が無くクラウドを上書きする経路が無いうえ、閉じると独自の地図一覧や
           // レイヤ構成まで初期化され、記録0件では自動バックアップも残らないため
           clearProject({ skipBackup: true });
-          await AlertAsync(buildOpenFailedMessage(e?.message ?? ''));
+          // messageを持たない値が投げられたときは、従来どおり詳細なし（空文字）で出す
+          await AlertAsync(buildOpenFailedMessage(e instanceof Error ? e.message : ''));
         } else {
-          await AlertAsync(e.message);
+          await AlertAsync(getErrorMessage(e));
         }
         return false;
       }
@@ -353,9 +355,9 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
       if (result === 'error') await AlertAsync(t('hooks.message.failExport'));
 
       setIsLoading(false);
-    } catch (e: any) {
+    } catch (e) {
       setIsLoading(false);
-      await AlertAsync(e.message);
+      await AlertAsync(getErrorMessage(e));
     }
   }, [createExportSettings, fetchAllData, fetchProjectSettings, generateEcorisMapData, targetProject]);
 
@@ -373,9 +375,9 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
       setIsLoading(false);
       await AlertAsync(t('ProjectEdit.alert.deleteProject'));
       navigation.navigate('Projects');
-    } catch (e: any) {
+    } catch (e) {
       setIsLoading(false);
-      await AlertAsync(e.message);
+      await AlertAsync(getErrorMessage(e));
     }
   }, [deleteProject, isProjectOpen, navigation, targetProject]);
 
@@ -453,9 +455,9 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         setIsLoading(false);
         await AlertAsync(t('hooks.message.updateProjectInfo'));
       }
-    } catch (e: any) {
+    } catch (e) {
       setIsLoading(false);
-      await AlertAsync(e.message);
+      await AlertAsync(getErrorMessage(e));
     }
   }, [checkedProject, isNew, navigation, originalProject, saveNewProject, saveUpdatedProject, targetProject]);
 
@@ -490,9 +492,9 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         await AlertAsync(t('ProjectEdit.alert.reshareKey'));
         // 再共有により新しいラップになったためバッジを更新する
         refreshMemberKeyFreshness();
-      } catch (e: any) {
+      } catch (e) {
         setIsLoading(false);
-        await AlertAsync(e.message);
+        await AlertAsync(getErrorMessage(e));
       }
     },
     [refreshMemberKeyFreshness, reshareMemberKey, targetProject]
@@ -523,9 +525,9 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         previous: 'ProjectEdit',
         project: targetProject,
       });
-    } catch (e: any) {
+    } catch (e) {
       setIsLoading(false);
-      await AlertAsync(e.message);
+      await AlertAsync(getErrorMessage(e));
     }
   }, [prepareProjectKeys, navigateToKeyRestoreIfNeeded, navigation, targetProject]);
 

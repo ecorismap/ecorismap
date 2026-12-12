@@ -2,6 +2,7 @@ import {
   DataFS,
   DataType,
   LocationType,
+  MemberLocationType,
   PermissionType,
   PositionFS,
   ProjectDataType,
@@ -189,7 +190,7 @@ const loadProjectCrypto = async (projectId: string, known?: KnownProjectCrypto):
 };
 
 /** 方式分岐つき暗号化。 */
-const enc = async (data: any, _userId: string, projectId: string): Promise<string[]> => {
+const enc = async (data: unknown, _userId: string, projectId: string): Promise<string[]> => {
   const crypto = await getProjectCrypto(projectId);
   if (crypto.scheme === 'plain') return encodePlain(data);
   if (crypto.scheme === 'dek') {
@@ -204,17 +205,17 @@ const enc = async (data: any, _userId: string, projectId: string): Promise<strin
  * 方式分岐つき復号（復号できなければ undefined）。
  * DEKで開けない記録（鍵の再共有待ち、または旧方式のまま残った記録）は undefined を返す。
  */
-const dec = async (
+const dec = async <T>(
   _encryptedAt: Date,
   encdata: string[],
   _userId: string,
   projectId: string,
   known?: KnownProjectCrypto
-): Promise<any> => {
+): Promise<T | undefined> => {
   const crypto = await getProjectCrypto(projectId, known);
   if (crypto.scheme === 'plain') {
     try {
-      return decodePlain(encdata);
+      return decodePlain(encdata) as T;
     } catch (e) {
       console.log('[dec] plain decode error', e);
       return undefined;
@@ -224,19 +225,22 @@ const dec = async (
   try {
     // try内でawaitしないと復号エラーをcatchできない（rejectされたPromiseをそのまま返してしまう）。
     const dekPrivateKey = crypto.dekPrivateKey;
-    return await perfTime('crypto: decryptWithDEK', () => decryptWithDEK(encdata, dekPrivateKey));
+    return await perfTime('crypto: decryptWithDEK', () => decryptWithDEK<T>(encdata, dekPrivateKey));
   } catch (e) {
     return undefined;
   }
 };
 
-/** 方式分岐つき復号の公開ラッパー（firestore.ts 外から使う場合）。 */
+/** 位置情報（position/{uid}）の暗号化ペイロード。uploadCurrentPosition が書く形 */
+type PositionPayload = Pick<MemberLocationType, 'icon' | 'coords'>;
+
+/** 方式分岐つき復号の公開ラッパー（firestore.ts 外から使う場合。使っているのはメンバーの現在位置の復号だけ）。 */
 export const decryptProjectData = (
   encryptedAt: Date,
   encdata: string[],
   userId: string,
   projectId: string
-): Promise<any> => dec(encryptedAt, encdata, userId, projectId);
+): Promise<PositionPayload | undefined> => dec<PositionPayload>(encryptedAt, encdata, userId, projectId);
 
 /**
  * DEK秘密鍵を各メンバーの公開鍵でラップし、keys/{uid} に書く内容を作る（書き込みはしない）。
@@ -254,8 +258,8 @@ const wrapDEKForMembers = async (
     let encDek: string;
     try {
       encDek = await wrapDEKForMember(dekPrivateKey, uid);
-    } catch (e: any) {
-      if (e?.name === 'UsersNotFoundError') {
+    } catch (e) {
+      if (typeof e === 'object' && e !== null && 'name' in e && e.name === 'UsersNotFoundError') {
         console.warn('[wrapDEKForMembers] 公開鍵が無いメンバーをスキップ:', uid);
         continue;
       }
@@ -462,7 +466,7 @@ export const getAllProjects = async (
       const known: KnownProjectCrypto = { cryptoScheme, ownerUid, dekPublicKey };
       const data =
         isDekProject || !FUNC_ENCRYPTION
-          ? await dec(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id, known)
+          ? await dec<Partial<ProjectType>>(toDate(encryptedAt), encdata, ownerUid, docSnapshot.id, known)
           : undefined;
       if (data === undefined) {
         if (isDekProject) unreadableDekCount++;
@@ -809,7 +813,7 @@ const buildProjectSettingsFS = async (
 
 /** settings/default の内容を復号する。復号できなければ例外 */
 const decryptProjectSettingsFS = async (projectId: string, settings: ProjectSettingsFS): Promise<ProjectSettingsType> => {
-  const data = await dec(toDate(settings.encryptedAt), settings.encdata, settings.editorUid, projectId);
+  const data = await dec<ProjectSettingsType>(toDate(settings.encryptedAt), settings.encdata, settings.editorUid, projectId);
   if (data === undefined) {
     throw new Error('復号化できません');
   }
@@ -985,7 +989,7 @@ export type UndecryptableGroupType = {
  */
 const projectDataSetToDataSet = async (
   projectId: string,
-  projectDataSet: any,
+  projectDataSet: { docs: { data: () => unknown }[] },
   undecryptable?: UndecryptableGroupType[]
 ) => {
   // layerId・userId・permission の組み合わせをキーとしてグループ化するための Map。
@@ -1002,7 +1006,7 @@ const projectDataSetToDataSet = async (
   perfCount('data: docs per query', selectedDocs.length);
 
   // 各ドキュメントを処理
-  selectedDocs.forEach((v: any) => {
+  selectedDocs.forEach((v) => {
     const { encdata, layerId, chunkIndex, userId, encryptedAt, permission, cryptoScheme } = v.data() as DataFS;
     const compositeKey = `${layerId}_${userId}_${permission}`;
     if (cryptoScheme === 'dek') markedDek.add(compositeKey);
@@ -1031,7 +1035,7 @@ const projectDataSetToDataSet = async (
         .sort((a, b) => Number(a) - Number(b))
         .map((index) => chunkMap[Number(index)])
         .flat();
-      const data = await dec(toDate(encryptedAt), encdata, userId, projectId);
+      const data = await dec<{ data: RecordType[] }>(toDate(encryptedAt), encdata, userId, projectId);
       if (data !== undefined) {
         const recordsWithSyncFlag: RecordType[] = data.data.map((record: RecordType) => ({
           ...record,
@@ -1057,7 +1061,7 @@ const projectDataSetToDataSet = async (
   );
 
   // 復号に成功したデータのみを返す
-  return dataSet.filter((v: any): v is DataType => v !== null);
+  return dataSet.filter((v): v is DataType => v !== null);
 };
 
 /**
@@ -1195,7 +1199,7 @@ const MAX_BATCH_BYTES = 8 * 1024 * 1024; // 世代方式の書き込みバッチ
 const MAX_BATCH_OPS = 400; // 1バッチの操作数上限（旧SDKの500制限に対する保険）
 
 // 大量docの削除をバッチ上限内に収めて分割コミットする
-const deleteDocsInBatches = async (docSnaps: { ref: any }[]) => {
+const deleteDocsInBatches = async (docSnaps: { ref: Parameters<ReturnType<typeof writeBatch>['delete']>[0] }[]) => {
   for (let i = 0; i < docSnaps.length; i += MAX_BATCH_OPS) {
     const batch = writeBatch(firestore);
     docSnaps.slice(i, i + MAX_BATCH_OPS).forEach((docSnap) => batch.delete(docSnap.ref));

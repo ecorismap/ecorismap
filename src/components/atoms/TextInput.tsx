@@ -1,9 +1,16 @@
 import React from 'react';
-import { View, Text, TextInput as RNTextInput, StyleSheet } from 'react-native';
+import { View, Text, TextInput as RNTextInput, StyleSheet, TextInputProps } from 'react-native';
 
 import { COLOR } from '../../constants/AppConstants';
 
-const TextInput = React.memo((props: any) => {
+type Props = Omit<TextInputProps, 'onChangeText'> & {
+  label?: string;
+  //使う側（EditString・DataEditString）が (name, value) => void と宣言したハンドラを渡してくるため、余分な引数を持つ関数も受け取れるようにしている。
+  //実際に渡されるのはtextだけ
+  onChangeText?: (text: string, ...rest: never[]) => void;
+};
+
+const TextInput = React.memo((props: Props) => {
   const { label, multiline } = props;
 
   const styles = StyleSheet.create({

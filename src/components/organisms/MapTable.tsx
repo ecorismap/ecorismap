@@ -6,6 +6,7 @@ import { Button } from '../atoms';
 import { Pressable } from '../atoms/Pressable';
 import { MapsContext } from '../../contexts/Maps';
 import { isPdfTileMap } from '../../utils/pdfTileMap';
+import { TileMapType } from '../../types';
 import DraggableFlatList, { RenderItemParams } from 'react-native-draggable-flatlist';
 import { t } from 'i18next';
 
@@ -41,7 +42,7 @@ export const MapTable = React.memo(() => {
 
   // 各行の描画
   const renderItem = useCallback(
-    ({ item, drag, isActive, getIndex }: RenderItemParams<any>) => {
+    ({ item, drag, isActive, getIndex }: RenderItemParams<TileMapType>) => {
       //表示順（0始まり）。E2E用のtestIDに使う
       const index = getIndex();
       const isParent = item.isGroup;
@@ -167,14 +168,14 @@ export const MapTable = React.memo(() => {
     [changeExpand, changeVisible, gotoMapEdit, jumpToBoundary, pressMapOrder, pressDownloadMap]
   );
 
-  const keyExtractor = useCallback((item: any) => item.id, []);
+  const keyExtractor = useCallback((item: TileMapType) => item.id, []);
 
   // ListHeaderComponentをメモ化（不要な再マウントを防止）
   const ListHeader = React.useMemo(() => <MapTableTitle />, []);
 
   return (
     // @ts-ignore - react-native-draggable-flatlist is not compatible with React 19 types
-    <DraggableFlatList<any>
+    <DraggableFlatList<TileMapType>
       data={filterdMaps}
       keyExtractor={keyExtractor}
       renderItem={renderItem}

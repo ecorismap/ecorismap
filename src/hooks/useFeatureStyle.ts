@@ -73,14 +73,14 @@ export const useFeatureStyle = (layer_: LayerType, isEdited_: boolean): UseFeatu
 
   const fieldValues: string[] = useMemo(
     () => [
-      ...targetLayer.field.reduce((a: any, b: any) => (b.format !== 'PHOTO' ? [...a, b.name] : [...a]), ['']),
+      ...targetLayer.field.reduce<string[]>((a, b) => (b.format !== 'PHOTO' ? [...a, b.name] : [...a]), ['']),
       '__CUSTOM',
     ],
     [targetLayer.field]
   );
   const fieldLabels: string[] = useMemo(
     () => [
-      ...targetLayer.field.reduce((a: any, b: any) => (b.format !== 'PHOTO' ? [...a, b.name] : [...a]), ['']),
+      ...targetLayer.field.reduce<string[]>((a, b) => (b.format !== 'PHOTO' ? [...a, b.name] : [...a]), ['']),
       t('common.custom'),
     ],
     [targetLayer.field]

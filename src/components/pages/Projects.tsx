@@ -84,8 +84,8 @@ export default function Projects() {
     if (sortOrder === 'UNSORTED') return filteredProjects;
 
     const sorted = [...filteredProjects].sort((a, b) => {
-      let aValue: any;
-      let bValue: any;
+      let aValue: string | number = 0;
+      let bValue: string | number = 0;
 
       switch (sortField) {
         case 'name':

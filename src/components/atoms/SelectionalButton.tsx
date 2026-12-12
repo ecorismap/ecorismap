@@ -1,15 +1,25 @@
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 
+//子はButtonを想定（idで選択中を判定し、onPressを差し替える）
+type SelectionalElement = React.ReactElement<{
+  id?: string;
+  onPress?: () => void;
+  onPressCustom?: () => void;
+}>;
+type SelectionalChild = SelectionalElement | null | undefined | false;
+
 interface Props {
   selectedButton: string;
   direction: 'topToDown' | 'bottomToUp' | 'leftToRight';
-  children: any;
+  children: SelectionalChild | SelectionalChild[];
 }
 
 const SelectionalButton = React.memo((props: Props) => {
   const [isButtonOpen, setButtonOpen] = useState(false);
   const { selectedButton, direction } = props;
+  //React.Children.mapはfalse・undefinedの子をnullにしてコールバックへ渡す
+  const children = props.children as SelectionalElement | null | (SelectionalElement | null)[];
 
   const styles = StyleSheet.create({
     button: {
@@ -23,7 +33,7 @@ const SelectionalButton = React.memo((props: Props) => {
   return (
     <View style={{ flexDirection: direction === 'leftToRight' ? 'row' : 'column' }}>
       {isButtonOpen
-        ? React.Children.map(props.children, (item, index) => {
+        ? React.Children.map(children, (item, index) => {
             if (item === null) return null;
             const newitem = React.cloneElement(item, {
               onPress: () => {
@@ -40,7 +50,7 @@ const SelectionalButton = React.memo((props: Props) => {
               </View>
             );
           })
-        : React.Children.map(props.children, (item, index) => {
+        : React.Children.map(children, (item, index) => {
             if (item === null) return null;
             const newitem = React.cloneElement(item, {
               onPress: () => {

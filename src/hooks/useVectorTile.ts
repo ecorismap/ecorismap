@@ -9,7 +9,7 @@ export type UseVectorTileReturnType = {
   vectorTileInfo:
     | {
         position: Position;
-        properties: { [key: string]: any }[];
+        properties: { [key: string]: unknown }[];
       }
     | undefined;
   getVectorTileInfo: (
@@ -17,12 +17,12 @@ export type UseVectorTileReturnType = {
     zoom: number
   ) => Promise<
     {
-      [key: string]: any;
+      [key: string]: unknown;
     }[]
   >;
   openVectorTileInfo: (
     properties: {
-      [key: string]: any;
+      [key: string]: unknown;
     }[],
     position: Position
   ) => void;
@@ -34,7 +34,7 @@ export const useVectorTile = (): UseVectorTileReturnType => {
   const [vectorTileInfo, setVectorTileInfo] = useState<
     | {
         position: Position;
-        properties: { [key: string]: any }[];
+        properties: { [key: string]: unknown }[];
       }
     | undefined
   >(undefined);
@@ -45,7 +45,7 @@ export const useVectorTile = (): UseVectorTileReturnType => {
 
   const getVectorTileInfo = useCallback(
     async (latlon: number[], zoom: number) => {
-      const properties: { [key: string]: any }[] = [];
+      const properties: { [key: string]: unknown }[] = [];
       const maxZoomLevelsToCheck = 4; // 最大4レベル下まで検索
       
       // 現在のズームレベルから順に低いズームレベルまで検索
@@ -71,7 +71,7 @@ export const useVectorTile = (): UseVectorTileReturnType => {
     [tileMaps]
   );
 
-  const openVectorTileInfo = useCallback((properties: { [key: string]: any }[], position: Position) => {
+  const openVectorTileInfo = useCallback((properties: { [key: string]: unknown }[], position: Position) => {
     if (properties.length === 0) {
       setVectorTileInfo(undefined);
       return;

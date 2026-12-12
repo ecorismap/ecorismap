@@ -15,6 +15,7 @@ import {
 import { t } from '../../i18n/config';
 import { createAuthSessionTracker } from '../../utils/authSessionTracker';
 import { rememberMultiFactorError } from './mfa';
+import { getErrorCode } from '../../utils/errorInfo';
 
 // 外からのセッション切れ（A-L4）を見分ける。FBsignOut が「アプリ自身のサインアウト」の印を付ける
 const sessionTracker = createAuthSessionTracker();
@@ -23,24 +24,30 @@ export const signInWithEmail = async (email: string, password: string) => {
   try {
     const response = await signInWithEmailAndPassword(auth, email, password);
     return { isOK: true, message: '', authUser: response.user };
-  } catch (error: any) {
+  } catch (error) {
     // 二段階認証が要る利用者は、ここで「二段階目待ち」を預ける（続きは mfa の startSecondFactorSignIn）
     rememberMultiFactorError(error);
-    const message = isBlockingFunctionError(error) ? 'auth/signin-restricted' : error.code;
+    const message = isBlockingFunctionError(error) ? 'auth/signin-restricted' : getErrorCode(error);
     return { isOK: false, message, authUser: undefined };
   }
+};
+
+// catchした値から code / message をそのまま読む（文字列以外でも、下で文字列へ埋め込むので絞り込まない）
+const readErrorField = (error: unknown, key: 'code' | 'message'): unknown => {
+  if ((typeof error !== 'object' && typeof error !== 'function') || error === null) return undefined;
+  return (error as Record<string, unknown>)[key];
 };
 
 // blocking function（組織アカウント制限）による拒否かどうか。
 // SDKはコードをinternal-error等に丸めるため、サーバー応答のBLOCKING_FUNCTION_ERROR_RESPONSEで判定する。
 // サインイン経路で発火するのはbeforeSignIn（契約終了・停止など）のみ。
-const isBlockingFunctionError = (error: any): boolean => {
-  const text = `${error?.code ?? ''} ${error?.message ?? ''}`;
+const isBlockingFunctionError = (error: unknown): boolean => {
+  const text = `${readErrorField(error, 'code') ?? ''} ${readErrorField(error, 'message') ?? ''}`;
   return text.includes('BLOCKING_FUNCTION_ERROR_RESPONSE');
 };
 
-const isSignupRestrictedError = (error: any): boolean =>
-  isBlockingFunctionError(error) || `${error?.message ?? ''}`.includes('Signup is restricted');
+const isSignupRestrictedError = (error: unknown): boolean =>
+  isBlockingFunctionError(error) || `${readErrorField(error, 'message') ?? ''}`.includes('Signup is restricted');
 
 export const signUpWithEmail = async (email: string, password: string, displayName: string) => {
   try {
@@ -52,9 +59,9 @@ export const signUpWithEmail = async (email: string, password: string, displayNa
       return { isOK: false, message, authUser: undefined };
     }
     return { isOK: true, message: '', authUser };
-  } catch (error: any) {
+  } catch (error) {
     console.log(error);
-    const message = isSignupRestrictedError(error) ? 'auth/signup-restricted' : error.code;
+    const message = isSignupRestrictedError(error) ? 'auth/signup-restricted' : getErrorCode(error);
     return { isOK: false, message, authUser: undefined };
   }
 };
@@ -80,9 +87,9 @@ export const FBupdateProfile = async (displayName: string, photoURL: string) => 
       return { isOK: false, message: t('firebase.message.failUpdateUser'), authUser: undefined };
     }
     return { isOK: true, message: '', authUser: updatedUser };
-  } catch (error: any) {
+  } catch (error) {
     console.log(error);
-    return { isOK: false, message: error.code, authUser: undefined };
+    return { isOK: false, message: getErrorCode(error), authUser: undefined };
   }
 };
 
@@ -96,10 +103,10 @@ export const changePassword = async (oldPassword: string, password: string) => {
     await user.reauthenticateWithCredential(authCred);
     await user.updatePassword(password);
     return { isOK: true, message: '' };
-  } catch (error: any) {
+  } catch (error) {
     console.log(error);
     // 呼び出し側が通信エラー・回数制限をパスワード違いと区別できるよう、コードを返す
-    return { isOK: false, message: typeof error?.code === 'string' ? (error.code as string) : '' };
+    return { isOK: false, message: getErrorCode(error) ?? '' };
   }
 };
 
@@ -113,10 +120,10 @@ export const checkPassword = async (password: string) => {
     const authCred = EmailAuthProvider.credential(user.email, password);
     await reauthenticateWithCredential(user, authCred);
     return { isOK: true, message: '' };
-  } catch (error: any) {
+  } catch (error) {
     console.log(error);
     // 呼び出し側が通信エラー・回数制限をパスワード違いと区別できるよう、コードを返す
-    return { isOK: false, message: typeof error?.code === 'string' ? (error.code as string) : '' };
+    return { isOK: false, message: getErrorCode(error) ?? '' };
   }
 };
 
@@ -130,7 +137,7 @@ export const deleteUserAccount = async (password: string) => {
       return { isOK: true };
     }
     return { isOK: false };
-  } catch (error: any) {
+  } catch (error) {
     console.log(error);
     return { isOK: false };
   }
@@ -153,8 +160,8 @@ export const confirmEmail = async () => {
 export const FBsendPasswordResetEmail = async (email: string) => {
   try {
     return await sendPasswordResetEmail(auth, email);
-  } catch (error: any) {
-    return error.code;
+  } catch (error) {
+    return getErrorCode(error);
   }
 };
 

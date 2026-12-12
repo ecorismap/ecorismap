@@ -303,8 +303,8 @@ const GPX_CDATA_PROP = '__cdata';
 // GNSS品質を書き出す<extensions>の子要素の名前空間（識別子なので解決できるURLである必要はない）
 const GPX_GNSS_NAMESPACE = 'https://ecorismap.web.app/xmlns/gpx-gnss/1';
 
-// XMLParserの出力には型が無く、要素の中身はファイル次第なので any で受ける（値は下で個別に検証する）
-type GpxXmlNode = Record<string, any>;
+// XMLParserの出力には型が無く、要素の中身はファイル次第なので unknown で受ける（値は下で個別に検証する）
+type GpxXmlNode = Record<string, unknown>;
 // <trk/>や<trkseg/>は''としてパースされるため、オブジェクトのものだけを扱う
 const isGpxXmlObject = (v: unknown): v is GpxXmlNode => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -1146,7 +1146,7 @@ export const generateKML = (data: RecordType[], layer: LayerType) => {
 
   const document = kml.ele('Document');
 
-  const addStyleToPlacemark = (placemark: any, feature: RecordType) => {
+  const addStyleToPlacemark = (placemark: xmlBuilder.XMLElement, feature: RecordType) => {
     const rgbaColor = getColor(layer, feature);
     const transparency = Boolean(layer.colorStyle.transparency);
     const kmlColor = toKmlColor(rgbaColor, false);
@@ -1569,10 +1569,11 @@ export const generateGPX = (data: RecordType[], type: FeatureType) => {
   });
 };
 
-export const isPhotoField = (value: any): value is PhotoType[] => {
+export const isPhotoField = (value: unknown): value is PhotoType[] => {
   if (Array.isArray(value)) {
     if (value.length === 0) return true;
-    if (value[0].thumbnail !== undefined) return true;
+    const first: { thumbnail?: unknown } = value[0];
+    if (first.thumbnail !== undefined) return true;
   }
   return false;
 };

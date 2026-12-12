@@ -286,8 +286,11 @@ export const getColor = (layer: LayerType, feature: RecordType) => {
   return color;
 };
 
+// maplibreのスタイル式（['match', ['get', 'x'], ...] のような入れ子の配列）か、色の文字列
+type ColorRuleExpression = (string | number | undefined | ColorRuleExpression)[];
+
 export function getColorRule(layer_: LayerType, displayName?: string) {
-  let colorRule: any;
+  let colorRule: string | ColorRuleExpression | undefined;
   //const colorStyle = layer_.colorStyle;
   const colorType = layer_.colorStyle.colorType;
   const fieldName = layer_.colorStyle.fieldName;
@@ -616,10 +619,10 @@ export function changeLayerId(layer: LayerType) {
   };
 }
 
-export const isLayerType = (object: any): object is LayerType => {
+export const isLayerType = (value: unknown): value is LayerType => {
+  if (value === null || typeof value !== 'object') return false;
+  const object = value as Record<string, unknown>;
   return (
-    object !== null &&
-    typeof object === 'object' &&
     typeof object.id === 'string' &&
     typeof object.name === 'string' &&
     typeof object.type === 'string' &&

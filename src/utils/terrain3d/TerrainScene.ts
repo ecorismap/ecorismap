@@ -1034,7 +1034,7 @@ export class TerrainScene {
     const eye = orbitEye(target, distance, state.heading, state.pitch);
     const up = orbitUp(state.heading, state.pitch);
 
-    const canvas = this.context.canvas as any;
+    const canvas = this.context.canvas;
     const aspect = canvas.width / canvas.height;
     const far = Math.max(fogFar * 1.5, distance * 3);
     this.lastFarPlane = far;
@@ -1690,7 +1690,7 @@ export class TerrainScene {
    * 縦横の倍率が食い違うと、ドットだけが中心から離れるほどずれる
    */
   private describeViewport(): string {
-    const canvas = this.context.canvas as any;
+    const canvas = this.context.canvas;
     const cw = Number(canvas.width) || 0;
     const ch = Number(canvas.height) || 0;
     const w = this.viewportWidthDp;

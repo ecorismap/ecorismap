@@ -6,4 +6,4 @@ import { gzip, unzip } from '../../utils/Zip';
  */
 export const encodePlain = (data: unknown): string[] => [gzip(JSON.stringify(data))];
 
-export const decodePlain = (encdata: string[]): any => JSON.parse(unzip(encdata[0]));
+export const decodePlain = (encdata: string[]): unknown => JSON.parse(unzip(encdata[0]));

@@ -13,7 +13,7 @@ export interface LocationTrackingContextType {
   finishEditPosition: (skipConfirm?: boolean) => Promise<void>;
   // 擬似GPS関連（開発用）
   useMockGps?: boolean;
-  toggleMockGps?: (enabled: boolean, config?: any) => Promise<void>;
+  toggleMockGps?: (enabled: boolean, config?: unknown) => Promise<void>;
   mockGpsProgress?: { current: number; total: number; percentage: number };
 }
 

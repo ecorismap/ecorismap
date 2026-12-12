@@ -532,7 +532,7 @@ export const HomeTerrain3D = React.memo(() => {
     const layout = canvasLayoutRef.current;
     if (gpu === null || layout.width <= 0 || layout.height <= 0) return;
      
-    const canvas = gpu.context.canvas as any;
+    const canvas = gpu.context.canvas;
     const width = Math.round(layout.width * PixelRatio.get());
     const height = Math.round(layout.height * PixelRatio.get());
     const configured = configuredGpuRef.current;

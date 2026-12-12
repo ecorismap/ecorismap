@@ -218,12 +218,12 @@ export function isLocationType(coords: unknown): coords is LocationType {
     typeof coords === 'object' &&
     'latitude' in coords &&
     'longitude' in coords &&
-    typeof (coords as any).latitude === 'number' &&
-    typeof (coords as any).longitude === 'number' &&
-    !isNaN((coords as any).latitude) &&
-    !isNaN((coords as any).longitude) &&
-    Math.abs((coords as any).latitude) <= 90 &&
-    Math.abs((coords as any).longitude) <= 180
+    typeof coords.latitude === 'number' &&
+    typeof coords.longitude === 'number' &&
+    !isNaN(coords.latitude) &&
+    !isNaN(coords.longitude) &&
+    Math.abs(coords.latitude) <= 90 &&
+    Math.abs(coords.longitude) <= 180
   );
 }
 

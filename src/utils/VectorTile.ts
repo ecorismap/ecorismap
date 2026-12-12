@@ -30,7 +30,7 @@ export const fetchVectorTileInfo = async (
 
     const pbf = new PbfReader(new Uint8Array(binaryData));
     const layers = new VectorTile(pbf).layers;
-    const propertyList: { [key: string]: any }[] = [];
+    const propertyList: Record<string, number | string | boolean>[] = [];
     for (const layerName of Object.keys(layers).reverse()) {
       const layer = layers[layerName];
       for (let i = 0; i < layer.length; i++) {

@@ -1,7 +1,14 @@
 import React from 'react';
-import { View } from 'react-native';
+import { ColorValue, StyleProp, View, ViewStyle } from 'react-native';
 
-const PointView = React.memo((props: any) => {
+interface Props {
+  style?: StyleProp<ViewStyle>;
+  size?: number;
+  color?: ColorValue;
+  borderColor?: ColorValue;
+}
+
+const PointView = React.memo((props: Props) => {
   //console.log('render PointView');
   const { style, size, color, borderColor } = props;
 

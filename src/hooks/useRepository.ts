@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { Dispatch, SetStateAction, useCallback, useState } from 'react';
 import {
   DataType,
   LayerType,
@@ -252,7 +252,7 @@ export type UseRepositoryReturnType = {
   }>;
   /** クラウドの自分のデータの版（レイヤ×権限ごとの encryptedAt）。取得できなければ undefined */
   fetchOwnDataVersions: (project: ProjectType) => Promise<Map<string, number> | undefined>;
-  handleSelect: (selected: any) => void;
+  handleSelect: (selected: RecordType) => void;
   handleBulkSelect: (mode: 'self' | 'latest') => void;
 };
 
@@ -286,9 +286,9 @@ const hasCloudOnlyChanges = (cloudRecords: RecordType[], localRecords: RecordTyp
 };
 
 export const useRepository = (): UseRepositoryReturnType & {
-  conflictState: any;
-  setConflictState: any;
-  conflictsResolver: any;
+  conflictState: ConflictState;
+  setConflictState: Dispatch<SetStateAction<ConflictState>>;
+  conflictsResolver: (candidates: RecordType[], id: string) => Promise<RecordType>;
 } => {
   const dispatch = useDispatch();
   const store = useStore<RootState>();
@@ -345,7 +345,7 @@ export const useRepository = (): UseRepositoryReturnType & {
 
   // 競合解決: 選択された候補を resolve してキューから取り除く
   const handleSelect = useCallback(
-    (selected: any) => {
+    (selected: RecordType) => {
       setConflictState((prev: ConflictState) => {
         const [current, ...rest] = prev.queue;
         if (current) {

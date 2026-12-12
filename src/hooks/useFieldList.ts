@@ -10,6 +10,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { getDatabase, isValidTableName } from '../utils/SQLite';
 import { clearDictionaryFetchMarks } from '../utils/dictionaryFetchMark';
 import { isCodeTargetFormat } from '../utils/Layer';
+import { getErrorMessage } from '../utils/errorInfo';
 import { ulid } from 'ulid';
 
 export type UseFieldListReturnType = {
@@ -322,9 +323,9 @@ export const useFieldList = (
       });
       setRedraw(ulid());
       return { isOK: true, message: t('hooks.message.receiveFile') };
-    } catch (e: any) {
+    } catch (e) {
       console.log(e);
-      return { isOK: false, message: e.message + '\n' + t('hooks.message.failReceiveFile') };
+      return { isOK: false, message: getErrorMessage(e) + '\n' + t('hooks.message.failReceiveFile') };
     } finally {
       setIsLoading(false);
     }

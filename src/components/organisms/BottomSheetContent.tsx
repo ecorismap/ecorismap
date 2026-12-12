@@ -39,7 +39,7 @@ const SCREEN_TITLES: Record<BottomSheetScreenName, string> = {
 };
 
 // 画面コンポーネントのマッピング
-const SCREEN_COMPONENTS: Record<BottomSheetScreenName, React.ComponentType<any>> = {
+const SCREEN_COMPONENTS: Record<BottomSheetScreenName, React.ComponentType<{ params?: unknown }>> = {
   Layers,
   Data,
   DataEdit,

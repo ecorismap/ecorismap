@@ -127,7 +127,7 @@ export type MapMemoStateType = {
   stamp?: string;
   zoom?: number;
   groupId?: string;
-  record?: any;
+  record?: unknown;
 };
 
 // Constants

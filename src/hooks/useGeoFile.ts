@@ -41,6 +41,7 @@ import { clearDictionaryFetchMarks } from '../utils/dictionaryFetchMark';
 import { generateCSV, generateGeoJson, generateGPX, generateKML } from '../utils/Geometry';
 import { ConfirmAsync, DuplicateLayerConfirmAsync } from '../components/molecules/AlertAsync';
 import { isSafePathSegment, isUriInsideFolder } from '../utils/safePath';
+import { getErrorMessage } from '../utils/errorInfo';
 import { PHOTO_FOLDER } from '../constants/AppConstants';
 
 export type UseGeoFileReturnType = {
@@ -951,8 +952,8 @@ export const useGeoFile = (): UseGeoFileReturnType => {
       if (result.skipped > 0) notes.push(t('hooks.message.someFeaturesSkipped', { count: result.skipped }));
       if (result.missingPhotos > 0) notes.push(t('hooks.message.somePhotosMissing', { count: result.missingPhotos }));
       return { isOK: true, message: notes.join('\n') };
-    } catch (e: any) {
-      return { isOK: false, message: e.message + '\n' + t('hooks.message.failReceiveFile') };
+    } catch (e) {
+      return { isOK: false, message: getErrorMessage(e) + '\n' + t('hooks.message.failReceiveFile') };
     } finally {
       setIsLoading(false);
     }

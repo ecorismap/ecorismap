@@ -54,7 +54,7 @@ import { getMapGesturesEnabled } from '../../utils/General';
 import { withTileSignature } from '../../utils/TileSignature';
 import { getPmtileMaximumNativeZ } from '../../utils/pmtileProps';
 import { getPmtileKey, getUrlTileKey } from '../../utils/pmtileKey';
-import { TileMapType, PaperOrientationType, PaperSizeType, ScaleType } from '../../types';
+import { TileMapType, TileRegionType, PaperOrientationType, PaperSizeType, ScaleType } from '../../types';
 import { MapViewContext } from '../../contexts/MapView';
 import { DrawingToolsContext } from '../../contexts/DrawingTools';
 import { SVGDrawingContext } from '../../contexts/SVGDrawing';
@@ -704,8 +704,9 @@ export default function HomeScreen() {
             {/************* download mode ******************** */}
             {downloadMode && (
               <DownloadArea
-                downloadArea={downloadArea as any}
-                savedArea={filteredSavedArea as any}
+                //Contextの型はcoordsが配列だが、中身は常に四隅の4点（TileRegionTypeと同じ形）
+                downloadArea={downloadArea as TileRegionType}
+                savedArea={filteredSavedArea}
                 onPress={pressDownloadTiles}
               />
             )}

@@ -16,7 +16,7 @@ import MapView, { LatLng } from 'react-native-maps';
 import fitCurve from 'fit-curve';
 import { Platform } from 'react-native';
 import { isMapRotated } from './mapHeadingStore';
-import { Feature, GeoJsonProperties, Geometry, MultiPolygon, Point, Polygon, Position } from 'geojson';
+import { Feature, GeoJsonProperties, Geometry, LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 
 export const toLatLonDMS = (location: LocationType): LatLonDMSType => {
   const latitude = decimal2dms(location.latitude);
@@ -1424,8 +1424,11 @@ const cleanupInternalLine = (line: LocationType[]): LocationType[] => {
 };
 
 //turfのbooleanIntersectsのignoreSelfIntersectionsにバグがあるため、一旦自前で実装
-export const booleanIntersects = (feature1: Feature<any> | Geometry, feature2: Feature<any> | Geometry) =>
-  turf.lineIntersect(feature1, feature2, { ignoreSelfIntersections: true }).features.length > 0;
+// turf.lineIntersectの型は線・面だけを受けるが、呼び出し側は種類を絞らないジオメトリを渡している（従来どおり）
+type LineIntersectInput = Parameters<typeof turf.lineIntersect>[0];
+export const booleanIntersects = (feature1: Feature<Geometry> | Geometry, feature2: Feature<Geometry> | Geometry) =>
+  turf.lineIntersect(feature1 as LineIntersectInput, feature2 as LineIntersectInput, { ignoreSelfIntersections: true })
+    .features.length > 0;
 
 /**
  * 消しゴム軌跡のバッファと交差する区間をラインから取り除く（部分消去）。
@@ -1446,7 +1449,7 @@ export const erasePartialLine = (
     if (eraserBuffer === undefined) return { erased: false, remainingSegments: [] };
 
     const line = turf.lineString(lineLatLon);
-    const isInsideBuffer = (segment: Feature<any>) => {
+    const isInsideBuffer = (segment: Feature<LineString>) => {
       const midPoint = turf.along(segment, turf.length(segment) / 2);
       return turf.booleanPointInPolygon(midPoint, eraserBuffer);
     };

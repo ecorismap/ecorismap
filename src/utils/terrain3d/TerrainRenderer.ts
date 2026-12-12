@@ -857,7 +857,7 @@ export class TerrainRenderer {
     if (this.occBusy || depthRange <= 0) return null;
     const device = this.device;
      
-    const canvas = this.context.canvas as any;
+    const canvas = this.context.canvas;
     const width = Math.max(1, Math.floor(canvas.width / scale));
     const height = Math.max(1, Math.floor(canvas.height / scale));
     this.occBusy = true;
@@ -1085,7 +1085,7 @@ export class TerrainRenderer {
   ): void {
     const device = this.device;
      
-    const canvas = this.context.canvas as any;
+    const canvas = this.context.canvas;
     const width = Math.max(1, Math.floor(canvas.width));
     const height = Math.max(1, Math.floor(canvas.height));
     const depthView = this.ensureDepthTexture(width, height).createView();

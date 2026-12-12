@@ -157,7 +157,21 @@ export type LocationObjectInput = {
 /**
  * BackgroundGeolocationからの位置情報を統一されたLocationObjectInput形式に変換する
  */
-export const toLocationObject = (location: any): LocationObjectInput => {
+// BackgroundGeolocationの位置（coordsはsnake_case）。ヘッドレスタスクからは欠けた値も来うるので全て任意で受ける
+type BackgroundLocationLike = {
+  timestamp?: string | number | null;
+  coords?: {
+    latitude?: number | null;
+    longitude?: number | null;
+    altitude?: number | null;
+    accuracy?: number | null;
+    altitude_accuracy?: number | null;
+    heading?: number | null;
+    speed?: number | null;
+  } | null;
+};
+
+export const toLocationObject = (location: BackgroundLocationLike | null | undefined): LocationObjectInput => {
   const timestamp =
     typeof location?.timestamp === 'string' ? new Date(location.timestamp).getTime() : (location?.timestamp ?? Date.now());
 
@@ -240,9 +254,9 @@ export const checkLocations = (lastTimeStamp: number, locations: LocationObjectI
   return filteredLocations;
 };
 
-export const isLocationObject = (d: any): d is { locations: LocationObjectInput[] } => {
+export const isLocationObject = (d: unknown): d is { locations: LocationObjectInput[] } => {
   if (!d) return false;
-  if ('locations' in d) {
+  if ('locations' in (d as object)) {
     return true;
   } else {
     return false;

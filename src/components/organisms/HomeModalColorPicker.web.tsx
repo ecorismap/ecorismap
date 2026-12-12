@@ -81,7 +81,8 @@ export const HomeModalColorPicker = React.memo((props: Props) => {
               disableAlpha={!withAlpha}
               presetColors={customSwatches}
               color={val}
-              onChangeComplete={(color_: any) => {
+              //react-colorには型定義がない。onChangeCompleteが渡す色のうちhsvだけを使う
+              onChangeComplete={(color_: { hsv: { h: number; s: number; v: number; a: number } }) => {
                 //console.log(color);
                 setVal(color_.hsv);
               }}

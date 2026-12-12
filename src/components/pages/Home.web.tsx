@@ -10,12 +10,18 @@ import Map, {
   GeolocateControl,
   GeolocateEvent,
   GeolocateResultEvent,
+  MapEvent,
   MapRef,
   NavigationControl,
   ScaleControl,
   ViewStateChangeEvent,
 } from 'react-map-gl/maplibre';
-import maplibregl, { LayerSpecification, RequestParameters } from 'maplibre-gl';
+import maplibregl, {
+  LayerSpecification,
+  RasterDEMSourceSpecification,
+  RequestParameters,
+  SourceSpecification,
+} from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Point } from '../organisms/HomePoint';
 import { Polygon } from '../organisms/HomePolygon.web';
@@ -54,7 +60,7 @@ import { rasterSourceMaxzoom, rasterSourceTileSize } from '../../utils/rasterSou
 
 // 3D表示用の標高タイル（Mapterhorn、terrarium形式をmaplibreが内蔵デコード）。
 // 日本は基盤地図情報DEM(1m/5m/10m)、国外はCopernicus GLO-30ほか。詳細はdocs/DEM_SOURCES.md
-const rasterdem = {
+const rasterdem: RasterDEMSourceSpecification = {
   type: 'raster-dem',
   tiles: [MAPTERHORN_URL],
   encoding: 'terrarium',
@@ -695,7 +701,7 @@ export default function HomeScreen() {
    * 地形データソースの設定とレイヤーの初期化
    */
   const onMapLoad = useCallback(
-    async (evt: any) => {
+    async (evt: MapEvent) => {
       const map = evt.target;
 
       // jumpToを包む順番に意味がある。標高の補正を先に（内側に）かけ、追従の判定は元の指定のままで行う
@@ -764,7 +770,7 @@ export default function HomeScreen() {
     const sources = tileMaps
       .slice(0)
       .reverse()
-      .reduce((result: any, tileMap: TileMapType) => {
+      .reduce<Record<string, SourceSpecification> | undefined>((result, tileMap) => {
         if (tileMap.visible && !tileMap.isGroup) {
           const pmtilesSource = getPmtilesSource(tileMap, tileSignatures);
           if (pmtilesSource !== undefined) {
@@ -803,7 +809,8 @@ export default function HomeScreen() {
                 minzoom: 4,
                 maxzoom,
               },
-              ...getGebcoNameSources(tileMap.id),
+              //getGebcoNameSourcesの戻り値はRecord<string, unknown>だが、中身はGeoJSONソースの定義
+              ...(getGebcoNameSources(tileMap.id) as Record<string, SourceSpecification>),
             };
           } else if (isDemProtocolUrl(tileMap.url)) {
             // 標高タイルを自前で取得・計算するため、raster-demではなく通常のラスタとして扱う。
@@ -878,6 +885,8 @@ export default function HomeScreen() {
               },
             };
           }
+          // どの種類にも当たらない地図（URLが空など）は足さない。returnが無いと、ここまでに積んだソースが消える
+          return result;
         } else {
           return { ...result };
         }

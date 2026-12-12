@@ -103,7 +103,7 @@ const initialize = (isEmulating = false) => {
     if (__DEV__) {
       debugToken = process.env.EXPO_PUBLIC_APPCHECK_DEBUG_TOKEN || true;
     }
-    (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
+    (self as typeof self & { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | true }).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
     console.log('🔧 Firebase App Check: Debug mode enabled');
   }
 

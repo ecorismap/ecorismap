@@ -12,6 +12,7 @@ import { boundaryType, TileMapType } from '../types';
 import dayjs from 'dayjs';
 import * as DocumentPicker from 'expo-document-picker';
 import { getExt } from '../utils/General';
+import { getErrorMessage } from '../utils/errorInfo';
 import { Platform } from 'react-native';
 import { TILE_FOLDER } from '../constants/AppConstants';
 import { readAsStringAsync } from 'expo-file-system/legacy';
@@ -122,8 +123,8 @@ export default function MapContainer() {
           }
           await AlertAsync(t('Maps.alert.pdfNotFound'));
           return;
-        } catch (e: any) {
-          await AlertAsync(e.message);
+        } catch (e) {
+          await AlertAsync(getErrorMessage(e));
           return;
         }
       }

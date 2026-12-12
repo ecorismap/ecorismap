@@ -20,7 +20,7 @@ export type processFileOptions = {
   signal?: AbortSignal;
   onChunkCallback: onChunkCallback;
   onFinishCallback: () => void;
-  onErrorCallback: (err: any) => void;
+  onErrorCallback: (err: unknown) => void;
 };
 
 /**

@@ -72,14 +72,14 @@ export const useDictionaryInput = (table: string, initialValue: string): UseDict
         const paramsExact = [query + '%'];
         const paramsPartial = queryParts.map((part) => '%' + part + '%');
 
-        const exactRows = db.getAllSync(exactMatchSQL, paramsExact);
-        const partialRows = db.getAllSync(partialMatchSQL, paramsPartial);
+        const exactRows = db.getAllSync<{ value: string }>(exactMatchSQL, paramsExact);
+        const partialRows = db.getAllSync<{ value: string }>(partialMatchSQL, paramsPartial);
 
-        const queriedDataExact = exactRows.map((item: any) => item.value);
+        const queriedDataExact = exactRows.map((item) => item.value);
 
         queriedDataExact.sort((a, b) => a.localeCompare(b, 'ja-JP'));
         const queriedDataPartial = partialRows
-          .map((item: any) => item.value)
+          .map((item) => item.value)
           .filter((value) => !queriedDataExact.includes(value));
         queriedDataPartial.sort((a, b) => scoreItem(query, b) - scoreItem(query, a)).splice(10);
         const finalData = [...queriedDataExact, ...queriedDataPartial];

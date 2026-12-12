@@ -148,7 +148,7 @@ export const SvgView = React.memo(() => {
     >
       <Svg width="100%" height="100%" preserveAspectRatio="none">
         <G key={iosRemountKey}>
-        {drawLine.current.map((line: any, idx: number) => {
+        {drawLine.current.map((line, idx) => {
           const { xy, properties } = line;
 
           //手書きの未確定ストロークは従来の編集表示（青＋水色の線）で描く。
