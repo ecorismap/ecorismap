@@ -1,0 +1,44 @@
+#!/usr/bin/env sh
+# コミット前チェック（.claude/rules/git-workflow.md の「コミット前チェック」を強制する）。
+#   1. コミット禁止ファイルがステージされていないか
+#   2. ステージした src/ の .ts/.tsx に ESLint エラーが無いか（自動修正はしない）
+#   3. 型チェック（TypeScript を含むコミットのみ）
+# テスト（yarn test）は時間がかかるためここでは回さない。CIが実行する。
+# 有効化: node scripts/setup-git-hooks.js（yarn install で自動実行）
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+forbidden=$(printf '%s\n' "$staged" | grep -E '(^|/)\.env[^/]*$|(^|/)google-services\.json$|(^|/)GoogleService-Info\.plist$|^src/constants/APIKeys\.ts$' | grep -vE '(^|/)\.env\.example$')
+if [ -n "$forbidden" ]; then
+  echo "pre-commit: コミットしてはいけないファイルがステージされています:" >&2
+  printf '  %s\n' $forbidden >&2
+  echo "  git restore --staged <ファイル> で外してください（.claude/rules/security.md）" >&2
+  exit 1
+fi
+
+ts=$(printf '%s\n' "$staged" | grep -E '\.tsx?$')
+[ -z "$ts" ] && exit 0
+
+if [ ! -x node_modules/.bin/eslint ] || [ ! -x node_modules/.bin/tsc ]; then
+  echo "pre-commit: node_modules が無いため lint・型チェックを省略しました（yarn install を実行してください）" >&2
+  exit 0
+fi
+
+src=$(printf '%s\n' "$ts" | grep -E '^src/')
+if [ -n "$src" ]; then
+  echo "pre-commit: ESLint..."
+  # shellcheck disable=SC2086
+  if ! ESLINT_USE_FLAT_CONFIG=false node_modules/.bin/eslint --quiet $src 2>/dev/null; then
+    echo "pre-commit: ESLintエラーがあります。直してから再度コミットしてください（yarn lint で自動修正できます）" >&2
+    exit 1
+  fi
+fi
+
+echo "pre-commit: 型チェック..."
+if ! node_modules/.bin/tsc --noEmit; then
+  echo "pre-commit: 型エラーがあります。直してから再度コミットしてください" >&2
+  exit 1
+fi
