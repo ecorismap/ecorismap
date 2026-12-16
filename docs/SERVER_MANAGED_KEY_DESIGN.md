@@ -448,7 +448,13 @@ TOKEN=$(gcloud auth print-access-token) node scripts/reset-mfa.js reset <メー�
   TOTPは本番の設定でしか試せない。エミュレータを使うE2E（`yarn e2e:web:emu`）でも、TOTPの経路は通せない。
 
 本番の設定（2026-12-06に変更）: 二段階認証を有効にした（`mfa.state = ENABLED`、SMSとTOTP、TOTPの許容ずれは前後5区間）。
-SMSの送信先は日本だけに限った（`smsRegionConfig.allowlistOnly.allowedRegions = ["JP"]`）。電話番号でのログインは無効のまま。
+SMSの送信先は日本だけに限った（`smsRegionConfig.allowlistOnly.allowedRegions = ["JP"]`）。電話番号でのログインは、このときは無効のままにした（2026-12-16に有効へ変更。次の段落）。
+
+**電話番号でのログイン（`signIn.phoneNumber.enabled`）は有効にしておく（2026-12-16に変更）。** 無効だと、iOSの実機だけSMSの二段階認証が
+`auth/operation-not-allowed` で失敗する（Android・Webは無効でも通る）。有効にしたら、アプリを変えずに通った。
+iOSだけが使うプッシュ通知での端末確認が、この設定を要るとみられる（Firebaseの公式な説明はない。同じ報告: firebase-ios-sdk #10839）。
+電話番号だけの新規登録は、`auth-guard.ts` がメールアドレスなしとして拒否する。アプリに電話番号でログインする画面はない。
+
 変更前は `mfa.state = DISABLED`・地域設定なし。`ENABLED` は「使える」で、必須（`MANDATORY`）ではないので、登録していない利用者のログインは変わらない。
 設定は管理用のREST API（`PATCH …/admin/v2/projects/ecorismap/config?updateMask=mfa,smsRegionConfig`）で行った。SMSもコンソールを使わずに有効にできた。
 戻すときは同じAPIで `mfa.state` を `DISABLED`、`smsRegionConfig` を空にする。テスト用の電話番号は未登録。
@@ -527,7 +533,7 @@ Android（2026-12-07、Androidエミュレータ＋Authエミュレータ。AVD�
 確かめていないこと:
 
 - **Androidの実機と本番でのSMS。** 本番ではアプリの署名（SHA-256）の登録とPlay Integrityが絡む。
-- **iOSの実機と本番でのSMS。** 本番ではサイレントプッシュ（APNs）か、reCAPTCHAの画面への切り替えが入る。シミュレーター＋エミュレータではどちらも通らない。
+- iOSの実機と本番でのSMSログインは、2026-12-16に確認済み（電話番号でのログインを有効にする必要があった。上の「本番の設定」を参照）。
 - ネイティブ版でのSMSの登録、TOTPの登録とログイン、QRコードの表示（iOS・Androidとも）。
 
 ### 鍵の対の確認の速さ（2026-12-06）
