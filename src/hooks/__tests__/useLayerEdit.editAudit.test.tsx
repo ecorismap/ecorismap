@@ -211,6 +211,35 @@ describe('E-M8 区分がSTRINGのレイヤで用途を植生図にする', () =>
   });
 });
 
+describe('専用ツール（プリセットから作ったレイヤだけの設定）', () => {
+  const vegetationLayer: LayerType = {
+    ...baseLayer,
+    type: 'POLYGON',
+    toolPalette: 'VEGETATION',
+    field: [{ id: 'cat', name: '植生区分', format: 'LIST', list: [] }],
+    colorStyle: {
+      ...baseLayer.colorStyle,
+      colorType: 'CATEGORIZED',
+      fieldName: '植生区分',
+      colorList: [{ value: 'ブナ林', color: 'rgba(0,128,0,1)' }],
+    },
+  };
+
+  it('専用ツールの無いレイヤでは選べない', () => {
+    const { result } = render(createStore([baseLayer]), baseLayer);
+    expect(result.current.availableToolPalette).toBeUndefined();
+  });
+
+  it('「なし」にしても戻せる。戻しても区分は増えず、色分けも変わらない', () => {
+    const { result } = render(createStore([vegetationLayer]), vegetationLayer);
+    act(() => result.current.changeToolPalette(undefined));
+    expect(result.current.targetLayer.toolPalette).toBeUndefined();
+    expect(result.current.availableToolPalette).toBe('VEGETATION');
+    act(() => result.current.changeToolPalette('VEGETATION'));
+    expect(result.current.targetLayer).toEqual(vegetationLayer);
+  });
+});
+
 describe('E-M17 データ一覧の絞り込みと列の改名・削除', () => {
   it('絞り込み中の列を改名すると、絞り込みも新しい名前へ移る', () => {
     const store = createStore([baseLayer], { text: 'スギ', fieldName: '樹種' });

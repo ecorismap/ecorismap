@@ -51,6 +51,7 @@ export type UseLayerEditReturnType = {
   changeLayerName: (val: string) => void;
   submitLayerName: () => void;
   changeFeatureType: (itemValue: FeatureType) => void;
+  availableToolPalette: ToolPaletteType | undefined;
   changeToolPalette: (value: ToolPaletteType | undefined) => void;
   changePermission: (val: PermissionType) => void;
   changeFieldOrder: (index: number, direction: 'up' | 'down') => void;
@@ -345,6 +346,12 @@ export const useLayerEdit = (
     [targetLayer]
   );
 
+  //専用ツールはプリセットから作ったレイヤだけのもの。後から別のレイヤに付けることはできない。
+  //「なし」にしても同じ画面で戻せるよう、外した値と保存済みの値も見る（値設定の画面へ移ると前者は失われる）
+  const [removedToolPalette, setRemovedToolPalette] = useState<ToolPaletteType | undefined>(undefined);
+  const availableToolPalette =
+    targetLayer.toolPalette ?? removedToolPalette ?? layers.find((l) => l.id === targetLayer.id)?.toolPalette;
+
   //レイヤの用途（飛翔図・植生図）。ツールパレットと色分けをこれで決める。
   //飛翔図・植生図はストロークごと（＝1本ごと・1面ごと）に色を変えるので色分けは「個別」が前提。
   //用途に合わせて自動で切り替え、用途を外したら元の色分けへ戻す
@@ -353,6 +360,7 @@ export const useLayerEdit = (
       if (targetLayer.toolPalette === value) return;
       const m = cloneDeep(targetLayer);
       m.toolPalette = value;
+      if (value === undefined) setRemovedToolPalette(targetLayer.toolPalette);
       if (value === 'HISYOU') {
         //飛翔図は1本＝1個体の連続追跡。種名・性別・齢を描く前に選ぶので、無ければ作る。
         //色は種名で決める（個体ごとではなく種ごとに見分ける）
@@ -375,6 +383,13 @@ export const useLayerEdit = (
           fieldName: findHisyouField(m.field, HISYOU_FIELDS[0])?.name ?? HISYOU_FIELDS[0].name,
           customFieldValue: '',
         };
+        setTargetLayer(m);
+      } else if (
+        value === 'VEGETATION' &&
+        m.field.some((f) => f.name === m.colorStyle.fieldName && hasCodeLink(f.format))
+      ) {
+        //色分けに使っている区分（プリセットの「植生区分」など）があれば、区分を作り直さずそのまま使う
+        m.colorStyle = { ...m.colorStyle, colorType: 'CATEGORIZED' };
         setTargetLayer(m);
       } else if (value === 'VEGETATION') {
         //植生図は区分（属性）で色を決める。区分のフィールドが無ければ選択肢つきで作り、
@@ -605,6 +620,7 @@ export const useLayerEdit = (
     changeLayerName,
     submitLayerName,
     changeFeatureType,
+    availableToolPalette,
     changeToolPalette,
     changePermission,
     changeFieldOrder,

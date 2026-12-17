@@ -9,6 +9,8 @@ interface LayerEditContextType {
   onChangeLayerName: (val: string) => void;
   submitLayerName: () => void;
   onChangeFeatureType: (itemValue: FeatureType) => void;
+  /** このレイヤで選べる専用ツール。プリセットから作ったレイヤ以外は undefined */
+  availableToolPalette: ToolPaletteType | undefined;
   onChangeToolPalette: (value: ToolPaletteType | undefined) => void;
   onChangeFieldOrder: (index: number, direction: 'up' | 'down') => void;
   onChangeFieldName: (index: number, val: string) => void;
