@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Layer, Source } from 'react-map-gl/maplibre';
 import { RecordType, LayerType } from '../../types';
 import { generateGeoJson } from '../../utils/Geometry';
-import { getDataStylePolygon, getDataStylePolygonOutline, getLabelStyle } from '../../utils/MapGl.web';
+import { getDataStylePolygon, getDataStylePolygonOutline, getLabelStyle, LINES_PLACEHOLDER_ID } from '../../utils/MapGl.web';
 
 interface Props {
   data: RecordType[];
@@ -49,12 +49,12 @@ export const Polygon = React.memo((props: Props) => {
       {/*// @ts-ignore*/}
       <Source id={`outline-${layer.id}_${userId}`} type="geojson" data={geojsonData} promoteId={'_id'}>
         {/*// @ts-ignore*/}
-        <Layer {...dataStyleOutline} />
+        <Layer {...dataStyleOutline} beforeId={LINES_PLACEHOLDER_ID} />
       </Source>
       {/*// @ts-ignore*/}
       <Source id={`${layer.id}_${userId}`} type="geojson" data={geojsonData} promoteId={'_id'}>
         {/*// @ts-ignore*/}
-        <Layer {...dataStylePolygon} />
+        <Layer {...dataStylePolygon} beforeId={LINES_PLACEHOLDER_ID} />
       </Source>
     </View>
   );

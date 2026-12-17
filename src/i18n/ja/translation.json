@@ -84,6 +84,7 @@
     "back": "戻る",
     "colorType": "カラータイプ",
     "transparency": "透過",
+    "allTransparency": "透明度をまとめて変更",
     "fieldName": "フィールド名",
     "colorLamp": "カラーランプ",
     "longitude": "経度",

@@ -179,6 +179,106 @@ test.describe('12. レイヤの表示・スタイル・ツールパレット', (
     await waitForPersisted(page, /"colorType\\*":\\*"CATEGORIZED\\*"/);
   });
 
+  test('LAYER-13 カテゴリの色の透明度をまとめて変えられる', async ({ page }) => {
+    await selectFeature(page, 'point');
+    await addPoint(page, 450, 300, 'ブナ');
+    await addPoint(page, 550, 300, 'スギ');
+    await sheetBack(page);
+    const i = await layerRowIndex(page, 'ポイント');
+    await page.getByTestId(`layers-style-${i}`).click();
+    await pick(page, 'featurestyle-color-type', 'カテゴリ');
+    await pick(page, 'featurestyle-field-name', 'cmt');
+    // 色がまだ無いときは、まとめて変える相手が無いので出さない
+    const slider = page.getByTestId('featurestyle-all-transparency');
+    await expect(slider).toBeHidden();
+    await page.getByTestId('featurestyle-reload').click();
+    await expect(slider).toBeVisible();
+    await page.getByTestId('featurestyle-save').click();
+    const channels = (c: string) => c.match(/[\d.]+/g)?.map(Number) ?? [];
+    await expect.poll(async () => new Set(await markerColors(page)).size).toBe(2);
+    const before = (await markerColors(page)).map((c) => channels(c).slice(0, 3));
+
+    await slider.scrollIntoViewIfNeeded();
+    const box = (await slider.boundingBox())!;
+    await page.mouse.move(box.x + 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await page.getByTestId('featurestyle-save').click();
+    // どちらも同じ透明度になり、色味は変わらない
+    await expect.poll(async () => (await markerColors(page)).map((c) => channels(c)[3])).toEqual([0.5, 0.5]);
+    expect((await markerColors(page)).map((c) => channels(c).slice(0, 3))).toEqual(before);
+  });
+
+  /** 植生区画を半透明の青で塗り、1つ目の面へ寄る（画面の左側が塗りの中になる）。レイヤ一覧へ戻してシートを閉じておく */
+  const showBlueFill = async (page: Page): Promise<number> => {
+    await importLayerFile(page, '植生区画.geojson');
+    const i = await layerRowIndex(page, '植生区画.geojson');
+    await page.getByTestId(`layers-style-${i}`).click();
+    await page.getByTestId('featurestyle-single-color').click();
+    await pickSwatch(page, '#0000ffb3');
+    // 取り込んだポリゴンは枠線のみなので、塗りを出す
+    await page.getByTestId('featurestyle-outline').click();
+    await page.getByTestId('featurestyle-save').click();
+    await sheetBack(page);
+    await page.getByTestId(`layers-row-${i}`).click();
+    await page.getByTestId('data-row-0').click();
+    await page.getByTestId('dataedit-jump').click();
+    // 閉じても次は最後の画面で開くので、レイヤ一覧まで戻ってから閉じる
+    await sheetBack(page);
+    await expect(page.getByTestId('data-export')).toBeVisible();
+    await sheetBack(page);
+    await sheetClose(page);
+    return i;
+  };
+
+  /**
+   * 塗りの中で、赤の成分が強い点の数。塗りの下にあるものは青が乗り、赤・緑は最大でも77ほどになるので、
+   * 塗りより上に描かれたもの（ラベルの白い縁取り・赤い線）だけが数えられる
+   */
+  const pixelsAboveFill = async (page: Page, kind: 'white' | 'red'): Promise<number> => {
+    const png = await page.screenshot({ clip: { x: 100, y: 200, width: 400, height: 350 } });
+    return page.evaluate(
+      async ([b64, want]) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        const d = ctx.getImageData(0, 0, img.width, img.height).data;
+        let n = 0;
+        for (let k = 0; k < d.length; k += 4) if (d[k] > 150 && d[k + 1] > 150 === (want === 'white')) n++;
+        return n;
+      },
+      [png.toString('base64'), kind]
+    );
+  };
+
+  test('LAYER-14 塗りのあるポリゴンのラベルが、塗りに隠れず読める', async ({ page }) => {
+    const i = await showBlueFill(page);
+    await expect.poll(() => pixelsAboveFill(page, 'white'), { timeout: 20_000 }).toBe(0);
+    await openLayers(page);
+    await pick(page, `layers-label-${i}`, '植生');
+    await sheetClose(page);
+    await expect.poll(() => pixelsAboveFill(page, 'white'), { timeout: 20_000 }).toBeGreaterThan(20);
+  });
+
+  test('LAYER-15 ラインが、重なったポリゴンの塗りに隠れない', async ({ page }) => {
+    // 線を先に、面を後に足す（足した順に重なると、線が隠れる）
+    await importLayerFile(page, '調査ルート.geojson');
+    const i = await layerRowIndex(page, '調査ルート.geojson');
+    await page.getByTestId(`layers-style-${i}`).click();
+    await page.getByTestId('featurestyle-single-color').click();
+    await pickSwatch(page, '#ff0000b3');
+    await page.getByTestId('featurestyle-save').click();
+    await sheetBack(page);
+    await showBlueFill(page);
+    await expect.poll(() => pixelsAboveFill(page, 'red'), { timeout: 20_000 }).toBeGreaterThan(100);
+  });
+
   // 既定の「ポリゴン」レイヤの用途を植生図にして、区分を2つ足す（区分パレットから）
   const setupVegetation = async (page: Page) => {
     await openLayerSettings(page, 'ポリゴン');

@@ -260,6 +260,7 @@ react-native-web では `testID` が `data-testid` になる。
 | `featurestyle-field-name` | フィールド名 Picker | 同上 |
 | `featurestyle-custom-field` | カスタムフィールド入力 | 同上 |
 | `featurestyle-color-ramp` | カラーランプ Picker | 同上 |
+| `featurestyle-all-transparency` | 透明度をまとめて変更するスライダー（色が1つ以上あるとき） | 同上 |
 | `featurestyle-single-color` | 単色の色選択 | pages/LayerEditFeatureStyle.tsx, organisms/FeatureStyleSingleColorSelect.tsx |
 | `featurestyle-value-${i}` | 色分け表の値入力 | organisms/FeatureStyleColorTable.tsx |
 | `featurestyle-color-${i}` | 色分け表の色セル | 同上 |

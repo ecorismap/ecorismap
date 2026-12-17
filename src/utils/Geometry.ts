@@ -35,7 +35,7 @@ import {
   GeometryCollection,
   Position,
 } from 'geojson';
-import { rgbaString2qgis, toKmlColor } from './Color';
+import { rgbaString2qgis, toKmlColor, toLabelColor } from './Color';
 import { cloneDeep } from 'lodash';
 import { isLocationType, isLocationTypeArray } from './General';
 import { generateLabel, getColor, getLineWidth } from './Layer';
@@ -1657,7 +1657,7 @@ export const generateGeoJson = (
   //ラベル用(CENTROID/LINEEND)はネイティブと同じ文字列・色をWebでも出すため、整形済みの値を持たせる。
   //maplibreの式ではDATETIMEの整形や個別色の解決ができないので、ここでgenerateLabel/getColorを通す
   const labelProperties = (record: RecordType) =>
-    labelLayer ? { _label: generateLabel(labelLayer, record), _labelColor: getColor(labelLayer, record) } : {};
+    labelLayer ? { _label: generateLabel(labelLayer, record), _labelColor: toLabelColor(getColor(labelLayer, record)) } : {};
   const isMapMemoLayer = data.some((d) => d.field._strokeColor !== undefined);
   const withGnss = hasGnssPoints(data, type);
   // 親子（_group）はマップメモ以外のレイヤでも使う。書き出さないと取り込み直したときに子が独立したレコードになる。

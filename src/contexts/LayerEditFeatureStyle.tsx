@@ -21,6 +21,8 @@ interface LayerEditFeatureStyleContextType {
   changeColorType: (itemValue: ItemValue, itemIndex: number) => void;
   changeTransparency: (value: boolean) => void;
   changeLineWidth: (value: number) => void;
+  colorListTransparency: number;
+  changeColorListTransparency: (value: number) => void;
   changeFieldName: (itemValue: ItemValue, itemIndex: number) => void;
   changeColorRamp: (itemValue: ItemValue, itemIndex: number) => void;
   changeValue: (index: number, value: string) => void;

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Platform, Text } from 'react-native';
+import { toLabelColor } from '../../utils/Color';
 
 interface Props {
   label: string;
@@ -48,7 +49,7 @@ const PointLabel = React.memo((props: Props) => {
       style={{
         fontSize: size,
         lineHeight: size * POINT_LABEL_LINE_HEIGHT_RATIO,
-        color,
+        color: toLabelColor(color),
         textAlign: align,
         ...shadowStyle,
       }}

@@ -2,6 +2,14 @@ import { LayerType } from '../types';
 import { getColorRule } from './Layer';
 import { MEMO_ZOOM_OFFSET } from './memoZoom';
 
+// 地図の重なり順の基準にする、何も描かないレイヤ。下から 背景地図 → FEATURES → 面 → LINES → 線 → LABELS → ラベル
+// 基準が無いと追加した順に重なり、後から足した塗りが線やラベルを隠す。線を面より上にするのはネイティブ版（zIndex）と同じ
+export const FEATURES_PLACEHOLDER_ID = 'features-placeholder';
+// 面（塗りと枠線）はこの下へ入れる
+export const LINES_PLACEHOLDER_ID = 'lines-placeholder';
+// 線はこの下へ入れる
+export const LABELS_PLACEHOLDER_ID = 'labels-placeholder';
+
 export const getColorExpression = (layer_: LayerType, displayName: string) => {
   const colorExpression = [
     'case',

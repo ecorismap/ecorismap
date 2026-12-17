@@ -34,7 +34,7 @@ export const hsv2rgba = (H: number, S: number, V: number, alpha?: number) => {
   R = Math.floor(R * 255);
   G = Math.floor(G * 255);
   B = Math.floor(B * 255);
-  const A = alpha ? alpha : 1;
+  const A = alpha ?? 1;
   return { R, G, B, A };
 };
 //rgbaStringをqgisで使える形式に変換する
@@ -70,6 +70,19 @@ export const parseColor = (color: string): RgbaColor | undefined => {
   const hasAlpha = digits.length === 4 || digits.length === 8;
   return { r: channel(0), g: channel(1), b: channel(2), a: hasAlpha ? channel(3) / 255 : 1 };
 };
+
+/** 色味を変えずに不透明度（0〜1）だけを変える。読めない色はそのまま返す */
+export const setColorAlpha = (color: string, alpha: number): string => {
+  const parsed = parseColor(color);
+  if (parsed === undefined) return color;
+  return `rgba(${parsed.r},${parsed.g},${parsed.b},${clampAlpha(alpha)})`;
+};
+
+/**
+ * ラベルの文字色。図形と同じ色味を、透かさずに使う（塗りを薄くすると文字まで薄くなって読めないため）。
+ * 完全に透明な色は「表示しない」の意味（どの区分にも当たらない図形など）なので、そのまま返す
+ */
+export const toLabelColor = (color: string): string => (parseColor(color)?.a === 0 ? color : setColorAlpha(color, 1));
 
 const toHexByte = (value: number) => clampByte(value).toString(16).padStart(2, '0');
 

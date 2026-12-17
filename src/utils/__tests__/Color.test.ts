@@ -86,3 +86,28 @@ describe('rgbaString2qgis', () => {
     expect(rgbaString2qgis('unknown')).toBe('');
   });
 });
+
+describe('setColorAlpha', () => {
+  const { setColorAlpha, hsv2rgbaString } = jest.requireActual<typeof import('../Color')>('../Color');
+
+  it('不透明度だけを変え、読めない色はそのまま返す', () => {
+    expect(setColorAlpha('#FF8000', 0.5)).toBe('rgba(255,128,0,0.5)');
+    expect(setColorAlpha('rgba(1, 2, 3, 1)', 0)).toBe('rgba(1,2,3,0)');
+    expect(setColorAlpha('unknown', 0.5)).toBe('unknown');
+  });
+
+  it('カラーピッカーで不透明度0を選ぶと透明になる（以前は不透明になっていた）', () => {
+    expect(hsv2rgbaString(0, 1, 1, 0)).toBe('rgba(255,0,0,0)');
+    expect(hsv2rgbaString(0, 1, 1)).toBe('rgba(255,0,0,1)');
+  });
+});
+
+describe('toLabelColor', () => {
+  const { toLabelColor } = jest.requireActual<typeof import('../Color')>('../Color');
+
+  it('半透明の色は不透明にし、完全に透明な色（表示しない図形）はそのまま返す', () => {
+    expect(toLabelColor('rgba(10,20,30,0.3)')).toBe('rgba(10,20,30,1)');
+    expect(toLabelColor('#0000FF33')).toBe('rgba(0,0,255,1)');
+    expect(toLabelColor('rgba(0,0,0,0)')).toBe('rgba(0,0,0,0)');
+  });
+});

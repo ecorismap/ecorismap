@@ -161,3 +161,34 @@ describe('useFeatureStyle 色の更新ボタン', () => {
     expect(result.current.colorStyle.colorList.map((c) => c.color)).not.toEqual(first);
   });
 });
+
+describe('useFeatureStyle カラーリストの透過の一括変更', () => {
+  const createCategorized = (colors: string[]): LayerType => {
+    const layer = createLayer('CATEGORIZED', 'POLYGON');
+    layer.colorStyle.colorList = colors.map((color, i) => ({ value: `v${i}`, color }));
+    return layer;
+  };
+
+  test('色味と値を変えずに、全部の色の透明度を揃える', () => {
+    const layer = createCategorized(['#ff0000', 'rgba(0,128,0,0.9)', '#0000FFee']);
+    const { result } = renderHook(() => useFeatureStyle(layer, false));
+    act(() => result.current.changeColorListTransparency(0.7));
+    expect(result.current.colorStyle.colorList).toEqual([
+      { value: 'v0', color: 'rgba(255,0,0,0.3)' },
+      { value: 'v1', color: 'rgba(0,128,0,0.3)' },
+      { value: 'v2', color: 'rgba(0,0,255,0.3)' },
+    ]);
+    expect(result.current.colorListTransparency).toBe(0.7);
+    expect(result.current.isEdited).toBe(true);
+    // 単色用の色と、元のレイヤは変えない
+    expect(result.current.colorStyle.color).toBe('#ff0000');
+    expect(layer.colorStyle.colorList[0].color).toBe('#ff0000');
+  });
+
+  test('色ごとに透明度が違うときと、色が無いときは0を示す', () => {
+    const mixed = createCategorized(['rgba(0,0,0,0.5)', 'rgba(0,0,0,0.2)']);
+    expect(renderHook(() => useFeatureStyle(mixed, false)).result.current.colorListTransparency).toBe(0);
+    const empty = createCategorized([]);
+    expect(renderHook(() => useFeatureStyle(empty, false)).result.current.colorListTransparency).toBe(0);
+  });
+});
