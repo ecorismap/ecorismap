@@ -179,6 +179,37 @@ test.describe('12. レイヤの表示・スタイル・ツールパレット', (
     await waitForPersisted(page, /"colorType\\*":\\*"CATEGORIZED\\*"/);
   });
 
+  test('LAYER-13 カテゴリの色の透明度をまとめて変えられる', async ({ page }) => {
+    await selectFeature(page, 'point');
+    await addPoint(page, 450, 300, 'ブナ');
+    await addPoint(page, 550, 300, 'スギ');
+    await sheetBack(page);
+    const i = await layerRowIndex(page, 'ポイント');
+    await page.getByTestId(`layers-style-${i}`).click();
+    await pick(page, 'featurestyle-color-type', 'カテゴリ');
+    await pick(page, 'featurestyle-field-name', 'cmt');
+    // 色がまだ無いときは、まとめて変える相手が無いので出さない
+    const slider = page.getByTestId('featurestyle-all-transparency');
+    await expect(slider).toBeHidden();
+    await page.getByTestId('featurestyle-reload').click();
+    await expect(slider).toBeVisible();
+    await page.getByTestId('featurestyle-save').click();
+    const channels = (c: string) => c.match(/[\d.]+/g)?.map(Number) ?? [];
+    await expect.poll(async () => new Set(await markerColors(page)).size).toBe(2);
+    const before = (await markerColors(page)).map((c) => channels(c).slice(0, 3));
+
+    await slider.scrollIntoViewIfNeeded();
+    const box = (await slider.boundingBox())!;
+    await page.mouse.move(box.x + 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await page.getByTestId('featurestyle-save').click();
+    // どちらも同じ透明度になり、色味は変わらない
+    await expect.poll(async () => (await markerColors(page)).map((c) => channels(c)[3])).toEqual([0.5, 0.5]);
+    expect((await markerColors(page)).map((c) => channels(c).slice(0, 3))).toEqual(before);
+  });
+
   // 既定の「ポリゴン」レイヤの用途を植生図にして、区分を2つ足す（区分パレットから）
   const setupVegetation = async (page: Page) => {
     await openLayerSettings(page, 'ポリゴン');

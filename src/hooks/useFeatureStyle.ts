@@ -6,7 +6,7 @@ import { ItemValue } from '@react-native-picker/picker/typings/Picker';
 import { shallowEqual, useDispatch, useSelector } from 'react-redux';
 import { RootState } from '../store';
 import { cloneDeep } from 'lodash';
-import { getRandomColor, hsv2rgbaString } from '../utils/Color';
+import { getRandomColor, hsv2rgbaString, parseColor, setColorAlpha } from '../utils/Color';
 import { TRACK_LAYER_ID, updateLayerAction } from '../modules/layers';
 import { t } from '../i18n/config';
 import { selectDataSetForLayer } from '../modules/selectors';
@@ -32,6 +32,8 @@ export type UseFeatureStyleReturnType = {
   changeColorType: (itemValue: ItemValue) => void;
   changeTransparency: (value: boolean) => void;
   changeLineWidth: (value: number) => void;
+  colorListTransparency: number;
+  changeColorListTransparency: (value: number) => void;
   changeFieldName: (itemValue: ItemValue) => void;
   changeColorRamp: (itemValue: ItemValue) => void;
   changeValue: (index: number, value: string) => void;
@@ -159,6 +161,27 @@ export const useFeatureStyle = (layer_: LayerType, isEdited_: boolean): UseFeatu
   const changeTransparency = useCallback(
     (value: boolean) => {
       setColorStyle({ ...colorStyle, transparency: value });
+      setIsEdited(true);
+    },
+    [colorStyle]
+  );
+
+  //カラーリスト全体の透過（0〜1、大きいほど透明。地図の「透過」と同じ向き）。色ごとに違うときは0を示す
+  const colorListTransparency = useMemo(() => {
+    const values = new Set(
+      colorStyle.colorList.map(({ color }) => Math.round((1 - (parseColor(color)?.a ?? 1)) * 10) / 10)
+    );
+    return values.size === 1 ? [...values][0] : 0;
+  }, [colorStyle.colorList]);
+
+  const changeColorListTransparency = useCallback(
+    (value: number) => {
+      //1 - 0.7 が 0.30000000000000004 になるのを避ける
+      const alpha = Math.round((1 - value) * 100) / 100;
+      setColorStyle({
+        ...colorStyle,
+        colorList: colorStyle.colorList.map((item) => ({ ...item, color: setColorAlpha(item.color, alpha) })),
+      });
       setIsEdited(true);
     },
     [colorStyle]
@@ -330,6 +353,8 @@ export const useFeatureStyle = (layer_: LayerType, isEdited_: boolean): UseFeatu
     changeColorType,
     changeTransparency,
     changeLineWidth,
+    colorListTransparency,
+    changeColorListTransparency,
     changeFieldName,
     changeColorRamp,
     changeValue,

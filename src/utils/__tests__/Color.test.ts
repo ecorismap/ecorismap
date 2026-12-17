@@ -86,3 +86,18 @@ describe('rgbaString2qgis', () => {
     expect(rgbaString2qgis('unknown')).toBe('');
   });
 });
+
+describe('setColorAlpha', () => {
+  const { setColorAlpha, hsv2rgbaString } = jest.requireActual<typeof import('../Color')>('../Color');
+
+  it('不透明度だけを変え、読めない色はそのまま返す', () => {
+    expect(setColorAlpha('#FF8000', 0.5)).toBe('rgba(255,128,0,0.5)');
+    expect(setColorAlpha('rgba(1, 2, 3, 1)', 0)).toBe('rgba(1,2,3,0)');
+    expect(setColorAlpha('unknown', 0.5)).toBe('unknown');
+  });
+
+  it('カラーピッカーで不透明度0を選ぶと透明になる（以前は不透明になっていた）', () => {
+    expect(hsv2rgbaString(0, 1, 1, 0)).toBe('rgba(255,0,0,0)');
+    expect(hsv2rgbaString(0, 1, 1)).toBe('rgba(255,0,0,1)');
+  });
+});

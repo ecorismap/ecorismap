@@ -34,6 +34,8 @@ export default function LayerEditFeatureStyleScreen() {
     changeColorType,
     changeTransparency,
     changeLineWidth,
+    colorListTransparency,
+    changeColorListTransparency,
     changeFieldName,
     changeColorRamp,
     pressSelectSingleColor,
@@ -144,6 +146,21 @@ export default function LayerEditFeatureStyleScreen() {
               itemValueArray={colorRamps}
               itemLabelArray={colorRampLabels}
             />
+            {colorStyle.colorList.length > 0 && (
+              <View style={{ paddingHorizontal: 10, borderBottomWidth: 1, borderColor: COLOR.GRAY2 }}>
+                <Slider
+                  style={{ paddingHorizontal: 10 }}
+                  testID="featurestyle-all-transparency"
+                  label={t('common.allTransparency')}
+                  labelColor={COLOR.BLACK}
+                  initialValue={colorListTransparency}
+                  step={0.1}
+                  minimumValue={0}
+                  maximumValue={1}
+                  onSlidingComplete={changeColorListTransparency}
+                />
+              </View>
+            )}
             <ColorTable />
           </View>
         )}
