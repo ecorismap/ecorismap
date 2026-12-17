@@ -22,7 +22,23 @@ const DB_PREFIX = 'ecorismapReduxPersist-';
 const LOCK_PREFIX = 'ecorismap-redux-tab-';
 const LEGACY_ROOT_KEY = 'persist:root';
 
-type KVRecord = { key: string; value: string };
+// chunks: 値を分割して保存したときの個数（分割していないときは無い）。2個目以降は chunkKey のレコードに入る
+type KVRecord = { key: string; value: string; chunks?: number };
+
+// ChromeのIndexedDBは1レコード約133MBまでで、超えると書き込みが失敗する。日本語を含む文字列は1文字2バイトになるため、
+// 大きなレイヤ（100万頂点程度）で上限を超える。1個を最大64MB（3200万文字×2バイト）に抑えて分割する
+export const PERSIST_CHUNK_LENGTH = 32_000_000;
+
+const chunkKeyPrefix = (key: string) => `${key}#chunk`;
+// 桁を揃え、キーの辞書順と番号順を一致させる（余った分割をまとめて消すため）
+const chunkKey = (key: string, index: number) => `${chunkKeyPrefix(key)}${String(index).padStart(6, '0')}`;
+
+export const splitPersistValue = (value: string, chunkLength = PERSIST_CHUNK_LENGTH): string[] => {
+  if (value.length <= chunkLength) return [value];
+  const chunks: string[] = [];
+  for (let i = 0; i < value.length; i += chunkLength) chunks.push(value.slice(i, i + chunkLength));
+  return chunks;
+};
 
 class ReduxPersistDatabase extends Dexie {
   keyvalue!: Dexie.Table<KVRecord, string>;
@@ -31,6 +47,34 @@ class ReduxPersistDatabase extends Dexie {
     this.version(1).stores({ keyvalue: 'key' });
   }
 }
+
+const readValue = async (db: ReduxPersistDatabase, key: string): Promise<string | undefined> => {
+  const record = await db.keyvalue.get(key);
+  if (record === undefined || record.chunks === undefined) return record?.value;
+  const values = [record.value];
+  for (let i = 1; i < record.chunks; i++) {
+    const chunk = await db.keyvalue.get(chunkKey(key, i));
+    if (chunk === undefined) throw new Error(`missing chunk ${i} of ${key}`);
+    values.push(chunk.value);
+  }
+  return values.join('');
+};
+
+const deleteChunksFrom = (db: ReduxPersistDatabase, key: string, index: number) =>
+  db.keyvalue
+    .where('key')
+    .between(chunkKey(key, index), `${chunkKeyPrefix(key)}\uffff`)
+    .delete();
+
+// 分割した途中の状態が残らないよう、1つのトランザクションで書く。
+// 明示のトランザクションにしないと、確定時の失敗（容量・サイズ超過）が呼び出し元に伝わらず、保存できていないことを知らせられない
+const writeValue = (db: ReduxPersistDatabase, key: string, value: string): Promise<void> =>
+  db.transaction('rw', db.keyvalue, async () => {
+    const chunks = splitPersistValue(value);
+    await db.keyvalue.put(chunks.length === 1 ? { key, value } : { key, value: chunks[0], chunks: chunks.length });
+    for (let i = 1; i < chunks.length; i++) await db.keyvalue.put({ key: chunkKey(key, i), value: chunks[i] });
+    await deleteChunksFrom(db, key, chunks.length);
+  });
 
 const generateTabId = (): string => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -43,11 +87,7 @@ const generateTabId = (): string => {
  * 孤児DB（生存タブが保持していないDB）を選別する純関数。
  * pendingのロックも生存扱いにして、起動処理中のタブのDBを誤削除しない。
  */
-export const selectOrphanDatabases = (
-  dbNames: string[],
-  aliveTabIds: Set<string>,
-  currentTabId: string
-): string[] =>
+export const selectOrphanDatabases = (dbNames: string[], aliveTabIds: Set<string>, currentTabId: string): string[] =>
   dbNames
     .filter((name) => name.startsWith(DB_PREFIX))
     .filter((name) => {
@@ -168,16 +208,17 @@ const getDb = (): Promise<ReduxPersistDatabase> => {
 export const reduxPersistWebStorage = {
   getItem: async (key: string): Promise<string | null> => {
     const db = await getDb();
-    const record = await db.keyvalue.get(key);
-    return record?.value ?? null;
+    return (await readValue(db, key)) ?? null;
   },
   setItem: async (key: string, value: string): Promise<void> => {
-    const db = await getDb();
-    await db.keyvalue.put({ key, value });
+    await writeValue(await getDb(), key, value);
   },
   removeItem: async (key: string): Promise<void> => {
     const db = await getDb();
-    await db.keyvalue.delete(key);
+    await db.transaction('rw', db.keyvalue, async () => {
+      await db.keyvalue.delete(key);
+      await deleteChunksFrom(db, key, 1);
+    });
   },
 };
 
@@ -230,12 +271,12 @@ export const readTileMapIdsFromAliveTabs = async (): Promise<Set<string> | undef
       if (!dbNames.includes(dbName)) continue;
       let value: string | undefined;
       if (dbName === ownDb.name) {
-        value = (await ownDb.keyvalue.get(LEGACY_ROOT_KEY))?.value;
+        value = await readValue(ownDb, LEGACY_ROOT_KEY);
       } else {
         const otherDb = new ReduxPersistDatabase(dbName);
         try {
           await otherDb.open();
-          value = (await otherDb.keyvalue.get(LEGACY_ROOT_KEY))?.value;
+          value = await readValue(otherDb, LEGACY_ROOT_KEY);
         } finally {
           otherDb.close();
         }
