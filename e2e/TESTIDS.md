@@ -222,7 +222,7 @@ react-native-web では `testID` が `data-testid` になる。
 | `layeredit-preset` | プリセット選択（▼） | organisms/LayerEditLayerName.tsx |
 | `layeredit-style` | スタイル設定へ（色アイコン行） | organisms/LayerEditLayerStyle.tsx |
 | `layeredit-type` | タイプ Picker | organisms/LayerEditLayerStyle.tsx |
-| `layeredit-purpose` | 用途 Picker（飛翔図/植生図） | organisms/LayerEditToolPalette.tsx |
+| `layeredit-purpose` / `layeredit-purpose-help` | 専用ツール Picker（飛翔図/植生図） / 選ぶと何が起きるかの説明 | organisms/LayerEditToolPalette.tsx |
 | `layeredit-permission-${permission}` | 共有範囲ラジオ（PermissionType の小文字） | organisms/LayerEditRadio.tsx |
 | `layeredit-field-add` | フィールド追加（＋） | organisms/LayerEditFieldTable.tsx |
 | `layeredit-field-delete-${i}` | フィールド削除（−） | 同上 |

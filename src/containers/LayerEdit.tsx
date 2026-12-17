@@ -32,6 +32,7 @@ export default function LayerEditContainer() {
     changeLayerName,
     submitLayerName,
     changeFeatureType,
+    availableToolPalette,
     changeToolPalette,
     changePermission,
     changeFieldOrder,
@@ -142,6 +143,7 @@ export default function LayerEditContainer() {
       onChangeLayerName: changeLayerName,
       submitLayerName,
       onChangeFeatureType: changeFeatureType,
+      availableToolPalette,
       onChangeToolPalette: changeToolPalette,
       onChangeFieldOrder: changeFieldOrder,
       onChangeFieldName: changeFieldName,
@@ -163,6 +165,7 @@ export default function LayerEditContainer() {
     [
       addField,
       applyLayerPreset,
+      availableToolPalette,
       changeFeatureType,
       changeToolPalette,
       changeFieldFormat,

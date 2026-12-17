@@ -134,7 +134,7 @@ test.describe('12. レイヤの表示・スタイル・ツールパレット', (
     await expect(markers(page).first()).toHaveText('');
   });
 
-  // 「個別」は用途のあるレイヤでしか選べないので、LAYER-9b で確かめる
+  // 「個別」は専用ツールのあるレイヤでしか選べないので、LAYER-9b で確かめる
   test('LAYER-9 スタイルを単色・カテゴリに変えると、地図の色が変わる', async ({ page }) => {
     await selectFeature(page, 'point');
     await addPoint(page, 450, 300, 'ブナ');
@@ -279,23 +279,15 @@ test.describe('12. レイヤの表示・スタイル・ツールパレット', (
     await expect.poll(() => pixelsAboveFill(page, 'red'), { timeout: 20_000 }).toBeGreaterThan(100);
   });
 
-  // 既定の「ポリゴン」レイヤの用途を植生図にして、区分を2つ足す（区分パレットから）
+  // 専用ツール（植生図）の付いたレイヤを取り込んで編集レイヤにし、区分を2つ足す（区分パレットから）。
+  // 専用ツールはプリセットのレイヤだけのもので、プリセットはログインが要るため、書き出したレイヤで代える
   const setupVegetation = async (page: Page) => {
-    await openLayerSettings(page, 'ポリゴン');
-    await pick(page, 'layeredit-purpose', '植生図');
-    // 区分と区分コードのフィールドが足される
-    const names = page.locator('[data-testid^="layeredit-field-name-"]');
-    await expect
-      .poll(() => names.evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value)))
-      .toEqual(expect.arrayContaining(['区分', '区分コード']));
-    await page.getByTestId('layeredit-save').click();
-    await okIfShown(page, 1500);
-    await waitForPersisted(page, /"toolPalette\\*":\\*"VEGETATION\\*"/);
+    await importLayerFile(page, '植生図.zip');
     await sheetClose(page);
-
     // ポリゴンのタブに区分のボタンが出る。押すと区分の一覧が開き、その場で区分を足せる
     await selectFeature(page, 'polygon');
-    const palette = page.getByTestId('home-palette-FIELD_区分');
+    await switchEditingLayer(page, '植生図');
+    const palette = page.getByTestId('home-palette-FIELD_植生区分');
     for (const [name, code] of [
       ['ブナ林', 'B'],
       ['スギ植林', 'S'],
@@ -311,29 +303,37 @@ test.describe('12. レイヤの表示・スタイル・ツールパレット', (
     }
   };
 
-  test('LAYER-11 ツールパレット（植生図）をレイヤに設定できる', async ({ page }) => {
+  test('LAYER-11 専用ツール（植生図）の付いたレイヤで区分のボタンが出て、外せる', async ({ page }) => {
     await setupVegetation(page);
     // 一覧に、コードつきで並ぶ
-    await page.getByTestId('home-palette-FIELD_区分').click();
+    await page.getByTestId('home-palette-FIELD_植生区分').click();
     await expect(page.getByTestId('home-categorypicker-row-0')).toContainText('B ブナ林');
     await expect(page.getByTestId('home-categorypicker-row-1')).toContainText('S スギ植林');
     await page.getByTestId('home-categorypicker-cancel').click();
-    // 用途を「なし」に戻すと、区分のボタンが消える
+    await sheetClose(page);
+
+    // 専用ツールの設定は、付いているレイヤにだけ出る
     await openLayerSettings(page, 'ポリゴン');
+    await expect(page.getByTestId('layeredit-purpose')).toHaveCount(0);
+    await sheetBack(page);
+    await page.getByTestId(`layers-settings-${await layerRowIndex(page, '植生図')}`).click();
+    await expect(page.getByTestId('layeredit-purpose-help')).toContainText('区分を選んで塗り分けるボタンが出ます');
+    // 「なし」にすると、区分のボタンが消える
     await page.getByTestId('layeredit-purpose').click();
     await page.getByTestId('layeredit-purpose-option-0').click();
+    await expect(page.getByTestId('layeredit-purpose-help')).toContainText('専用のボタンを出しません');
     await page.getByTestId('layeredit-save').click();
     await okIfShown(page, 1500);
     await sheetClose(page);
     await expect(page.getByTestId('home-draw-plot-polygon')).toBeVisible();
-    await expect(page.getByTestId('home-palette-FIELD_区分')).toHaveCount(0);
+    await expect(page.getByTestId('home-palette-FIELD_植生区分')).toHaveCount(0);
   });
 
   test('DRAW-13 植生図パレットで区分を選んで面を描くと、区分が属性に入り色分けされる', async ({ page }) => {
     await setupVegetation(page);
     // 区分の色を、見分けやすい赤と青にする（レイヤ一覧の色アイコンからスタイル設定へ）
     await openLayers(page);
-    const i = await layerRowIndex(page, 'ポリゴン');
+    const i = await layerRowIndex(page, '植生図');
     await page.getByTestId(`layers-style-${i}`).click();
     await expect(page.getByTestId('featurestyle-value-0')).toHaveValue('ブナ林');
     await expect(page.getByTestId('featurestyle-value-1')).toHaveValue('スギ植林');
@@ -344,7 +344,7 @@ test.describe('12. レイヤの表示・スタイル・ツールパレット', (
     await page.getByTestId('featurestyle-save').click();
     await sheetClose(page);
 
-    const palette = page.getByTestId('home-palette-FIELD_区分');
+    const palette = page.getByTestId('home-palette-FIELD_植生区分');
     const before = { left: await averageColor(page, 430, 300), right: await averageColor(page, 570, 300) };
     await palette.click();
     await page.getByTestId('home-categorypicker-row-0').click();
@@ -364,13 +364,14 @@ test.describe('12. レイヤの表示・スタイル・ツールパレット', (
     // 区分とコードが属性に入っている
     await openLayers(page);
     await page.getByTestId(`layers-row-${i}`).click();
-    await expect(dataRows(page)).toHaveCount(2);
-    await page.getByTestId('data-row-0').click();
-    await expect(page.getByTestId('dataedit-input-区分')).toContainText('ブナ林');
+    // 先頭は取り込んだ1件。描いた2件はその後ろ
+    await expect(dataRows(page)).toHaveCount(3);
+    await page.getByTestId('data-row-1').click();
+    await expect(page.getByTestId('dataedit-input-植生区分')).toContainText('ブナ林');
     await expect(page.getByTestId('dataedit-input-区分コード')).toHaveValue('B');
     await page.getByTestId('dataedit-next').click();
-    await expect(page.getByTestId('dataedit-record-number')).toHaveText('2/2');
-    await expect(page.getByTestId('dataedit-input-区分')).toContainText('スギ植林');
+    await expect(page.getByTestId('dataedit-record-number')).toHaveText('3/3');
+    await expect(page.getByTestId('dataedit-input-植生区分')).toContainText('スギ植林');
     await expect(page.getByTestId('dataedit-input-区分コード')).toHaveValue('S');
   });
 
@@ -480,13 +481,13 @@ test.describe('12. レイヤの表示・スタイル・ツールパレット', (
   test('LAYER-9b DRAW-15b 植生図のレイヤのスタイルを個別にすると、色を選んで面を描ける', async ({ page }) => {
     await setupVegetation(page);
     await openLayers(page);
-    const i = await layerRowIndex(page, 'ポリゴン');
+    const i = await layerRowIndex(page, '植生図');
     await page.getByTestId(`layers-style-${i}`).click();
     await pick(page, 'featurestyle-color-type', '個別');
     await page.getByTestId('featurestyle-save').click();
     await sheetClose(page);
     // 区分のボタンは消え、スタイルのボタンが出る（植生図は色だけ）
-    await expect(page.getByTestId('home-palette-FIELD_区分')).toHaveCount(0);
+    await expect(page.getByTestId('home-palette-FIELD_植生区分')).toHaveCount(0);
     await page.getByTestId('home-draw-style').click();
     await expect(page.getByTestId('home-stylesettings-tab-width')).toHaveCount(0);
     await page.locator('button[style*="background-color: rgba(0, 0, 255, 0.7)"]').click();

@@ -259,7 +259,10 @@
     "confirm": {
       "cancelEdit": "Would you like to discard the changes and return?"
     },
-    "purpose": "Purpose",
+    "dedicatedTool": "Dedicated tools",
+    "dedicatedToolHelpNone": "The dedicated buttons are hidden on the drawing screen. Once you save this, this item is no longer shown.",
+    "dedicatedToolHelpVegetation": "A button for picking a category and coloring areas by it appears on the drawing screen.",
+    "dedicatedToolHelpHisyou": "Buttons for recording species and behavior appear on the drawing screen.",
     "hisyouMap": "Flight map",
     "vegetationMap": "Vegetation map",
     "category": "Category",

@@ -193,7 +193,10 @@
     "confirm": {
       "cancelEdit": "変更を破棄して戻りますか？"
     },
-    "purpose": "用途",
+    "dedicatedTool": "専用ツール",
+    "dedicatedToolHelpNone": "作図画面に専用のボタンを出しません。このまま保存すると、この項目は表示されなくなります。",
+    "dedicatedToolHelpVegetation": "作図画面に、区分を選んで塗り分けるボタンが出ます。",
+    "dedicatedToolHelpHisyou": "作図画面に、種名や行動を記録するボタンが出ます。",
     "hisyouMap": "飛翔図",
     "vegetationMap": "植生図",
     "category": "区分",
