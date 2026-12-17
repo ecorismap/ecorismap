@@ -252,6 +252,7 @@ iOSとAndroidは同時に流さず、順番に実行する。
 | LAYER-12 | 野帳レイヤのプリセットから追加できる | 要 | 自 | 共 | 共 | `e2e/web/specs-emu/24-layers-login.spec.ts` | Webの自動は、未ログインでは選べず、ログインすると鳥類野帳の項目でレイヤができ記録できるところまで（辞書の候補は見ない） |
 | LAYER-13 | カテゴリ・ユーザー別の色の透明度をまとめて変えられる | | 自 | 共 | 共 | `e2e/web/specs/12-layers-style.spec.ts` | Webの自動はポイントのカテゴリで、色味が変わらず透明度だけが揃うことを確かめる |
 | LAYER-14 | 塗りのあるポリゴンのラベルが、塗りに隠れず読める | | 自 | 手 | 手 | `e2e/web/specs/12-layers-style.spec.ts` | Webは地図のレイヤの重なり順、iOS／Androidはマーカーで描くので、端末ごとに確かめる |
+| LAYER-15 | ラインが、重なったポリゴンの塗りに隠れない | | 自 | 手 | 手 | `e2e/web/specs/12-layers-style.spec.ts` | Webは地図のレイヤの重なり順、iOS／Androidは zIndex で決まるので、端末ごとに確かめる |
 
 ## 11. データ一覧・データ編集
 

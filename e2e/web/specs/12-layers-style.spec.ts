@@ -266,6 +266,19 @@ test.describe('12. レイヤの表示・スタイル・ツールパレット', (
     await expect.poll(() => pixelsAboveFill(page, 'white'), { timeout: 20_000 }).toBeGreaterThan(20);
   });
 
+  test('LAYER-15 ラインが、重なったポリゴンの塗りに隠れない', async ({ page }) => {
+    // 線を先に、面を後に足す（足した順に重なると、線が隠れる）
+    await importLayerFile(page, '調査ルート.geojson');
+    const i = await layerRowIndex(page, '調査ルート.geojson');
+    await page.getByTestId(`layers-style-${i}`).click();
+    await page.getByTestId('featurestyle-single-color').click();
+    await pickSwatch(page, '#ff0000b3');
+    await page.getByTestId('featurestyle-save').click();
+    await sheetBack(page);
+    await showBlueFill(page);
+    await expect.poll(() => pixelsAboveFill(page, 'red'), { timeout: 20_000 }).toBeGreaterThan(100);
+  });
+
   // 既定の「ポリゴン」レイヤの用途を植生図にして、区分を2つ足す（区分パレットから）
   const setupVegetation = async (page: Page) => {
     await openLayerSettings(page, 'ポリゴン');

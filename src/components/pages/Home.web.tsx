@@ -106,7 +106,7 @@ import { ReduceMotion, useSharedValue } from 'react-native-reanimated';
 import { PDFArea } from '../organisms/HomePDFArea';
 import { HomePDFButtons } from '../organisms/HomePDFButtons';
 import { HomeModalColorPicker } from '../organisms/HomeModalColorPicker';
-import { FEATURES_PLACEHOLDER_ID, LABELS_PLACEHOLDER_ID } from '../../utils/MapGl.web';
+import { FEATURES_PLACEHOLDER_ID, LABELS_PLACEHOLDER_ID, LINES_PLACEHOLDER_ID } from '../../utils/MapGl.web';
 //import Dexie from 'dexie';
 
 // import { HomeInfoToolButton } from '../organisms/HomeInfoToolButton';
@@ -905,7 +905,12 @@ export default function HomeScreen() {
           type: 'background',
           paint: { 'background-opacity': 0 },
         },
-        // ラベルの下に図形（線・面）を挿入するための基準
+        // 面・線・ラベルの順に重ねるための基準（面は LINES、線は LABELS の下へ入れる）
+        {
+          id: LINES_PLACEHOLDER_ID,
+          type: 'background',
+          paint: { 'background-opacity': 0 },
+        },
         {
           id: LABELS_PLACEHOLDER_ID,
           type: 'background',
