@@ -182,6 +182,9 @@ import { nextHisyouPenState, PenSettingsType } from '../utils/hisyouPenRestore';
 //タッチ開始からこの時間内に2本目の指が着いたらピンチ意図とみなす（2本指の着地ずれの許容時間）
 const PINCH_INTENT_DURATION_MS = 300;
 
+// 地図へドロップしたシェープファイル（1組の合計）とZIPの上限。レイヤ画面のインポートと揃える
+const DROP_SHAPEFILE_MAX_KB = 100000;
+
 // 内部コンポーネント - BottomSheetNavigationProvider の内側で使用
 //Web: 押された場所が、地図に載っているmaplibreの操作ボタン（.maplibregl-ctrl）の上かどうか
 const isOnMapControl = (event: GestureResponderEvent): boolean => {
@@ -3668,7 +3671,7 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
             allOK = false;
             continue;
           }
-          if (parts.reduce((total, part) => total + (part.size ?? 0), 0) / 1024 > 5000) {
+          if (parts.reduce((total, part) => total + (part.size ?? 0), 0) / 1024 > DROP_SHAPEFILE_MAX_KB) {
             await AlertAsync(t('hooks.message.cannotImportData'));
             allOK = false;
             continue;
@@ -3707,7 +3710,8 @@ function HomeContainersInner({ navigation, route }: Props_Home) {
             allOK = false;
             continue;
           }
-          if (file.size / 1024 > (ext === 'pdf' || ext === 'pmtiles' ? 30000 : 5000)) {
+          const maxKB = ext === 'zip' ? DROP_SHAPEFILE_MAX_KB : ext === 'pdf' || ext === 'pmtiles' ? 30000 : 5000;
+          if (file.size / 1024 > maxKB) {
             await AlertAsync(t('hooks.message.cannotImportData'));
             allOK = false;
             continue;

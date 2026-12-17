@@ -1,4 +1,4 @@
-import { parseTileMapIdsFromPersistedRoot, selectOrphanDatabases } from '../reduxPersistWebStorage';
+import { parseTileMapIdsFromPersistedRoot, selectOrphanDatabases, splitPersistValue } from '../reduxPersistWebStorage';
 
 const DB_PREFIX = 'ecorismapReduxPersist-';
 
@@ -47,5 +47,20 @@ describe('parseTileMapIdsFromPersistedRoot（永続化監査 S-H1）', () => {
     expect(parseTileMapIdsFromPersistedRoot('{broken')).toBeUndefined();
     expect(parseTileMapIdsFromPersistedRoot(JSON.stringify({ tileMaps: '{broken' }))).toBeUndefined();
     expect(parseTileMapIdsFromPersistedRoot(JSON.stringify({ tileMaps: JSON.stringify({ id: 'x' }) }))).toBeUndefined();
+  });
+});
+
+describe('splitPersistValue（IndexedDBの1レコードの上限を超えないための分割）', () => {
+  it('上限以下なら分割しない', () => {
+    expect(splitPersistValue('', 3)).toEqual(['']);
+    expect(splitPersistValue('abc', 3)).toEqual(['abc']);
+  });
+
+  it('上限ごとに分け、つなぐと元に戻る（サロゲートペアの途中で切れてもよい）', () => {
+    const value = 'ab群落😀cd';
+    const chunks = splitPersistValue(value, 5);
+    expect(chunks.every((chunk) => chunk.length <= 5)).toBe(true);
+    expect(chunks.length).toBe(2);
+    expect(chunks.join('')).toBe(value);
   });
 });
