@@ -78,6 +78,12 @@ export const setColorAlpha = (color: string, alpha: number): string => {
   return `rgba(${parsed.r},${parsed.g},${parsed.b},${clampAlpha(alpha)})`;
 };
 
+/**
+ * ラベルの文字色。図形と同じ色味を、透かさずに使う（塗りを薄くすると文字まで薄くなって読めないため）。
+ * 完全に透明な色は「表示しない」の意味（どの区分にも当たらない図形など）なので、そのまま返す
+ */
+export const toLabelColor = (color: string): string => (parseColor(color)?.a === 0 ? color : setColorAlpha(color, 1));
+
 const toHexByte = (value: number) => clampByte(value).toString(16).padStart(2, '0');
 
 /** QGISの色（#AARRGGBB）。読めない色は空文字（以前は "#NaN..." のような壊れた値になっていた） */

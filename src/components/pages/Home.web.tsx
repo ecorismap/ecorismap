@@ -106,6 +106,7 @@ import { ReduceMotion, useSharedValue } from 'react-native-reanimated';
 import { PDFArea } from '../organisms/HomePDFArea';
 import { HomePDFButtons } from '../organisms/HomePDFButtons';
 import { HomeModalColorPicker } from '../organisms/HomeModalColorPicker';
+import { FEATURES_PLACEHOLDER_ID, LABELS_PLACEHOLDER_ID } from '../../utils/MapGl.web';
 //import Dexie from 'dexie';
 
 // import { HomeInfoToolButton } from '../organisms/HomeInfoToolButton';
@@ -643,7 +644,7 @@ export default function HomeScreen() {
         try {
           // features-placeholderレイヤーの前に挿入することで、
           // フィーチャーレイヤー（ライン、ポイント、ポリゴン）の下に配置される
-          map.addLayer(layer, 'features-placeholder');
+          map.addLayer(layer, FEATURES_PLACEHOLDER_ID);
         } catch (e) {
           //console.warn(`Failed to add layer ${layer.id}:`, e);
         }
@@ -900,7 +901,13 @@ export default function HomeScreen() {
       sources: { ...sources, rasterdem: rasterdem },
       layers: [
         {
-          id: 'features-placeholder',
+          id: FEATURES_PLACEHOLDER_ID,
+          type: 'background',
+          paint: { 'background-opacity': 0 },
+        },
+        // ラベルの下に図形（線・面）を挿入するための基準
+        {
+          id: LABELS_PLACEHOLDER_ID,
           type: 'background',
           paint: { 'background-opacity': 0 },
         },

@@ -101,3 +101,13 @@ describe('setColorAlpha', () => {
     expect(hsv2rgbaString(0, 1, 1)).toBe('rgba(255,0,0,1)');
   });
 });
+
+describe('toLabelColor', () => {
+  const { toLabelColor } = jest.requireActual<typeof import('../Color')>('../Color');
+
+  it('半透明の色は不透明にし、完全に透明な色（表示しない図形）はそのまま返す', () => {
+    expect(toLabelColor('rgba(10,20,30,0.3)')).toBe('rgba(10,20,30,1)');
+    expect(toLabelColor('#0000FF33')).toBe('rgba(0,0,255,1)');
+    expect(toLabelColor('rgba(0,0,0,0)')).toBe('rgba(0,0,0,0)');
+  });
+});

@@ -2,6 +2,12 @@ import { LayerType } from '../types';
 import { getColorRule } from './Layer';
 import { MEMO_ZOOM_OFFSET } from './memoZoom';
 
+// 地図の重なり順の基準にする、何も描かないレイヤ。下から 背景地図 → FEATURES → 図形 → LABELS → ラベル
+// 基準が無いと追加した順に重なり、後から足した塗りがラベルを隠す
+export const FEATURES_PLACEHOLDER_ID = 'features-placeholder';
+// 図形（線・面）はこの下へ入れる
+export const LABELS_PLACEHOLDER_ID = 'labels-placeholder';
+
 export const getColorExpression = (layer_: LayerType, displayName: string) => {
   const colorExpression = [
     'case',

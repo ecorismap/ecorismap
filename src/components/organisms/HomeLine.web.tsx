@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Layer, Source } from 'react-map-gl/maplibre';
 import { RecordType, LayerType, LineRecordType, ArrowStyleType } from '../../types';
 import { generateGeoJson } from '../../utils/Geometry';
-import { getDataStyleLine, getLabelStyle } from '../../utils/MapGl.web';
+import { getDataStyleLine, getLabelStyle, LABELS_PLACEHOLDER_ID } from '../../utils/MapGl.web';
 import { isBrushTool } from '../../utils/General';
 import { HomeMapMemoStamp } from './HomeMapMemoStamp';
 import { HomeMapMemoBrush } from './HomeMapMemoBrush';
@@ -170,6 +170,7 @@ const TrackFixOverlay = React.memo((props: TrackFixOverlayProps) => {
       <Layer
         id={sourceId}
         type="line"
+        beforeId={LABELS_PLACEHOLDER_ID}
         paint={{ 'line-color': ['get', 'color'], 'line-width': lineWidth }}
         layout={{ 'line-cap': 'butt', 'line-join': 'round' }}
       />
@@ -217,7 +218,7 @@ const PolylineComponent = React.memo((props: PolylineProps) => {
       {/*//@ts-ignore*/}
       <Source id={`${layer.id}_${userId}`} type="geojson" data={geojsonData} promoteId={'_id'}>
         {/*// @ts-ignore*/}
-        <Layer {...dataStyle} />
+        <Layer {...dataStyle} beforeId={LABELS_PLACEHOLDER_ID} />
       </Source>
     </View>
   );

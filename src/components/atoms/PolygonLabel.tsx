@@ -3,6 +3,7 @@ import { View, Text, Platform } from 'react-native';
 import { LatLng, Marker } from 'react-native-maps';
 import { COLOR } from '../../constants/AppConstants';
 import { MARKER_BAND, markerZIndex } from '../../utils/markerZIndex';
+import { toLabelColor } from '../../utils/Color';
 
 interface Props {
   coordinate: LatLng;
@@ -33,7 +34,7 @@ const PolygonLabel = React.memo((props: Props) => {
         <Text
           style={{
             fontSize: size,
-            color,
+            color: toLabelColor(color),
             ...(isWeb
               ? { textShadow: `1px 1px 1px ${COLOR.WHITE}` }
               : {
