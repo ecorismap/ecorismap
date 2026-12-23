@@ -23,7 +23,7 @@ import { Image, Platform } from 'react-native';
 import { addDataAction, replaceRecordsKeepingTombstonesAction } from '../modules/dataSet';
 import { cloneDeep } from 'lodash';
 import { t } from '../i18n/config';
-import { getBaseName, getExt, normalizePhotoZipName, photoContentTypeFromName, runAsync } from '../utils/General';
+import { getBaseName, getExt, normalizePhotoZipName, photoContentTypeFromName, runAsync, truncateMiddle } from '../utils/General';
 import { kml } from '@tmcw/togeojson';
 import { DOMParser, Document as XmlDocument, Element as XmlElement, Node as XmlNode } from '@xmldom/xmldom';
 import JSZip from 'jszip';
@@ -34,6 +34,13 @@ import { unzipFromUri } from '../utils/Zip';
 import { convertShapefileToGeoJson, isShapefileImportSupported, ShapefileParts } from '../utils/Shapefile';
 import { groupShapefileSets, SHAPEFILE_EXTS, shapefileExtOf } from '../utils/shapefileSet';
 import { changeLayerId, isLayerType } from '../utils/Layer';
+import {
+  findLayerGroupEntries,
+  isMacMetadataEntry,
+  layerGroupFolderName,
+  remapReferenceLayerIds,
+  remapReferenceRecordIds,
+} from '../utils/layerGroupZip';
 import { Feature, FeatureCollection, GeoJsonProperties, Geometry } from 'geojson';
 import { decodeTextBytes, decodeUri } from '../utils/File.web';
 import { importDictionary, exportDatabase } from '../utils/SQLite';
@@ -60,6 +67,13 @@ export type UseGeoFileReturnType = {
     isOK: boolean;
     message: string;
   }>;
+  /** グループと、中のレイヤを書き出す。getRecords を渡すとデータと写真も含める */
+  generateExportLayerGroupData: (
+    group: LayerType,
+    children: LayerType[],
+    fileNameBase: string,
+    getRecords?: (layerId: string) => RecordType[]
+  ) => Promise<{ data: string; name: string; type: ExportType; folder: string }[]>;
   generateExportGeoData: (
     targetLayer: LayerType,
     exportedRecords: RecordType[],
@@ -294,10 +308,6 @@ const toFeatureCollection = (json: unknown): FeatureCollection<Geometry | null, 
   return empty;
 };
 
-// macOSのFinderで圧縮すると、本体と同じ拡張子のAppleDouble（__MACOSX/配下や._で始まるファイル）が入る。
-// 中身は拡張属性のバイナリで、本体として読むと解析に失敗する
-const isMacMetadataEntry = (path: string) => path.split('/').includes('__MACOSX') || getBaseName(path).startsWith('._');
-
 // dictionaryKeyはプロジェクトのクラウド辞書を復号する鍵。ファイルとして持ち出したレイヤに付けておく理由が無い
 // （dictionaryVersionも、元のプロジェクトのクラウドにある辞書ファイルを指すだけなので一緒に外す）
 const withoutDictionaryKey = (layer: LayerType): LayerType => {
@@ -346,14 +356,16 @@ const createImportedPhotoThumbnail = async (uri: string) => {
 export const restorePhotosFromZip = async (
   converted: ConvertedGeoJson,
   layer: LayerType,
-  zip: JSZip
+  zip: JSZip,
+  // 複数レイヤのZIPで、別のレイヤの同名の写真を拾わないようにレイヤのフォルダへ絞る
+  folder = ''
 ): Promise<number> => {
   const photoFields = layer.field.filter((f) => f.format === 'PHOTO');
   if (photoFields.length === 0) return 0;
 
   const entryByName = new Map<string, string>();
   for (const key of Object.keys(zip.files)) {
-    if (zip.files[key].dir || isMacMetadataEntry(key)) continue;
+    if (zip.files[key].dir || isMacMetadataEntry(key) || !key.startsWith(folder)) continue;
     //書き出しと同じ正規化をかけた名前で引く（末尾の「.」が落ちた名前でも見つける。写真監査 P-M3）
     const baseName = normalizePhotoZipName(getBaseName(key));
     if (!entryByName.has(baseName)) entryByName.set(baseName, key);
@@ -695,6 +707,105 @@ export const useGeoFile = (): UseGeoFileReturnType => {
     [loadShapefileParts]
   );
 
+  // グループを中身ごと書き出したZIP。常に新しいグループとして追加し、手元のレイヤには触れない。
+  // 途中のレイヤが読めないときに半端に追加しないよう、全部を変換し終えてから反映する
+  const loadLayerGroupZip = useCallback(
+    async (
+      loaded: JSZip,
+      group: LayerType,
+      entries: { json: string; folder: string }[],
+      name: string
+    ): Promise<LoadOutcome> => {
+      const sources: { json: LayerType; folder: string }[] = [];
+      for (const { json, folder } of entries) {
+        const layer = JSON.parse(stripBom(await loaded.files[json].async('text'))) as unknown;
+        if (!isLayerType(layer) || layer.type === 'LAYERGROUP') throw new Error('invalid json file');
+        sources.push({ json: withoutDictionaryKey(layer), folder });
+      }
+
+      const newGroup: LayerType = { ...changeLayerId(group).layer, expanded: true };
+      const changed = sources.map(({ json }) => changeLayerId(json));
+      const layerIdMap: Record<string, string> = Object.assign({}, ...changed.map((c) => c.layerIdMap));
+      // 書き出し元のレイヤが手元に残っているとき、_id をそのまま使うと同じidのレコードが2レイヤにできる。
+      // レイヤ間の参照がずれないよう、1つでも残っていれば全部のレイヤで振り直す
+      const regenerateIds = sources.some(({ json }) => layers.some((layer) => layer.id === json.id));
+
+      const imported: { layer: LayerType; records: RecordType[]; recordIdMap: Map<string, string> }[] = [];
+      let skipped = 0;
+      let missingPhotos = 0;
+      for (let i = 0; i < sources.length; i++) {
+        const { folder } = sources[i];
+        const layer: LayerType = {
+          ...remapReferenceLayerIds(changed[i].layer, layerIdMap),
+          groupId: newGroup.id,
+          expanded: true,
+        };
+        const findFile = (ext: string) =>
+          Object.keys(loaded.files).find(
+            (f) => f.startsWith(folder) && getExt(f)?.toLowerCase() === ext && !isMacMetadataEntry(f)
+          );
+        const geojsonFile = findFile('geojson');
+        const csvFile = findFile('csv');
+        const recordIdMap = new Map<string, string>();
+        let records: RecordType[] = [];
+
+        if (geojsonFile !== undefined) {
+          const geojson = JSON.parse(stripBom(await loaded.files[geojsonFile].async('text')));
+          const options: GeoJson2DataOptions = { ...(await askSimplifyPolygons(geojson)), regenerateIds };
+          const convert = (type: GeoJsonFeatureType) =>
+            runAsync(() => convertGeoJson(geojson, layer, type, dataUser.uid, dataUser.displayName, options));
+          // 位置情報なしのレイヤは、geometryがnullのポイントとして書き出している
+          let converted = await convert(layer.type === 'NONE' ? 'POINT' : (layer.type as GeoJsonFeatureType));
+          if (converted?.records.length === 0 && layer.type !== 'NONE') {
+            // QGISで書き出すとマルチタイプになる
+            converted = (await convert(`MULTI${layer.type}` as GeoJsonFeatureType)) ?? converted;
+          }
+          if (converted === undefined) {
+            throw new Error(emptyOutcome(geojson).emptyReason ?? 'invalid geojson file');
+          }
+          missingPhotos += await restorePhotosFromZip(converted, layer, loaded, folder);
+          skipped += countFeatures(geojson) - converted.featureIndices.size;
+          records = converted.records;
+          records.forEach((record, index) => {
+            const oldId = converted?.sourceProperties[index]?._id;
+            if (typeof oldId === 'string' && !recordIdMap.has(oldId)) recordIdMap.set(oldId, record.id);
+          });
+        } else if (csvFile !== undefined) {
+          const csv = await loaded.files[csvFile].async('text');
+          const data = await runAsync(() => csv2Data(csv, name, dataUser.uid, dataUser.displayName, layer));
+          if (data === undefined) throw new Error('invalid csv file');
+          skipped += data.invalidGeometryCount;
+          records = data.recordSet;
+        }
+        imported.push({ layer, records, recordIdMap });
+      }
+      remapReferenceRecordIds(imported);
+
+      for (let i = 0; i < sources.length; i++) {
+        const sqliteFile = Object.keys(loaded.files).find(
+          (f) => f.startsWith(sources[i].folder) && getExt(f)?.toLowerCase() === 'sqlite' && !isMacMetadataEntry(f)
+        );
+        if (sqliteFile === undefined) continue;
+        const sqlite =
+          Platform.OS !== 'web'
+            ? await loaded.files[sqliteFile].async('uint8array')
+            : await loaded.files[sqliteFile].async('arraybuffer');
+        // 手元の辞書を書き換えるので、取得済みの印を消す（残すと、プロジェクトを開き直してもクラウドの内容に戻らない）
+        await clearDictionaryFetchMarks();
+        await importDictionary(sqlite, changed[i].layerIdMap, changed[i].fieldIdMap);
+      }
+
+      dispatch(addLayerAction(newGroup));
+      imported.forEach(({ layer }) => dispatch(addLayerAction(layer)));
+      const dataSet = imported
+        .filter(({ records }) => records.length > 0)
+        .map(({ layer, records }) => ({ layerId: layer.id, userId: dataUser.uid, data: records }));
+      if (dataSet.length > 0) dispatch(addDataAction(dataSet));
+      return loadOutcome('imported', skipped, missingPhotos);
+    },
+    [dataUser.displayName, dataUser.uid, dispatch, layers]
+  );
+
   const loadZip = useCallback(
     async (uri: string, name: string) => {
       const loaded = await unzipFromUri(uri);
@@ -703,6 +814,13 @@ export const useGeoFile = (): UseGeoFileReturnType => {
       // EcorisMapの書き出しZIPにシェープファイルは入らない。.shp があればシェープファイルのZIPとして読む
       if (isShapefileImportSupported && files.some((f) => shapefileExtOf(f) === 'shp' && !isMacMetadataEntry(f))) {
         return await loadShapefileZip(loaded);
+      }
+      const groupEntries = findLayerGroupEntries(files);
+      if (groupEntries !== undefined) {
+        const group = JSON.parse(stripBom(await loaded.files[groupEntries.groupJson].async('text'))) as unknown;
+        if (isLayerType(group) && group.type === 'LAYERGROUP') {
+          return await loadLayerGroupZip(loaded, group, groupEntries.layers, name);
+        }
       }
       const jsonFile = files.find((f) => getExt(f) === 'json' && !isMacMetadataEntry(f));
       if (jsonFile === undefined) throw new Error('invalid zip file');
@@ -883,7 +1001,7 @@ export const useGeoFile = (): UseGeoFileReturnType => {
       }
       return loadOutcome('imported');
     },
-    [dispatch, importCsv, importGeoJson, layers, loadShapefileZip, dataUser.uid, dataUser.displayName]
+    [dispatch, importCsv, importGeoJson, layers, loadLayerGroupZip, loadShapefileZip, dataUser.uid, dataUser.displayName]
   );
 
   const loadJson = useCallback(
@@ -1093,8 +1211,44 @@ export const useGeoFile = (): UseGeoFileReturnType => {
     []
   );
 
+  const generateExportLayerGroupData = useCallback(
+    async (
+      group: LayerType,
+      children: LayerType[],
+      fileNameBase: string,
+      getRecords?: (layerId: string) => RecordType[]
+    ) => {
+      const exportData = await generateExportGeoData(group, [], fileNameBase, { settingsOnly: true });
+      for (let i = 0; i < children.length; i++) {
+        const layer = children[i];
+        const folder = layerGroupFolderName(i, layer.name);
+        const layerFileName = truncateMiddle(layer.name.normalize('NFC'));
+        const records = getRecords?.(layer.id) ?? [];
+        exportData.push(
+          ...(await generateExportGeoData(layer, records, layerFileName, {
+            settingsOnly: getRecords === undefined,
+            exportDictionary: true,
+            exportPhoto: true,
+            folder,
+          }))
+        );
+        if (getRecords !== undefined && layer.type === 'NONE') {
+          // 位置情報なしのレイヤは通常CSVだけだが、CSVには写真の対応とレコードid（参照・親子の対応）が残らない。
+          // 取り込み直せるよう、geometryがnullのGeoJSONも付ける
+          const geojson = await runAsync(() =>
+            JSON.stringify(generateGeoJson(records, layer.field, 'POINT', layer.name, layer.permission))
+          );
+          exportData.push({ data: geojson, name: `${layerFileName}.geojson`, type: 'GeoJSON', folder });
+        }
+      }
+      return exportData;
+    },
+    [generateExportGeoData]
+  );
+
   return {
     isLoading,
+    generateExportLayerGroupData,
     importGeoFile,
     importShapefile,
     generateExportGeoData,

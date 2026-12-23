@@ -718,6 +718,7 @@
   },
   "LayerEdit": {
     "confirm": {
+      "exportGroup": "Export the group \"{{name}}\" with its layers ({{count}})?",
       "deleteLayer": "Do you want to delete the layer? \nThe data in the layer is also deleted.",
       "gotoBack": "Would you like to discard your changes and return?",
       "unmigratedCloudFields": "Members' cloud data will not be migrated for the fields whose name or type you changed ({{fields}}). Values under the old names will no longer appear on screen or in CSV, and values of changed types will stay unconverted. Save anyway?",
@@ -728,6 +729,8 @@
       "title": "Layer settings"
     },
     "label": {
+      "exportGroupWithData": "Include data",
+      "exportGroupSettingsOnly": "Settings only",
       "export": "export",
       "delete": "delete",
       "save": "save",
