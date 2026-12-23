@@ -74,6 +74,64 @@ test.describe('12. ファイルの入出力', () => {
     expect(entries).toMatch(/\.csv/);
   });
 
+  test('FILE-12 グループを中身ごとエクスポートし、取り込み直せる', async ({ page }) => {
+    await importLayerFile(page, '植物調査.zip');
+    await importLayerFile(page, '調査ルート.zip');
+    // グループを作り、一覧の先頭2つのレイヤを入れる
+    await page.getByTestId('layers-add-group').click();
+    await page.getByTestId('textdialog-input').fill('調査A');
+    await page.getByTestId('textdialog-ok').click();
+    await expect.poll(async () => (await layerNames(page))[0]).toBe('調査A');
+    for (const [position, name] of ['植物調査', '調査ルート'].entries()) {
+      let i = await layerRowIndex(page, name);
+      // 1つずつ上げて、グループのすぐ下まで動かす
+      while (i > position + 1) {
+        await page.getByTestId(`layers-up-${i}`).click();
+        await expect.poll(() => layerRowIndex(page, name)).toBeLessThan(i);
+        i = await layerRowIndex(page, name);
+      }
+      // すぐ下に着いてからもう一度上げると、位置は変わらずグループに入る
+      await page.getByTestId(`layers-up-${i}`).click();
+    }
+    const before = await layerNames(page);
+    expect(before.slice(0, 3)).toEqual(['調査A', '植物調査', '調査ルート']);
+
+    await page.getByTestId('layers-settings-0').click();
+    const exportGroup = async (choice: string) => {
+      await page.getByTestId('layeredit-export').click();
+      await expect(page.getByTestId('dialog-message')).toHaveText(
+        'グループ「調査A」を、中の2個のレイヤごとエクスポートします。'
+      );
+      const downloadPromise = page.waitForEvent('download', { timeout: 60_000 });
+      await dialogButton(page, choice).click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toMatch(/^group_調査A_.*\.zip$/);
+      await expect(page.getByTestId('dialog-message')).toHaveText('データを保存しました。');
+      await page.getByTestId('dialog-button-0').click();
+      await expect(page.getByTestId('dialog-message')).toBeHidden();
+      return download.path();
+    };
+    const settingsOnly = execFileSync('unzip', ['-Z1', await exportGroup('設定のみ')], { encoding: 'utf8' });
+    expect(settingsOnly).not.toMatch(/\.(geojson|csv)/);
+    const file = await exportGroup('データも含める');
+    await page.getByTestId('sheet-back').click();
+
+    // 元のグループを残したまま取り込むと、同じ構成のグループが末尾に増える（置き換えの確認は出ない）
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('layers-import').click()]);
+    await chooser.setFiles({ name: 'group.zip', mimeType: 'application/zip', buffer: fs.readFileSync(file) });
+    await expect(page.getByTestId('dialog-message')).toHaveText('ファイルをインポートしました。', { timeout: 30_000 });
+    await page.getByTestId('dialog-button-0').click();
+    await expect.poll(() => layerNames(page)).toEqual([...before, '調査A', '植物調査', '調査ルート']);
+
+    // 取り込んだ側のレイヤにもデータが入っている
+    await page.getByTestId(`layers-row-${before.length + 1}`).click();
+    await expect(dataRows(page)).toHaveCount(8);
+    await page.getByTestId('sheet-back').click();
+    // 取り込んだグループを閉じると、中の2つが隠れる（グループに入っている）
+    await page.getByTestId(`layers-row-${before.length}`).click();
+    await expect.poll(() => layerNames(page)).toEqual([...before, '調査A']);
+  });
+
   test('ERR-1 対応していない内容のファイルを取り込むと、エラーが出てレイヤは増えない', async ({ page }) => {
     await openLayers(page);
     const before = await layerNames(page);
