@@ -479,6 +479,28 @@ describe('プロジェクトを開くとき、COMMONレイヤを編集レイヤ�
     expect(byId('common')).not.toHaveProperty('activate');
     expect(byId('own')).not.toHaveProperty('activate');
   });
+
+  test('設定モードで開くときは、管理者がCOMMONを編集するので active を保存された状態のまま残す', async () => {
+    jest.spyOn(projectStore, 'downloadProjectSettings').mockResolvedValue({
+      isOK: true,
+      message: '',
+      data: settingsOf([
+        layer('editing', { permission: 'COMMON', active: true }),
+        layer('notEditing', { permission: 'COMMON', active: false }),
+      ]),
+    });
+    const store = makeStore([]);
+    const { result } = renderWithStore(store);
+    await act(async () => {
+      await result.current.downloadProjectSettings(project, { isSetting: true });
+    });
+    const setLayers = (store.dispatch as unknown as jest.Mock).mock.calls
+      .map(([action]) => action as { type: string; payload: LayerType[] })
+      .find((action) => action.type === 'layers/setLayersAction');
+    const byId = (id: string) => setLayers?.payload.find((l) => l.id === id);
+    expect(byId('editing')?.active).toBe(true);
+    expect(byId('notEditing')?.active).toBe(false);
+  });
 });
 
 // 設定は管理者やClaudeコネクタが書ける。端末ごとの設定の名前の項目が入っていても、開いた人の端末へは取り込まない
