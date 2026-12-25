@@ -23,13 +23,14 @@ export const DataButton = () => {
           labelText={t('Data.label.add')}
         />
       )}
+      {/* 書き出しはデータを変えないので、編集できない共通データのレイヤでも使えるようにする */}
       {!exportDisabled && (
         <Button
           testID="data-export"
           name={DATA_BTN.EXPORT}
           onPress={pressExportData}
-          backgroundColor={isChecked && isEditable && !isExporting ? COLOR.BLUE : COLOR.LIGHTBLUE}
-          disabled={!(isChecked && isEditable) || isExporting}
+          backgroundColor={isChecked && !isExporting ? COLOR.BLUE : COLOR.LIGHTBLUE}
+          disabled={!isChecked || isExporting}
           labelText={t('Data.label.export')}
         />
       )}
