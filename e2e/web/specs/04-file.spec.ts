@@ -132,6 +132,41 @@ test.describe('12. ファイルの入出力', () => {
     await expect.poll(() => layerNames(page)).toEqual([...before, '調査A']);
   });
 
+  test('FILE-13 レイヤ設定から、データも含めるか設定のみかを選んでエクスポートできる', async ({ page }) => {
+    await importLayerFile(page, '植物調査.zip');
+    const exportLayer = async (choice?: string) => {
+      const downloadPromise = page.waitForEvent('download', { timeout: 60_000 });
+      await page.getByTestId('layeredit-export').click();
+      if (choice !== undefined) {
+        await expect(page.getByTestId('dialog-message')).toHaveText(
+          'レイヤ「植物調査」をエクスポートします。記録は8件です。'
+        );
+        await dialogButton(page, choice).click();
+      }
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toMatch(/^layer_.*\.zip$/);
+      await expect(page.getByTestId('dialog-message')).toHaveText('データを保存しました。');
+      await page.getByTestId('dialog-button-0').click();
+      await expect(page.getByTestId('dialog-message')).toBeHidden();
+      return download.path();
+    };
+    const entries = (file: string) => execFileSync('unzip', ['-Z1', file], { encoding: 'utf8' });
+
+    await page.getByTestId(`layers-settings-${await layerRowIndex(page, '植物調査')}`).click();
+    const settingsOnly = entries(await exportLayer('設定のみ'));
+    expect(settingsOnly).toMatch(/\.json/);
+    expect(settingsOnly).not.toMatch(/\.(geojson|csv)/);
+    const file = await exportLayer('データも含める');
+    expect(entries(file)).toMatch(/\.csv/);
+    const geojson = execFileSync('unzip', ['-p', file, '*.geojson'], { encoding: 'utf8' });
+    expect(JSON.parse(geojson).features).toHaveLength(8);
+    await page.getByTestId('sheet-back').click();
+
+    // 記録が無いレイヤは、聞かずに設定だけを書き出す
+    await page.getByTestId(`layers-settings-${await layerRowIndex(page, 'ポイント')}`).click();
+    expect(entries(await exportLayer())).not.toMatch(/\.(geojson|csv)/);
+  });
+
   test('ERR-1 対応していない内容のファイルを取り込むと、エラーが出てレイヤは増えない', async ({ page }) => {
     await openLayers(page);
     const before = await layerNames(page);

@@ -8,7 +8,7 @@ import { selectNonDeletedDataSet } from '../modules/selectors';
 import { RootState } from '../store';
 import { discardPendingLayerPreset, useLayerEdit } from '../hooks/useLayerEdit';
 import { useBottomSheetNavigation, useBottomSheetRoute } from '../contexts/BottomSheetNavigationContext';
-import { FieldType, LayerType } from '../types';
+import { FieldType } from '../types';
 import { Alert } from '../components/atoms/Alert';
 import { t } from '../i18n/config';
 import { LayerEditContext } from '../contexts/LayerEdit';
@@ -97,77 +97,67 @@ export default function LayerEditContainer() {
     }
   }, [deleteLayer, deleteLayerPhotos, isRunningProject, navigate]);
 
-  // グループは中のレイヤごと書き出す。取り込むと同じ構成のグループが追加される
-  const exportLayerGroup = useCallback(
-    async (children: LayerType[]) => {
-      if (exportCancelRef.current !== null) return;
-      const cancel = { cancelled: false };
-      exportCancelRef.current = cancel;
-      try {
-        const choice = await ChoiceAsync(
-          '',
-          t('LayerEdit.confirm.exportGroup', { name: targetLayer.name, count: children.length }),
-          [
-            { key: 'withData', text: t('LayerEdit.label.exportGroupWithData') },
-            { key: 'settingsOnly', text: t('LayerEdit.label.exportGroupSettingsOnly') },
-          ]
-        );
-        if (choice === undefined) return;
-        await waitForModalTransition();
-        setExportProgress(undefined);
-        setIsExporting(true);
+  // レイヤは丸ごと、グループは中のレイヤごと書き出す。調査フォームだけを渡す使い方があるので、データを含めるかを選ばせる。
+  // 記録が1件も無ければ、どちらを選んでも同じなので聞かずに設定だけを書き出す
+  const pressExportLayer = useCallback(async () => {
+    if (exportCancelRef.current !== null) return;
+    const cancel = { cancelled: false };
+    exportCancelRef.current = cancel;
+    try {
+      const children =
+        targetLayer.type === 'LAYERGROUP'
+          ? store.getState().layers.filter((layer) => layer.groupId === targetLayer.id)
+          : [];
+      const isGroup = children.length > 0;
+      const dataSet = selectNonDeletedDataSet(store.getState());
+      const getRecords = (layerId: string) => dataSet.filter((d) => d.layerId === layerId).flatMap((d) => d.data);
+      const recordCount = (isGroup ? children : [targetLayer]).reduce((sum, { id }) => sum + getRecords(id).length, 0);
 
-        const dataSet = selectNonDeletedDataSet(store.getState());
-        const getRecords = (layerId: string) => dataSet.filter((d) => d.layerId === layerId).flatMap((d) => d.data);
-        const label = truncateForFileName(targetLayer.name, MAX_BACKUP_LABEL_LENGTH);
-        const fileNameBase = `${label}_${dayjs().format('YYYY-MM-DD_HH-mm-ss')}`;
-        const exportData = await generateExportLayerGroupData(
-          targetLayer,
-          children,
-          fileNameBase,
-          choice === 'withData' ? getRecords : undefined
-        );
-        const result = await exportGeoFile(exportData, `group_${fileNameBase}`, 'zip', undefined, {
-          cancel,
-          onProgress: (percent) => setExportProgress(Math.floor(percent)),
-        });
-        if (result === 'saved') await AlertAsync(t('hooks.message.successExportData'));
-        else if (result === 'error') await AlertAsync(t('hooks.message.failExport'));
-      } catch (error) {
-        // 自分で中止したときは失敗のメッセージを出さない
-        if (!(error instanceof ExportCancelledError)) await AlertAsync(t('hooks.message.failExport'));
-      } finally {
-        exportCancelRef.current = null;
-        setIsExporting(false);
+      let withData = false;
+      if (recordCount > 0) {
+        const message = isGroup
+          ? t('LayerEdit.confirm.exportGroup', { name: targetLayer.name, count: children.length })
+          : t('LayerEdit.confirm.exportLayer', { name: targetLayer.name, count: recordCount });
+        const choice = await ChoiceAsync('', message, [
+          { key: 'withData', text: t('LayerEdit.label.exportWithData') },
+          { key: 'settingsOnly', text: t('LayerEdit.label.exportSettingsOnly') },
+        ]);
+        if (choice === undefined) return;
+        withData = choice === 'withData';
+        await waitForModalTransition();
       }
-    },
-    [generateExportLayerGroupData, store, targetLayer]
-  );
+      setExportProgress(undefined);
+      setIsExporting(true);
+
+      // レイヤ名はzip名（=Windows展開時のフォルダ名）と内部ファイル名の2か所に入るため、
+      // バックアップzipと同じ42文字上限でMAX_PATH超過を防ぐ
+      const label = truncateForFileName(targetLayer.name, MAX_BACKUP_LABEL_LENGTH);
+      const fileNameBase = `${label}_${dayjs().format('YYYY-MM-DD_HH-mm-ss')}`;
+      const exportData = isGroup
+        ? await generateExportLayerGroupData(targetLayer, children, fileNameBase, withData ? getRecords : undefined)
+        : await generateExportGeoData(targetLayer, withData ? getRecords(targetLayer.id) : [], fileNameBase, {
+            settingsOnly: !withData,
+            exportDictionary: true,
+            exportPhoto: true,
+          });
+      const result = await exportGeoFile(exportData, `${isGroup ? 'group' : 'layer'}_${fileNameBase}`, 'zip', undefined, {
+        cancel,
+        onProgress: (percent) => setExportProgress(Math.floor(percent)),
+      });
+      if (result === 'saved') await AlertAsync(t('hooks.message.successExportData'));
+      else if (result === 'error') await AlertAsync(t('hooks.message.failExport'));
+    } catch (error) {
+      // 自分で中止したときは失敗のメッセージを出さない
+      if (!(error instanceof ExportCancelledError)) await AlertAsync(t('hooks.message.failExport'));
+    } finally {
+      exportCancelRef.current = null;
+      setIsExporting(false);
+    }
+  }, [generateExportGeoData, generateExportLayerGroupData, store, targetLayer]);
 
   const cancelExport = useCallback(() => {
     if (exportCancelRef.current !== null) exportCancelRef.current.cancelled = true;
   }, []);
-
-  const pressExportLayer = useCallback(async () => {
-    if (targetLayer.type === 'LAYERGROUP') {
-      const children = store.getState().layers.filter((layer) => layer.groupId === targetLayer.id);
-      if (children.length > 0) {
-        await exportLayerGroup(children);
-        return;
-      }
-    }
-    const time = dayjs().format('YYYY-MM-DD_HH-mm-ss');
-    // レイヤ名はzip名（=Windows展開時のフォルダ名）と内部ファイル名の2か所に入るため、
-    // バックアップzipと同じ42文字上限でMAX_PATH超過を防ぐ
-    const layerNameLabel = truncateForFileName(targetLayer.name, MAX_BACKUP_LABEL_LENGTH);
-    const fileNameBase = `${layerNameLabel}_${time}`;
-    const exportData = await generateExportGeoData(targetLayer, [], fileNameBase, {
-      settingsOnly: true,
-      exportDictionary: true,
-    });
-    const result = await exportGeoFile(exportData, `layer_${layerNameLabel}_${time}`, 'zip');
-    if (result === 'error') await AlertAsync(t('hooks.message.failExport'));
-  }, [exportLayerGroup, generateExportGeoData, store, targetLayer]);
 
   const gotoLayerEditFeatureStyle = useCallback(() => {
     //メモは色分けを「個別（_strokeColor）」で固定する固定レイヤなのでスタイル画面を開かない
