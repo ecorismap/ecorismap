@@ -472,7 +472,7 @@ test.describe('16. 共有プロジェクト（共同作業）', () => {
   test('PROJ-10 共通データのレイヤの記録は全員に見え、調査中は誰も変えられない。設定モードで変えると全員に届く', async ({
     page,
     browser,
-  }) => {
+  }, testInfo) => {
     // オーナー: 設定モードで「ポイント」を共通データにして、記録を1件入れる
     await setupProject(page, '共通データの確認', {
       members: [USERS.member.email],
@@ -486,6 +486,18 @@ test.describe('16. 共有プロジェクト（共同作業）', () => {
     await openPointRecord(member, '共通の基準点');
     await expectCannotSave(member, 'メンバーが書き換えた', LOCKED);
     expect(await pointCmts(member)).toEqual(['共通の基準点']);
+
+    // 書き換えられなくても、データ一覧からの書き出しはできる（追加と削除は押せない）
+    await openPointList(member);
+    await member.getByTestId('data-check-all').click();
+    const downloadPromise = member.waitForEvent('download', { timeout: 60_000 });
+    await member.getByTestId('data-export').click();
+    await answerDialog(member, '1件のデータをエクスポートします。', 'OK');
+    const exported = testInfo.outputPath('common-layer-export.zip');
+    await (await downloadPromise).saveAs(exported);
+    expect(zipText(exported, '.geojson')).toContain('共通の基準点');
+    await okIfShown(member);
+    await closeList(member);
 
     // オーナー（管理者）も、調査中（プロジェクトを開いている間）は書き換えられない
     await openProject(page, '共通データの確認', { admin: true });
