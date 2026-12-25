@@ -156,6 +156,8 @@ jest.mock('../../crypto/fileCrypto', () => {
 jest.mock('../../virgilsecurity/dek', () => ({}));
 jest.mock('../../crypto', () => ({}));
 jest.mock('../../crypto/migration', () => ({ getKeyMigrationState: jest.fn() }));
+// 二段階認証の印の確認（ネイティブのAuthを読み込む）は、この通しでは使わない
+jest.mock('../../crypto/escrow', () => ({}));
 jest.mock('../../crypto/backup', () => ({ getKeyBackupStatus: jest.fn() }));
 jest.mock('../../firebase/publicKeys', () => ({ clearPublicKeyLedgerCache: jest.fn(), getPublicKeyFromLedger: jest.fn() }));
 jest.mock('../../../i18n/config', () => ({
