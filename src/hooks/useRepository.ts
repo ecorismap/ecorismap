@@ -135,7 +135,10 @@ export type UseRepositoryReturnType = {
     message: string;
   }>;
 
-  downloadProjectSettings: (project_: ProjectType) => Promise<{
+  downloadProjectSettings: (
+    project_: ProjectType,
+    options?: { isSetting?: boolean }
+  ) => Promise<{
     isOK: boolean;
     message: string;
     region: RegionType | undefined;
@@ -1631,7 +1634,7 @@ export const useRepository = (): UseRepositoryReturnType & {
   }, []);
 
   const downloadProjectSettings = useCallback(
-    async (project: ProjectType) => {
+    async (project: ProjectType, { isSetting = false }: { isSetting?: boolean } = {}) => {
       //プロジェクトを開く際の上書きで記録中データが失われないよう、破棄直前に自動バックアップ
       const state = store.getState();
       saveProjectBackup(
@@ -1671,11 +1674,11 @@ export const useRepository = (): UseRepositoryReturnType & {
         downloadStyle(project.id, tileMapsFromSettings)
       );
       //COMMONは実行中のプロジェクトでは管理者しか編集できないので、管理者が編集レイヤのまま保存していても、
-      //開いた時点では編集レイヤにしない。以前は activate と書き間違えていて効いておらず、
-      //その誤ったキーが保存済みの設定に残っていることがあるので取り除く
+      //開いた時点では編集レイヤにしない。設定モードは管理者がCOMMONを編集するために開くので、保存された状態のまま残す。
+      //以前は activate と書き間違えていて効いておらず、その誤ったキーが保存済みの設定に残っていることがあるので取り除く
       const updatedLayers = layersFromSettings.map((l) => {
         const { activate: _staleActivate, ...layer } = l as LayerType & { activate?: unknown };
-        return layer.permission === 'COMMON' ? { ...layer, active: false } : layer;
+        return layer.permission === 'COMMON' && !isSetting ? { ...layer, active: false } : layer;
       });
       const projectRegion = cloneDeep(settings.mapRegion);
       const mergedLayers = [...updatedLayers];

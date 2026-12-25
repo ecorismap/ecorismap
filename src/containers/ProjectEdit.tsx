@@ -246,7 +246,7 @@ export default function ProjectEditContainer({ navigation, route }: Props_Projec
         hasTouchedLocal = true;
 
         const projectSettingsResult = await perfWall('3. downloadProjectSettings (total)', () =>
-          downloadProjectSettings(targetProject)
+          downloadProjectSettings(targetProject, { isSetting })
         );
         if (!projectSettingsResult.isOK || projectSettingsResult.region === undefined)
           throw new Error(projectSettingsResult.message);
