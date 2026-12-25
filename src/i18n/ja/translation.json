@@ -810,6 +810,7 @@
       "title": "レイヤ設定"
     },
     "confirm": {
+      "exportLayer": "レイヤ「{{name}}」をエクスポートします。記録は{{count}}件です。",
       "exportGroup": "グループ「{{name}}」を、中の{{count}}個のレイヤごとエクスポートします。",
       "deleteLayer": "レイヤを削除しますか？レイヤ内のデータも削除されます。",
       "gotoBack": "変更を破棄して戻りますか？",
@@ -818,8 +819,8 @@
       "unmigratedAndLostFieldValues": "名前や型を変えた属性（{{fields}}）は、メンバーのクラウドのデータが移行されません。古い名前の値は画面やCSVに出なくなり、型を変えた値は変換されないまま残ります。\nまた、形式を変えると、既存の記録の値が{{count}}件消えるか変わります（数値にならない値は空欄、小数は四捨五入）。形式を戻しても元の値は戻りません。保存しますか？"
     },
     "label": {
-      "exportGroupWithData": "データも含める",
-      "exportGroupSettingsOnly": "設定のみ",
+      "exportWithData": "データも含める",
+      "exportSettingsOnly": "設定のみ",
       "export": "ｴｸｽﾎﾟｰﾄ",
       "delete": "削除",
       "save": "保存",

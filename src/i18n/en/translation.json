@@ -718,6 +718,7 @@
   },
   "LayerEdit": {
     "confirm": {
+      "exportLayer": "Export the layer \"{{name}}\"? It has {{count}} record(s).",
       "exportGroup": "Export the group \"{{name}}\" with its layers ({{count}})?",
       "deleteLayer": "Do you want to delete the layer? \nThe data in the layer is also deleted.",
       "gotoBack": "Would you like to discard your changes and return?",
@@ -729,8 +730,8 @@
       "title": "Layer settings"
     },
     "label": {
-      "exportGroupWithData": "Include data",
-      "exportGroupSettingsOnly": "Settings only",
+      "exportWithData": "Include data",
+      "exportSettingsOnly": "Settings only",
       "export": "export",
       "delete": "delete",
       "save": "save",
