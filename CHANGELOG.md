@@ -1,5 +1,39 @@
 # Change Log
 
+## [0.7.2]　- Unreleased
+
+- Added optional two-step verification for organization accounts, using SMS (Japanese mobile numbers) or an authenticator app. Set it up from "Two-step verification" in the account settings. On a new device, accounts with two-step verification normally receive the encryption key without entering the PIN. Versions 0.7.1 and earlier cannot sign in to an account that has it set up, so update every device first
+- Exporting from the layer settings screen now lets you choose between including the data (records and photos) and the settings only. Exporting a layer group writes out the layers inside it together, and importing the file restores the whole group
+- Layers with common project data can now also be exported from the data list
+- Added a control to the style settings that changes the transparency of all category colors at once. Also fixed fully transparent colors turning opaque when picked in the color picker
+- The project list appears faster, and loading it can be cancelled. Projects also open faster, and dictionaries that have not changed are no longer downloaded again
+- "Purpose" in the layer settings is now called "Dedicated tools" and is shown only for layers created from the vegetation map and raptor flight presets
+- Added recording and export of a diagnostic log for location tracking (GPS settings, iOS/Android), to help investigate missing tracks. It is off by default and is never sent automatically
+- Added shapefile (shp) import on the web, including projected coordinate systems and Shift-JIS attributes
+- Fixed large data (around one million vertices) not being saved on the web and disappearing after a reload
+- Fixed polygon labels and lines being hidden behind polygon fills on the web
+- Fixed the map no longer responding to touch on iOS after opening a project that loads quickly, or after the update information was shown at startup
+- Fixed dictionaries failing to download on newly installed devices
+- Fixed a common layer staying selected as the editing layer after opening a project, and an unnecessary edit mode confirmation when editing common layers in setting mode
+- Fixed the OK button of input dialogs being hidden by the keyboard on small screens
+- Fixed an encryption error being shown instead of a prompt to log in again when the login session had been invalidated
+
+- 組織アカウントで二段階認証を使えるようになりました（任意）。SMS（日本の携帯電話番号）か認証アプリを、アカウントの設定の「二段階認証」から登録します。登録すると、新しい端末では原則PINを入力せずに暗号化キーを受け取れます。0.7.1以前の版では、登録したアカウントでログインできません。先にすべての端末を更新してください
+- レイヤ設定のエクスポートで、データ（記録と写真）も含めるか、設定のみかを選べるようになりました。レイヤグループは、中のレイヤごとまとめて書き出し、取り込むとグループごと戻せます
+- 共通データのレイヤを、データ一覧からもエクスポートできるようにしました
+- スタイル設定で、色分けの透明度をまとめて変更できるようになりました。カラーピッカーで完全な透明を選ぶと不透明になる不具合も修正しました
+- プロジェクト一覧の表示を速くし、取得中にキャンセルできるようにしました。プロジェクトを開く処理も速くし、変わっていない辞書は取り直さないようにしました
+- レイヤ設定の「用途」を「専用ツール」に改め、植生図・猛禽類の飛翔のプリセットから作ったレイヤだけに表示するようにしました
+- 位置情報の診断ログを記録・書き出しできるようにしました（GPS設定、iOS・Android）。軌跡が記録されないときの調査用です。既定ではオフで、自動で送信されることはありません
+- Web版で、シェープファイル（shp）を取り込めるようになりました。平面直角座標系などの座標や、Shift-JISの属性にも対応しています
+- Web版で、大きなデータ（100万頂点ほど）が保存されず、再読み込みで消える不具合を修正しました
+- Web版で、ポリゴンのラベルやラインが、ポリゴンの塗りに隠れる不具合を修正しました
+- iOSで、すぐに開けるプロジェクトを開いたあとや、起動時に更新情報が出たあとに、地図が操作を受け付けなくなる不具合を修正しました
+- インストールしたばかりの端末で、辞書を取得できない不具合を修正しました
+- プロジェクトを開いたあと共通レイヤが編集レイヤのまま残る不具合と、設定モードで共通レイヤを編集すると編集モードの確認が余計に出る不具合を修正しました
+- 小さい画面で、入力ダイアログのOKボタンがキーボードに隠れる不具合を修正しました
+- ログインが無効になっているときに、ログインし直しの案内ではなく暗号化のエラーが出る不具合を修正しました
+
 ## [0.7.1]　- 2026-12-06
 
 - The app no longer communicates with the external encryption service used by earlier versions (Virgil Security). Encryption keys are managed entirely with EcorisMap's own servers and your device. As a result:

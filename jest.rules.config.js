@@ -11,6 +11,8 @@
  */
 module.exports = {
   testEnvironment: 'node',
+  // jest-expo preset なら用意される値。アプリ本体のコードを読み込むテストに要る
+  globals: { __DEV__: true },
   testMatch: ['**/src/lib/__tests__/firebase/**/*.test.ts'],
   // 他セッションの作業ツリー（.claude/worktrees）にある古いテストのコピーを拾わない
   testPathIgnorePatterns: ['/node_modules/', '/\\.claude/'],
